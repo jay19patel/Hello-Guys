@@ -283,6 +283,37 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 #send .i-stop, #send.is-stop .i-send { display: none; }
 #send.is-stop .i-stop { display: block; }
 #send.is-stop { background: var(--hg-text); color: var(--hg-bg); }
+#mic {
+  flex: none; width: 40px; height: 40px; border: 1px solid var(--hg-line); border-radius: 12px;
+  display: grid; place-items: center; color: var(--hg-muted); background: var(--hg-panel);
+  transition: border-color .15s ease, color .15s ease, background .15s ease, transform .1s ease;
+}
+#mic:hover:not(:disabled) { border-color: var(--hg-accent); color: var(--hg-accent); }
+#mic:active:not(:disabled) { transform: scale(.95); }
+#mic:disabled { opacity: .5; cursor: not-allowed; }
+#mic.is-recording {
+  border-color: var(--hg-bad); color: #fff; background: var(--hg-bad);
+  animation: hg-mic-pulse 1.2s ease-in-out infinite;
+}
+#mic.is-transcribing { border-color: var(--hg-accent); color: var(--hg-accent); opacity: .75; }
+@keyframes hg-mic-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--hg-bad) 45%, transparent); }
+  50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--hg-bad) 0%, transparent); }
+}
+.voice-toggle {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 8px;
+  border: 1px solid var(--hg-line); background: var(--hg-panel); color: var(--hg-muted);
+  font-size: 12.5px; font-weight: 500; transition: border-color .15s ease, color .15s ease, background .15s ease;
+}
+.voice-toggle:hover { border-color: var(--hg-accent); color: var(--hg-text); }
+.voice-toggle.is-active { border-color: var(--hg-accent); background: var(--hg-accent-soft); color: var(--hg-accent); font-weight: 600; }
+.voice-stop {
+  display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px; border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--hg-bad) 35%, transparent);
+  background: color-mix(in srgb, var(--hg-bad) 10%, var(--hg-panel)); color: var(--hg-bad);
+  font-size: 12.5px; font-weight: 600;
+}
+.hg-act.is-playing { color: var(--hg-accent); background: var(--hg-accent-soft); }
 .hint { max-width: 752px; margin: 8px auto 0; text-align: center; font-size: 12px; color: var(--hg-faint); }
 
 /* ---- mobile ---- */

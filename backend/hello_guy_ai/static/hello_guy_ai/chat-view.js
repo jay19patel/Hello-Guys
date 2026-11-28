@@ -82,11 +82,64 @@
     check: "M5 12l5 5L20 7",
     up: "M7 10v11M7 10l4-7a2 2 0 0 1 3 2l-1 5h6a2 2 0 0 1 2 2l-2 7a2 2 0 0 1-2 2H7",
     down: "M17 14V3M17 14l-4 7a2 2 0 0 1-3-2l1-5H5a2 2 0 0 1-2-2l2-7a2 2 0 0 1 2-2h10",
+    speak: "M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14",
+    stop: "M6 6h12v12H6z",
   };
 
-  function createChatView({ client, list, onBusy = () => {} }) {
+  function createChatView({ client, list, onBusy = () => {}, onAssistantDone = () => {}, onSpeaking = () => {} }) {
     let current = null; // { runId, close, cancel? }
     let busy = false;
+    let activeAudio = null;
+    let activeAudioUrl = null;
+    let activeSpeakBtn = null;
+
+    function stopSpeaking() {
+      if (activeAudio) {
+        activeAudio.pause();
+        activeAudio = null;
+      }
+      if (activeAudioUrl) {
+        URL.revokeObjectURL(activeAudioUrl);
+        activeAudioUrl = null;
+      }
+      if (activeSpeakBtn) {
+        activeSpeakBtn.classList.remove("is-playing");
+        activeSpeakBtn.replaceChildren(icon(ICONS.speak, 15));
+        activeSpeakBtn.title = "Listen to answer";
+        activeSpeakBtn = null;
+      }
+      onSpeaking(false);
+    }
+
+    async function speakText(text, btn = null) {
+      if (!text || !text.trim()) return;
+      if (btn && btn === activeSpeakBtn) {
+        stopSpeaking();
+        return;
+      }
+      stopSpeaking();
+      if (btn) {
+        activeSpeakBtn = btn;
+        btn.classList.add("is-playing");
+        btn.replaceChildren(icon(ICONS.stop, 15));
+        btn.title = "Stop audio";
+      }
+      onSpeaking(true);
+      try {
+        const blob = await client.speak(text);
+        if (btn && activeSpeakBtn !== btn) return; // cancelled while fetching
+        const url = URL.createObjectURL(blob);
+        activeAudioUrl = url;
+        const audio = new Audio(url);
+        activeAudio = audio;
+        audio.onended = stopSpeaking;
+        audio.onerror = stopSpeaking;
+        await audio.play();
+      } catch (err) {
+        stopSpeaking();
+        throw err;
+      }
+    }
 
     function setBusy(value) {
       busy = value;
@@ -226,6 +279,15 @@
           setTimeout(() => copy.replaceChildren(icon(ICONS.copy, 15)), 1500);
         });
       };
+      const listen = bar.appendChild(el("button", "hg-act"));
+      listen.type = "button";
+      listen.title = "Listen to answer";
+      listen.setAttribute("aria-label", "Listen to answer");
+      listen.appendChild(icon(ICONS.speak, 15));
+      listen.onclick = () => {
+        const text = turn.segments.map((s) => s.text).join("\n\n");
+        speakText(text, listen).catch(() => {});
+      };
       if (withFeedback && runId) {
         const send = async (rating, comment = "") => {
           try {
@@ -286,6 +348,10 @@
             if (data.denied) turn.text("Okay, I did not perform that action.", false);
             else if (text) turn.text(text, false);
             end(true);
+            const finalText = data.denied
+              ? "Okay, I did not perform that action."
+              : (text || turn.segments.map((s) => s.text).join("\n\n"));
+            if (finalText) onAssistantDone(finalText, turn.row);
           },
           onError: (message) => { turn.note(message, "is-error"); end(false); },
           onStopped: () => { turn.note("Stopped", "is-muted"); end(false); },
@@ -444,7 +510,7 @@
       target.cancel?.();
     }
 
-    return { send, load, stop, notice, isBusy: () => busy };
+    return { send, load, stop, notice, speak: speakText, stopSpeaking, isBusy: () => busy };
   }
 
   window.HelloGuy = { ...(window.HelloGuy || {}), createChatView, toolLabel, toolTitle };

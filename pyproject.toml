@@ -20,7 +20,7 @@ dependencies = [
     "pydantic>=2.10.0",
     # RAG (vector store + PDF)
     "pymilvus>=2.4.0",
-    "milvus-lite>=3.0.0",  # local file-backed Milvus (MILVUS_URI=data/milvus.db)
+    "milvus-lite>=3.0.0", # local file-backed Milvus (MILVUS_URI=data/milvus.db)
     "pypdf>=5.0.0",
     # Task queue (Dramatiq + Redis)
     "dramatiq[redis,watch]>=1.17.0",
@@ -39,6 +39,8 @@ dependencies = [
     "livekit-agents>=1.8.13",
     "livekit-plugins-openai>=1.8.13",
     "livekit-plugins-silero>=1.8.13",
+    "mlx-whisper>=0.4.3; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "python-multipart>=0.0.34",
 ]
 
 [tool.uv]

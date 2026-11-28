@@ -2,27 +2,35 @@
 
 from uuid import UUID
 
-from ninja import Router
+from django.http import HttpResponse
+from ninja import File, Form, Router, UploadedFile
 from ninja.pagination import paginate
 from ninja.responses import Status
 from ninja.throttling import AuthRateThrottle
 
 from hello_guy_ai.access import chat_auth
-from hello_guy_ai.services import chat
+from hello_guy_ai.services import chat, meeting, voice
 from hello_guy_ai.api.schemas import (
     AssistantOut,
     ErrorOut,
     FeedbackIn,
     FeedbackOut,
+    LiveKitTokenIn,
+    LiveKitTokenOut,
+    MeetingAgentOut,
+    MeetingAskIn,
+    MeetingAskOut,
     MessageIn,
     MessageOut,
     ResumeIn,
     RunAccepted,
+    SpeakIn,
     StopOut,
     ThreadDetailOut,
     ThreadIn,
     ThreadOut,
     ThreadRenameIn,
+    TranscribeOut,
 )
 from hello_guy_ai.core.engine import public_questions
 from hello_guy_ai.models import Run
@@ -110,3 +118,79 @@ def stop_run(request, run_id: UUID):
 def feedback(request, run_id: UUID, payload: FeedbackIn):
     run = chat.get_run(request.user, run_id)
     return chat.submit_feedback(request.user, run, payload.rating, payload.comment)
+
+
+# ---- voice (STT + TTS) --------------------------------------------------------------
+
+
+@router.post(
+    "/voice/transcribe",
+    response={200: TranscribeOut, 400: ErrorOut, 502: ErrorOut},
+    throttle=[AuthRateThrottle("30/m")],
+)
+def transcribe_voice(request, file: UploadedFile = File(...), language: str = Form("")):
+    """Transcribe an uploaded browser audio clip using MLX Whisper."""
+    audio_bytes = file.read()
+    return voice.transcribe_audio(audio_bytes, filename=file.name or "recording.webm", language=language)
+
+
+@router.post(
+    "/voice/speak",
+    response={400: ErrorOut, 502: ErrorOut},
+    throttle=[AuthRateThrottle("60/m")],
+)
+def speak_voice(request, payload: SpeakIn):
+    """Synthesize assistant text into MP3 audio."""
+    audio_bytes = voice.synthesize_speech(payload.text, voice=payload.voice)
+    return HttpResponse(audio_bytes, content_type="audio/mpeg")
+
+
+# ---- AI Meeting Room (multi-agent routing + voice) -----------------------------------
+
+
+@router.get("/meeting/agents", response=list[MeetingAgentOut])
+def list_meeting_agents(request):
+    """Return specialist agents available in the AI Meeting Room."""
+    return meeting.list_meeting_agents(request.user)
+
+
+@router.post(
+    "/meeting/ask",
+    response={200: MeetingAskOut, 400: ErrorOut, 403: ErrorOut, 404: ErrorOut, 409: ErrorOut},
+    throttle=[AuthRateThrottle("30/m")],
+)
+def meeting_ask(request, payload: MeetingAskIn):
+    """Route a meeting question to the optimal specialist(s) and start their runs."""
+    return meeting.dispatch_meeting_turn(
+        request.user,
+        payload.message,
+        mode=payload.mode,
+        agent_ids=payload.agent_ids,
+        thread_map=payload.thread_map,
+        timezone=payload.timezone,
+    )
+
+
+@router.post("/meeting/token", response={200: LiveKitTokenOut, 502: ErrorOut})
+def meeting_livekit_token(request, room: str = ""):
+    """Issue a LiveKit WebRTC room token for the authenticated user."""
+    import os
+    from uuid import uuid4
+
+    from livekit.api import AccessToken, VideoGrants
+
+    api_key = os.environ.get("LIVEKIT_API_KEY", "devkey")
+    api_secret = os.environ.get("LIVEKIT_API_SECRET", "secret")
+    public_url = os.environ.get("LIVEKIT_PUBLIC_URL", "ws://127.0.0.1:7880")
+    requested = room.strip()
+    prefix = f"meeting-{request.user.pk}-"
+    room_name = requested if requested.startswith(prefix) else f"{prefix}{uuid4().hex[:8]}"
+
+    token = (
+        AccessToken(api_key, api_secret)
+        .with_identity(f"user-{request.user.pk}")
+        .with_name(request.user.get_full_name() or request.user.get_username())
+        .with_grants(VideoGrants(room_join=True, room=room_name, can_publish=True, can_subscribe=True))
+        .to_jwt()
+    )
+    return {"url": public_url, "token": token, "room": room_name}

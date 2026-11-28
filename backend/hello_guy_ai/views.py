@@ -46,6 +46,14 @@ def ai_analytics(request: HttpRequest) -> HttpResponse:
     return render(request, "hello_guy_ai/analytics.html", build_ai_analytics(period=request.GET.get("period", "30d")))
 
 
+@login_required
+def ai_meeting(request: HttpRequest) -> HttpResponse:
+    """Render the dedicated Meeting with AI multi-agent voice & report room."""
+    if not can_chat(request.user):
+        return render(request, "403.html", status=403)
+    return render(request, "hello_guy_ai/meeting.html")
+
+
 async def run_stream(request: HttpRequest, run_id: UUID) -> HttpResponse:
     """Server-Sent Events for one run. Supports reconnect via Last-Event-ID."""
     user = await request.auser()

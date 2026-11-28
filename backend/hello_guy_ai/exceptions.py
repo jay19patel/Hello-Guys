@@ -20,3 +20,7 @@ class ThreadBusy(HelloGuyError):
 
 class RunConflict(HelloGuyError):
     """The run is not in a state that allows this action."""
+
+
+class VoiceProcessingError(HelloGuyError):
+    """Speech-to-text or text-to-speech processing failed."""

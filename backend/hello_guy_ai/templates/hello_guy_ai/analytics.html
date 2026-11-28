@@ -8,11 +8,17 @@
         <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight">Hello Guy AI Analytics</h1>
         <p class="text-muted">Live health, run success rates, token &amp; cost tracking, RAG knowledge base, and recent agent runs.</p>
     </div>
-    <div class="flex items-center gap-1 bg-subtle border border-line rounded-xl p-1 text-[12.5px] font-medium">
+    <div class="flex flex-wrap items-center gap-2.5">
+        <a href="{% url 'hello_guy_ai_meeting' %}" class="btn btn-primary btn-sm inline-flex items-center gap-2">
+            <i class="fa-solid fa-microphone-lines text-[12px]"></i>
+            <span>Meeting with AI</span>
+        </a>
+        <div class="flex items-center gap-1 bg-subtle border border-line rounded-xl p-1 text-[12.5px] font-medium">
         <a href="?period=7d" class="px-3 py-1 rounded-lg transition-colors {% if period == '7d' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">7 days</a>
         <a href="?period=30d" class="px-3 py-1 rounded-lg transition-colors {% if period == '30d' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">30 days</a>
         <a href="?period=90d" class="px-3 py-1 rounded-lg transition-colors {% if period == '90d' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">90 days</a>
         <a href="?period=all" class="px-3 py-1 rounded-lg transition-colors {% if period == 'all' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">All time</a>
+        </div>
     </div>
 </header>
 

@@ -4,6 +4,7 @@ Agents are code only: AIAssistant subclasses in each app's ai_assistants.py.
 """
 
 import logging
+import os
 from typing import Any
 
 from hello_guy_ai.assistants import AIAssistant
@@ -44,7 +45,7 @@ def list_agents(user: Any) -> list[dict]:
     agents = [
         {"id": cls.id, "name": cls.name, "description": cls.description, "suggestions": cls.suggestions}
         for cls in AIAssistant.registry().values()
-        if cls.can_run(user)
+        if cls.show_in_list and cls.can_run(user)
     ]
     for info in agents:  # model + tools so the UI can show what each agent can do
         try:
@@ -101,4 +102,9 @@ def llm_settings(llm: LLMModel | None, temperature: float | None) -> tuple[str, 
         kwargs.update(llm.connection_kwargs())
     if temperature is not None:
         kwargs["temperature"] = temperature
+    ollama_base = os.environ.get("OLLAMA_API_BASE", "").strip()
+    if ollama_base and str(model).startswith("ollama"):
+        cur_base = str(kwargs.get("api_base") or "")
+        if not cur_base or "127.0.0.1" in cur_base or "localhost" in cur_base:
+            kwargs["api_base"] = ollama_base
     return model, kwargs

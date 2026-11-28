@@ -5,6 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Hello Guys{% endblock %}</title>
     {% include "components/_theme_head.html" %}
+    <style>[hidden] { display: none !important; }</style>
+    {% load static %}
+    <script src="https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js"></script>
+    <script src="{% static 'hello_guy_ai/live-meeting.js' %}?v=3"></script>
     {% block head %}{% endblock %}
 </head>
 <body class="bg-bg text-ink antialiased" x-data="{ navOpen: false }" @keydown.escape.window="navOpen = false">
@@ -96,6 +100,27 @@
             </div>
 
             <div class="flex items-center gap-2 sm:gap-2.5">
+                <!-- Start Meeting button (visible when no live call is active) -->
+                <button type="button" id="hg-live-start"
+                        class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full border border-line bg-subtle/70 hover:border-accent hover:text-accent text-ink text-[12px] font-semibold transition-colors"
+                        title="Start Live AI Voice Meeting from any page" aria-label="Start Live AI Meeting">
+                    <i class="fa-solid fa-microphone-lines text-[11px] text-accent"></i>
+                    <span class="hidden sm:inline">Start Meeting</span>
+                </button>
+
+                <!-- Persistent Live AI Meeting Header Pill (visible when call is active) -->
+                <div id="hg-live-pill" hidden
+                     class="inline-flex items-center gap-1.5 h-8 pl-2.5 pr-1.5 rounded-full border border-ok/40 bg-ok/10 text-ink text-[12px] font-semibold shadow-soft">
+                    <span class="w-2 h-2 rounded-full bg-ok animate-pulse shrink-0"></span>
+                    <a href="{% url 'hello_guy_ai_meeting' %}" id="hg-live-pill-text" class="max-w-[190px] truncate hover:underline">Live Meeting</a>
+                    <button type="button" id="hg-live-pill-mic" class="w-6 h-6 rounded-full hover:bg-surface/80 grid place-items-center text-ink" title="Mute mic" aria-label="Toggle microphone">
+                        <i class="fa-solid fa-microphone text-[11px]"></i>
+                    </button>
+                    <button type="button" id="hg-live-pill-end" class="w-6 h-6 rounded-full hover:bg-bad/15 text-bad grid place-items-center" title="End live meeting" aria-label="End live meeting">
+                        <i class="fa-solid fa-phone-slash text-[10px]"></i>
+                    </button>
+                </div>
+
                 <!-- Global Quick Search Trigger (Cmd/Ctrl+K) -->
                 <button type="button" onclick="window.dispatchEvent(new CustomEvent('quick-search:open'))"
                         class="btn btn-ghost btn-sm px-2.5 gap-2 text-muted hover:text-ink border border-line/80 bg-subtle/50"

@@ -11,7 +11,7 @@ from hello_guy_ai.api.internal import router as internal_router
 from hello_guy_ai.api.public import router as public_router
 from hello_guy_ai.api.schemas import HealthOut
 from hello_guy_ai.core import events
-from hello_guy_ai.exceptions import AssistantNotFound, NotAllowed, RunConflict, ThreadBusy
+from hello_guy_ai.exceptions import AssistantNotFound, NotAllowed, RunConflict, ThreadBusy, VoiceProcessingError
 from hello_guy_ai.models import Run, Thread
 
 logger = logging.getLogger(__name__)
@@ -45,6 +45,11 @@ def _conflict(request, exc):
 @api.exception_handler(ValueError)
 def _bad_request(request, exc):
     return api.create_response(request, {"message": str(exc)}, status=400)
+
+
+@api.exception_handler(VoiceProcessingError)
+def _voice_error(request, exc):
+    return api.create_response(request, {"message": str(exc)}, status=502)
 
 
 @api.get("/health", auth=None, response={200: HealthOut, 503: HealthOut}, tags=["ops"])

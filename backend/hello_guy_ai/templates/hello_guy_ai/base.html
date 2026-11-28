@@ -13,8 +13,8 @@
 <a href="{% url 'hello_guy_ai_analytics' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg {% if request.resolver_match.url_name == 'hello_guy_ai_analytics' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink transition-colors{% endif %}">
     <i class="fa-solid fa-chart-line w-4 text-center shrink-0"></i> AI Analytics
 </a>
-<a href="{% url 'hello_guy_ai_chat' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg {% if request.resolver_match.url_name == 'hello_guy_ai_chat' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink transition-colors{% endif %}">
-    <i class="fa-solid fa-comments w-4 text-center shrink-0"></i> AI Chat
+<a href="{% url 'hello_guy_ai_meeting' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg {% if request.resolver_match.url_name == 'hello_guy_ai_meeting' or request.resolver_match.url_name == 'hello_guy_ai_chat' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink transition-colors{% endif %}">
+    <i class="fa-solid fa-microphone-lines w-4 text-center shrink-0"></i> Meeting with AI
 </a>
 
 <div class="caps px-3 pt-4 pb-1">Models &amp; Data</div>

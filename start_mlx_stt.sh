@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Start the Apple Silicon MLX Whisper STT server on the Mac host (port 8090).
+# Docker containers connect to it via http://host.docker.internal:8090/v1
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+cd "$ROOT/backend"
+exec "$ROOT/.venv/bin/uvicorn" hello_guy_ai.mlx_stt_server:app --host 0.0.0.0 --port 8090

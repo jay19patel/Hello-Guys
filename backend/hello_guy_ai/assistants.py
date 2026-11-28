@@ -28,6 +28,7 @@ class AIAssistant:
     id: ClassVar[str]
     name: ClassVar[str]
     description: ClassVar[str] = ""
+    show_in_list: ClassVar[bool] = True
     suggestions: ClassVar[list[str]] = []  # starter prompts shown on the chat welcome screen
     instructions: ClassVar[str] = "You are a helpful assistant."
     # Which LLM to use, in priority order:

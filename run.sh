@@ -1,22 +1,85 @@
 #!/usr/bin/env bash
-# Start everything for local dev: Redis check, migrations, Django server, AI worker, trigger scheduler,
-# Google Calendar/Drive pull (crm_google_sync).
-# Usage: ./run.sh            (PORT=8085 ./run.sh for another port)
-# Ctrl+C stops all of them.
+# Unified launcher for Hello Guys:
+#   Default (Docker mode): Starts host MLX Whisper STT (:8090) + `docker compose up --build`
+#   Local mode (`./run.sh --local`): Runs Redis, Django, Dramatiq, Scheduler, Sync & MLX STT locally
+# Usage: ./run.sh   (Ctrl+C stops everything cleanly)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 PY="$ROOT/.venv/bin/python"
 PORT="${PORT:-8000}"
+MODE="docker"
+if [ "${1:-}" = "--local" ]; then
+  MODE="local"
+fi
+
 cd "$ROOT"
 
-# 1. Dependencies
+# 1. Ensure local .venv exists (needed for host MLX Whisper STT on Apple Silicon)
 if [ ! -x "$PY" ]; then
   echo "▶ Creating .venv (uv sync)…"
   uv sync
 fi
 
-# 2. Redis (queue + live chat stream)
+MLX_PID=""
+cleanup() {
+  trap - EXIT INT TERM
+  echo
+  echo "▶ Stopping…"
+  if [ -n "$MLX_PID" ] && kill -0 "$MLX_PID" 2>/dev/null; then
+    kill -TERM "$MLX_PID" 2>/dev/null || true
+    wait "$MLX_PID" 2>/dev/null || true
+  fi
+  if [ "$MODE" = "docker" ]; then
+    docker compose down --remove-orphans >/dev/null 2>&1 || true
+  else
+    for p in $(pgrep -P $$ 2>/dev/null || true); do pkill -TERM -P "$p" 2>/dev/null || true; done
+    pkill -TERM -P $$ 2>/dev/null || true
+    wait 2>/dev/null || true
+  fi
+  exit 0
+}
+trap cleanup EXIT INT TERM
+
+# 2. Start Mac host MLX Whisper STT server on port 8090 (if port is free)
+if curl -sf http://127.0.0.1:8090/health >/dev/null 2>&1; then
+  echo "✓ MLX Whisper STT already running on :8090"
+else
+  echo "▶ Starting MLX Whisper STT server on :8090…"
+  (cd "$ROOT/backend" && "$ROOT/.venv/bin/uvicorn" hello_guy_ai.mlx_stt_server:app --host 0.0.0.0 --port 8090 --reload 2>&1 | sed -l 's/^/[mlx-stt] /') &
+  MLX_PID=$!
+  for _ in {1..30}; do
+    curl -sf http://127.0.0.1:8090/health >/dev/null 2>&1 && break
+    sleep 0.5
+  done
+  curl -sf http://127.0.0.1:8090/health >/dev/null 2>&1 || { echo "✗ MLX STT server failed to start"; exit 1; }
+  echo "✓ MLX Whisper STT running on :8090"
+fi
+
+# 3. Docker Compose mode (default)
+if [ "$MODE" = "docker" ]; then
+  if ! docker info >/dev/null 2>&1; then
+    if [ "$(uname -s)" = "Darwin" ] && [ -d "/Applications/Docker.app" ]; then
+      echo "▶ Starting Docker Desktop…"
+      open -a Docker
+      for _ in {1..45}; do
+        docker info >/dev/null 2>&1 && break
+        sleep 2
+      done
+    fi
+    docker info >/dev/null 2>&1 || {
+      echo "✗ Docker Desktop is not running. Start Docker Desktop or use: ./run.sh --local"
+      exit 1
+    }
+  fi
+  echo "✓ Docker running"
+  echo "▶ Starting Docker Compose stack (web, worker, scheduler, redis, livekit, livekit-agent)…"
+  echo "✓ Open http://127.0.0.1:$PORT/ai/meeting/  (Ctrl+C to stop everything)"
+  docker compose up --build
+  exit 0
+fi
+
+# 4. Local fallback mode (`./run.sh --local`)
 if ! redis-cli ping >/dev/null 2>&1; then
   echo "▶ Starting Redis…"
   if command -v brew >/dev/null; then brew services start redis >/dev/null; else redis-server --daemonize yes; fi
@@ -26,27 +89,11 @@ fi
 echo "✓ Redis running"
 
 cd "$ROOT/backend"
-
-# 3. Database
 "$PY" manage.py migrate --noinput
-"$PY" manage.py setup_website_bot  # user for the public website chat (idempotent)
+"$PY" manage.py setup_website_bot
 
-# 4. Processes. When this script exits (Ctrl+C or one crashes), stop all of them.
-# Written for macOS bash 3.2 (no `wait -n`).
-cleanup() {
-  trap - EXIT INT TERM
-  echo; echo "▶ Stopping…"
-  # Only this script's processes: children, then their children (runserver's reloader, dramatiq workers).
-  for p in $(pgrep -P $$); do pkill -TERM -P "$p" 2>/dev/null || true; done
-  pkill -TERM -P $$ 2>/dev/null || true
-  wait 2>/dev/null || true
-  exit 0
-}
-trap cleanup EXIT INT TERM
-
-# Worker reloads on code changes when watchdog is installed (dramatiq[watch]); otherwise restart this script.
 WATCH=()
-if "$PY" -c "import watchdog" 2>/dev/null; then WATCH=(--watch .); else echo "! worker auto-reload off: run 'uv sync' to enable"; fi
+if "$PY" -c "import watchdog" 2>/dev/null; then WATCH=(--watch .); fi
 DJANGO_SETTINGS_MODULE="${DJANGO_SETTINGS_MODULE:-config.settings}" "$ROOT/.venv/bin/dramatiq" hello_guy_ai.tasks.worker --processes 1 --threads 4 ${WATCH[@]+"${WATCH[@]}"} 2>&1 | sed -l 's/^/[worker] /' &
 W=$!
 "$PY" manage.py hello_guy_scheduler 2>&1 | sed -l 's/^/[scheduler] /' &

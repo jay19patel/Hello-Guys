@@ -132,3 +132,58 @@ class PublicThreadOut(Schema):
 class PublicMessageIn(Schema):
     content: str = Field(min_length=1, max_length=2000)
     timezone: str = Field(default="", max_length=64, description="Browser IANA timezone, e.g. Asia/Kolkata")
+
+
+class TranscribeOut(Schema):
+    text: str
+    language: str = ""
+
+
+class SpeakIn(Schema):
+    text: str = Field(min_length=1, max_length=8000)
+    voice: str = Field(default="", max_length=64)
+
+
+class MeetingAgentOut(Schema):
+    id: str
+    name: str
+    description: str = ""
+    role: str
+    voice: str
+    accent: str
+
+
+class MeetingAskIn(Schema):
+    message: str = Field(min_length=1, max_length=8000)
+    mode: str = Field(default="auto", max_length=64)
+    agent_ids: list[str] = []
+    thread_map: dict[str, str] = {}
+    timezone: str = Field(default="", max_length=64)
+
+
+class MeetingDispatchOut(Schema):
+    agent_id: str
+    agent_name: str
+    role: str
+    voice: str
+    accent: str
+    thread_id: str
+    run_id: str
+    message_id: int
+    stream_url: str
+
+
+class MeetingAskOut(Schema):
+    mode: str
+    reason: str
+    dispatches: list[MeetingDispatchOut]
+
+
+class LiveKitTokenIn(Schema):
+    room: str = Field(default="", max_length=128)
+
+
+class LiveKitTokenOut(Schema):
+    url: str
+    token: str
+    room: str

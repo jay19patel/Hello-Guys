@@ -45,6 +45,28 @@ class ContentWriterAssistant(StaffOnly, AIAssistant):
     builtin_tools = ["search_blog_posts", "get_blog_post", "top_blog_posts", "search_projects", "create_blog_draft", "create_follow_up", "list_follow_ups", "send_global_notification"]
 
 
+class GeneralAssistant(StaffOnly, AIAssistant):
+    """Friendly everyday assistant for greetings, general questions, and date/time."""
+
+    id = "general_assistant"
+    name = "General Assistant"
+    description = "Handles casual conversation, greetings, general questions, and current date & time."
+    instructions = (
+        "You are a warm, friendly, natural conversational AI assistant in a live voice meeting.\n"
+        "- Handle greetings (hi, hello, how are you), casual chat, and general questions naturally in 1-2 short sentences.\n"
+        "- When asked about the current date, time, or day, ALWAYS call get_current_datetime first and state it clearly.\n"
+        "- Do not bring up CRM leads or sales unless the user asks for them.\n"
+        "- Reply in the same language style (clear English, or simple conversational tone matching the user).\n"
+    )
+    suggestions = [
+        "How are you doing today?",
+        "What is the current date and time?",
+        "Tell me a quick productivity tip",
+    ]
+    temperature = 0.5
+    builtin_tools = ["get_current_datetime"]
+
+
 class SiteAnalystAssistant(StaffOnly, AIAssistant):
     id = "site_analyst"
     name = "Site Analyst"
@@ -138,6 +160,7 @@ class WebsiteAssistant(AIAssistant):
 class HelloGuyAssistant(AIAssistant):
     id = "hello_guy"
     name = "Hello Guy"
+    show_in_list = False
     description = "General assistant for your website: content, projects, inquiries, reminders and data changes."
     instructions = (
         "You are Hello Guy, a friendly and precise assistant for the team.\n"

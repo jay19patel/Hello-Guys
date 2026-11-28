@@ -51,6 +51,52 @@
       stop: (runId) => request(`/runs/${runId}/stop`, { method: "POST" }),
       feedback: (runId, rating, comment = "") =>
         request(`/runs/${runId}/feedback`, { method: "POST", body: JSON.stringify({ rating, comment }) }),
+      transcribe: async (blob, language = "") => {
+        const form = new FormData();
+        form.append("file", blob, "recording.webm");
+        if (language) form.append("language", language);
+        const res = await fetch(base + "/voice/transcribe", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "X-CSRFToken": csrfToken() },
+          body: form,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const err = new Error(data.message || `Transcription failed (${res.status})`);
+          err.status = res.status;
+          throw err;
+        }
+        return data;
+      },
+      speak: async (text, voice = "") => {
+        const res = await fetch(base + "/voice/speak", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken() },
+          body: JSON.stringify({ text, voice }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          const err = new Error(data.message || `Speech synthesis failed (${res.status})`);
+          err.status = res.status;
+          throw err;
+        }
+        return res.blob();
+      },
+      meetingAgents: () => request("/meeting/agents"),
+      meetingToken: () => request("/meeting/token", { method: "POST" }),
+      meetingAsk: (message, { mode = "auto", agentIds = [], threadMap = {} } = {}) =>
+        request("/meeting/ask", {
+          method: "POST",
+          body: JSON.stringify({
+            message,
+            mode,
+            agent_ids: agentIds,
+            thread_map: threadMap,
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "",
+          }),
+        }),
     };
   }
 
