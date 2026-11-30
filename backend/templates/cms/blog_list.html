@@ -1,0 +1,97 @@
+{% extends "cms/base.html" %}
+{% load humanize %}
+{% block title %}Blog Posts · CMS Studio{% endblock %}
+
+{% block content %}
+<header class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+        <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight">Blog Articles</h1>
+        <p class="text-muted">Manage developer articles, tutorials, markdown body, and publication states.</p>
+    </div>
+    <div class="flex items-center gap-2">
+        <a href="{% url 'cms_studio:blog-create' %}" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus"></i> New Post</a>
+    </div>
+</header>
+
+<div class="flex flex-wrap items-center justify-between gap-3">
+    <form method="get" class="flex flex-wrap items-center gap-2">
+        <input type="search" name="q" value="{{ q }}" placeholder="Search title or slug…" class="rounded-xl border border-line bg-surface px-3 py-1.5 text-[13px] w-52">
+        <select name="category" onchange="this.form.submit()" class="rounded-xl border border-line bg-surface px-3 py-1.5 text-[13px]">
+            <option value="">All Categories</option>
+            {% for cat in categories %}<option value="{{ cat }}" {% if category_filter == cat %}selected{% endif %}>{{ cat }}</option>{% endfor %}
+        </select>
+        <select name="published" onchange="this.form.submit()" class="rounded-xl border border-line bg-surface px-3 py-1.5 text-[13px]">
+            <option value="">All Statuses</option>
+            <option value="yes" {% if published_filter == 'yes' %}selected{% endif %}>Published</option>
+            <option value="no" {% if published_filter == 'no' %}selected{% endif %}>Draft</option>
+        </select>
+        <button type="submit" class="btn btn-ghost btn-sm">Filter</button>
+        {% if q or category_filter or published_filter %}
+        <a href="{% url 'cms_studio:blog-list' %}" class="btn btn-ghost btn-sm text-muted">Clear</a>
+        {% endif %}
+    </form>
+</div>
+
+<section class="card overflow-hidden">
+    <div class="px-5 pt-5 pb-3 border-b border-line flex items-center justify-between">
+        <h2 class="font-display text-[16px] font-semibold">Articles</h2>
+        <span class="pill bg-subtle border border-line text-[12px]">{{ page_obj.paginator.count|intcomma }} total</span>
+    </div>
+    {% if posts %}
+    <div class="overflow-x-auto">
+        <table class="w-full text-left text-[13px]">
+            <thead>
+                <tr class="table-head border-b border-line">
+                    <th>Article</th>
+                    <th>Category</th>
+                    <th>Status</th>
+                    <th class="text-right">Engagement</th>
+                    <th>Published</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-line">
+                {% for p in posts %}
+                <tr class="hover:bg-subtle/40 transition-colors">
+                    <td class="cell px-5 max-w-sm">
+                        <a href="{% url 'cms_studio:blog-edit' p.pk %}" class="font-semibold text-ink hover:text-accent truncate block">{{ p.title }}</a>
+                        <code class="text-[11.5px] text-muted">{{ p.slug }}</code>
+                    </td>
+                    <td class="cell px-5"><span class="pill bg-subtle border border-line text-[11px]">{{ p.category }}</span></td>
+                    <td class="cell px-5">
+                        {% if p.is_published %}
+                        <span class="pill bg-ok/15 text-ok text-[11px]">Published</span>
+                        {% else %}
+                        <span class="pill bg-warn/15 text-warn text-[11px]">Draft</span>
+                        {% endif %}
+                    </td>
+                    <td class="cell px-5 text-right tabular-nums text-muted">
+                        {{ p.views_count }} views · {{ p.likes_count }} likes
+                    </td>
+                    <td class="cell px-5 text-muted whitespace-nowrap">{{ p.published_at|date:"d M Y"|default:"Not set" }}</td>
+                    <td class="cell px-5 text-right whitespace-nowrap">
+                        <div class="flex items-center justify-end gap-1.5">
+                            <a href="{% url 'cms_studio:blog-edit' p.pk %}" class="btn btn-ghost btn-sm">Edit</a>
+                            <form method="post">
+                                {% csrf_token %}
+                                <input type="hidden" name="id" value="{{ p.pk }}">
+                                <button name="action" value="toggle-publish" class="btn btn-ghost btn-sm">{% if p.is_published %}Unpublish{% else %}Publish{% endif %}</button>
+                            </form>
+                            <form method="post" onsubmit="return confirm('Delete \'{{ p.title|escapejs }}\'?')">
+                                {% csrf_token %}
+                                <input type="hidden" name="id" value="{{ p.pk }}">
+                                <button name="action" value="delete" class="btn btn-ghost btn-sm text-bad px-2" aria-label="Delete"><i class="fa-solid fa-trash"></i></button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "components/_pagination.html" %}
+    {% else %}
+    <p class="px-5 py-8 text-center text-[13.5px] text-muted">No blog articles found.</p>
+    {% endif %}
+</section>
+{% endblock %}

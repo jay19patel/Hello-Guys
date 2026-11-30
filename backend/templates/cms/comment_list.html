@@ -1,0 +1,70 @@
+{% extends "cms/base.html" %}
+{% load humanize %}
+{% block title %}Comments · CMS Studio{% endblock %}
+
+{% block content %}
+<header class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+        <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight">Blog Comments</h1>
+        <p class="text-muted">Approve or hide visitor comments on blog articles.</p>
+    </div>
+</header>
+
+<div class="flex flex-wrap items-center justify-between gap-3">
+    <form method="get" class="flex flex-wrap items-center gap-2">
+        <input type="search" name="q" value="{{ q }}" placeholder="Search author, text, article…" class="rounded-xl border border-line bg-surface px-3 py-1.5 text-[13px] w-56">
+        <select name="approved" onchange="this.form.submit()" class="rounded-xl border border-line bg-surface px-3 py-1.5 text-[13px]">
+            <option value="">All Comments</option>
+            <option value="yes" {% if approved_filter == 'yes' %}selected{% endif %}>Approved Only</option>
+            <option value="no" {% if approved_filter == 'no' %}selected{% endif %}>Pending / Hidden Only</option>
+        </select>
+        <button type="submit" class="btn btn-ghost btn-sm">Filter</button>
+        {% if q or approved_filter %}
+        <a href="{% url 'cms_studio:comments' %}" class="btn btn-ghost btn-sm text-muted">Clear</a>
+        {% endif %}
+    </form>
+</div>
+
+<section class="card overflow-hidden">
+    <div class="px-5 pt-5 pb-3 border-b border-line flex items-center justify-between">
+        <h2 class="font-display text-[16px] font-semibold">Comments</h2>
+        <span class="pill bg-subtle border border-line text-[12px]">{{ page_obj.paginator.count|intcomma }} total</span>
+    </div>
+    {% if comments %}
+    <div class="divide-y divide-line">
+        {% for c in comments %}
+        <div class="px-5 py-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3 hover:bg-subtle/30 transition-colors">
+            <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <span class="font-semibold text-ink text-[14px]">{{ c.author_name }}</span>
+                    <span class="text-muted text-[12px]">on <a href="{% url 'cms_studio:blog-edit' c.post.pk %}" class="text-accent hover:underline">{{ c.post.title }}</a></span>
+                    {% if c.is_approved %}
+                    <span class="pill bg-ok/15 text-ok text-[11px]">Approved</span>
+                    {% else %}
+                    <span class="pill bg-warn/15 text-warn text-[11px]">Pending Approval</span>
+                    {% endif %}
+                </div>
+                <p class="text-[13px] text-ink mt-1.5 whitespace-pre-line">{{ c.text }}</p>
+                <p class="text-[11.5px] text-muted mt-1">{{ c.created_at|naturaltime }}</p>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+                <form method="post">
+                    {% csrf_token %}
+                    <input type="hidden" name="id" value="{{ c.pk }}">
+                    <button name="action" value="toggle" class="btn btn-ghost btn-sm">{% if c.is_approved %}Hide{% else %}Approve{% endif %}</button>
+                </form>
+                <form method="post" onsubmit="return confirm('Delete this comment?')">
+                    {% csrf_token %}
+                    <input type="hidden" name="id" value="{{ c.pk }}">
+                    <button name="action" value="delete" class="btn btn-ghost btn-sm text-bad px-2" aria-label="Delete"><i class="fa-solid fa-trash"></i></button>
+                </form>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% include "components/_pagination.html" %}
+    {% else %}
+    <p class="px-5 py-8 text-center text-[13.5px] text-muted">No comments found.</p>
+    {% endif %}
+</section>
+{% endblock %}

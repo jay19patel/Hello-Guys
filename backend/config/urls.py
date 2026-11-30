@@ -33,9 +33,8 @@ urlpatterns = [
     path('meta/', DashboardIndexView.as_view(), name='dashboard'),
     path('dashboard/', RedirectView.as_view(pattern_name='dashboard', permanent=False)),
 
-    # CMS content is managed via Django Admin (/admin/cms/)
-    # Legacy /cms/ redirect to admin CMS section
-    path('cms/', RedirectView.as_view(url='/admin/cms/', permanent=False)),
+    # CMS Studio (/cms/)
+    path('cms/', include('cms.studio_urls', namespace='cms_studio')),
 
     # APIs (read-only for frontend, write for inquiries)
     path('api/meta/', include('meta_connector.urls', namespace='meta_connector')),

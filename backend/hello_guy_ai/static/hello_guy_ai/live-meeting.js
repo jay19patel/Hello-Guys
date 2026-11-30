@@ -56,8 +56,14 @@
   }
 
   function addTranscript(entry) {
+    const now = Date.now();
+    const last = state.transcript[state.transcript.length - 1];
+    if (last && last.isUser === entry.isUser && last.name === entry.name && last.text === entry.text && now - (last._ts || 0) < 3000) {
+      return;
+    }
     state.transcript.push({
       ...entry,
+      _ts: now,
       time: entry.time || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     });
     if (state.transcript.length > 100) state.transcript.shift();

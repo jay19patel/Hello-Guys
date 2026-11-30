@@ -404,6 +404,7 @@
             </li>
             {% endfor %}
         </ul>
+        {% include "components/_pagination.html" %}
         {% else %}
         {% include "components/_empty_state.html" with icon="fa-clock" title="No follow-ups here" subtitle="Click '+ New Follow-up' above to schedule one — due items also alert you in the Notification Bell." %}
         {% endif %}

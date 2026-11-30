@@ -1,4 +1,5 @@
 from meta_connector.roles import RoleRequiredMixin
+from django.core.paginator import Paginator
 from django.views.generic import TemplateView, View
 from django.db.models import Count, Max
 from django.http import JsonResponse
@@ -19,8 +20,12 @@ class DashboardIndexView(RoleRequiredMixin, TemplateView):
         context.update(insights_context(parse_days(self.request)))
         context['total_contacts'] = Contact.objects.count()
         context['recent_messages'] = Message.objects.select_related('platform_account', 'contact', 'sent_by').order_by('-created_at')[:12]
-        context['all_contacts'] = (Contact.objects.select_related('platform_account').annotate(msg_count=Count('messages'))
-                                   .order_by('-last_message_at', '-first_seen')[:100])
+        contacts_qs = (
+            Contact.objects.select_related('platform_account')
+            .annotate(msg_count=Count('messages'))
+            .order_by('-last_message_at', '-first_seen')
+        )
+        context['all_contacts'] = Paginator(contacts_qs, 25).get_page(self.request.GET.get('page'))
         TokenService.refresh_stale()
         context['token_alerts'] = TokenService.alerts()
 

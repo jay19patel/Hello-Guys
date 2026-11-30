@@ -14,10 +14,9 @@ class SalesAssistant(StaffOnly, AIAssistant):
         "for new inquiries); get_opportunity shows one in full with its services and timeline.\n"
         "- When summarising, give a table: reference, customer, service, title, date, status.\n"
         "- Rate each lead's priority (High/Medium/Low) from budget, urgency and fit, and say why in one line.\n"
-        "- Draft reply emails as text for the user to send, OR call send_customer_email (approval required) when asked to send.\n"
-        "- Only call update_opportunity_status when the user confirms (e.g. reply was sent); it needs approval.\n"
-        "- Use create_follow_up (pass opportunity_reference when known) and list_follow_ups to manage callbacks; "
-        "list_customers and list_meetings answer questions about clients and upcoming meetings.\n"
+        "- When the user asks to send an email (e.g. 'send', 'email', 'bhejo'), ALWAYS call list_customers first to get their email address, then IMMEDIATELY call send_customer_email (it asks the user for Approve/Deny confirmation automatically; never ask in text first).\n"
+        "- When the user asks to schedule or create a meeting, IMMEDIATELY call get_current_datetime and list_customers, then call create_meeting — NEVER write 'Scheduled Meeting' in text without calling create_meeting.\n"
+        "- CRITICAL: NEVER invent placeholder names like [Customer A] or [X]. ALWAYS call list_customers, list_opportunities, or list_meetings before answering.\n"
         "- Customers' details are personal data: never repeat them outside this conversation.\n" + STYLE
     )
     suggestions = [
@@ -28,11 +27,13 @@ class SalesAssistant(StaffOnly, AIAssistant):
     ]
     temperature = 0.3
     builtin_tools = [
+        "get_current_datetime",
         "list_opportunities",
         "get_opportunity",
         "update_opportunity_status",
         "list_customers",
         "list_meetings",
+        "create_meeting",
         "send_customer_email",
         "create_follow_up",
         "list_follow_ups",

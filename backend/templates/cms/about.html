@@ -1,0 +1,21 @@
+{% extends "cms/base.html" %}
+{% block title %}About Studio &amp; Founder Profile · CMS Studio{% endblock %}
+
+{% block content %}
+<header class="flex items-center justify-between gap-3">
+    <div>
+        <h1 class="font-display text-2xl font-bold tracking-tight">About Studio Profile</h1>
+        <p class="text-[12.5px] text-muted">Hero badge, title, studio intro quote, founder portrait &amp; bio, mission and vision.</p>
+    </div>
+</header>
+
+<form method="post" class="card p-6 flex flex-col gap-6 max-w-4xl">
+    {% csrf_token %}
+    <div class="grid sm:grid-cols-2 gap-4">
+        {% include "components/_fields.html" %}
+    </div>
+    <div class="flex gap-2.5 pt-2 border-t border-line">
+        <button class="btn btn-primary">Save About Profile</button>
+    </div>
+</form>
+{% endblock %}

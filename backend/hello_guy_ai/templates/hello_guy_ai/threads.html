@@ -9,7 +9,7 @@
         <p class="text-muted">Inspect internal AI chats, website visitor conversations, WhatsApp/Instagram AI threads, and trigger runs.</p>
     </div>
     <form method="get" class="flex flex-wrap items-center gap-2">
-        <input type="search" name="q" value="{{ q }}" placeholder="Search name or source…" class="rounded-xl border border-line bg-surface px-3 py-1.5 text-[13px] w-48">
+        <input type="search" name="q" value="{{ q }}" placeholder="Search name, user, external ID…" class="rounded-xl border border-line bg-surface px-3 py-1.5 text-[13px] w-52">
         <select name="assistant" onchange="this.form.submit()" class="rounded-xl border border-line bg-surface px-3 py-1.5 text-[13px]">
             <option value="">All assistants</option>
             {% for a in agents %}<option value="{{ a.id }}" {% if assistant_filter == a.id %}selected{% endif %}>{{ a.name }}</option>{% endfor %}
@@ -19,6 +19,16 @@
             <option value="chat" {% if source_filter == 'chat' %}selected{% endif %}>Chat</option>
             <option value="trigger" {% if source_filter == 'trigger' %}selected{% endif %}>Trigger</option>
         </select>
+        <select name="state" onchange="this.form.submit()" class="rounded-xl border border-line bg-surface px-3 py-1.5 text-[13px]">
+            <option value="">All states</option>
+            <option value="waiting" {% if state_filter == 'waiting' %}selected{% endif %}>Waiting for human</option>
+            <option value="live" {% if state_filter == 'live' %}selected{% endif %}>Live Human</option>
+            <option value="ai" {% if state_filter == 'ai' %}selected{% endif %}>AI</option>
+        </select>
+        <button type="submit" class="btn btn-ghost btn-sm">Filter</button>
+        {% if q or assistant_filter or source_filter or state_filter %}
+        <a href="{% url 'hello_guy_ai_threads' %}" class="btn btn-ghost btn-sm text-muted">Clear</a>
+        {% endif %}
     </form>
 </header>
 
@@ -44,7 +54,7 @@
 <section class="card overflow-hidden">
     <div class="px-5 pt-5 pb-3 border-b border-line flex items-center justify-between">
         <h2 class="font-display text-[16px] font-semibold">All Threads</h2>
-        <span class="pill bg-subtle border border-line text-[12px]">{{ threads|length }} shown</span>
+        <span class="pill bg-subtle border border-line text-[12px]">{{ page_obj.paginator.count|intcomma }} total</span>
     </div>
     {% if threads %}
     <div class="overflow-x-auto">
@@ -97,6 +107,7 @@
             </tbody>
         </table>
     </div>
+    {% include "components/_pagination.html" %}
     {% else %}
     <p class="px-5 py-8 text-center text-[13.5px] text-muted">No threads found.</p>
     {% endif %}

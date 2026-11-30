@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block sidebar_brand %}
+<a href="{% url 'cms_studio:overview' %}" class="flex items-center gap-2.5">
+    <span class="w-8 h-8 rounded-xl bg-accent text-on-accent flex items-center justify-center shadow-soft"><i class="fa-solid fa-layer-group"></i></span>
+    <span class="font-display font-bold text-[15px] text-ink">CMS Studio</span>
+</a>
+{% endblock %}
+
+{% block nav_aria_label %}CMS Studio{% endblock %}
+
+{% block sidebar_nav %}
+<div class="caps px-3 pt-1 pb-1">Content</div>
+<a href="{% url 'cms_studio:overview' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg {% if request.resolver_match.url_name == 'overview' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink transition-colors{% endif %}">
+    <i class="fa-solid fa-chart-pie w-4 text-center shrink-0"></i> Overview
+</a>
+<a href="{% url 'cms_studio:blog-list' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg {% if 'blog' in request.resolver_match.url_name %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink transition-colors{% endif %}">
+    <i class="fa-solid fa-newspaper w-4 text-center shrink-0"></i> Blog Posts
+</a>
+<a href="{% url 'cms_studio:comments' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg {% if request.resolver_match.url_name == 'comments' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink transition-colors{% endif %}">
+    <i class="fa-solid fa-comments w-4 text-center shrink-0"></i> Comments
+</a>
+<a href="{% url 'cms_studio:project-list' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg {% if 'project' in request.resolver_match.url_name %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink transition-colors{% endif %}">
+    <i class="fa-solid fa-laptop-code w-4 text-center shrink-0"></i> Case Studies
+</a>
+
+<div class="caps px-3 pt-4 pb-1">Site Sections</div>
+<a href="{% url 'cms_studio:section-list' 'solutions' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg {% if request.resolver_match.kwargs.section == 'solutions' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink transition-colors{% endif %}">
+    <i class="fa-solid fa-lightbulb w-4 text-center shrink-0"></i> Solutions
+</a>
+<a href="{% url 'cms_studio:section-list' 'skills' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg {% if request.resolver_match.kwargs.section == 'skills' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink transition-colors{% endif %}">
+    <i class="fa-solid fa-wrench w-4 text-center shrink-0"></i> Tech Skills
+</a>
+<a href="{% url 'cms_studio:section-list' 'testimonials' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg {% if request.resolver_match.kwargs.section == 'testimonials' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink transition-colors{% endif %}">
+    <i class="fa-solid fa-star w-4 text-center shrink-0"></i> Testimonials
+</a>
+<a href="{% url 'cms_studio:section-list' 'faqs' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg {% if request.resolver_match.kwargs.section == 'faqs' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink transition-colors{% endif %}">
+    <i class="fa-solid fa-circle-question w-4 text-center shrink-0"></i> FAQs
+</a>
+<a href="{% url 'cms_studio:section-list' 'videos' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg {% if request.resolver_match.kwargs.section == 'videos' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink transition-colors{% endif %}">
+    <i class="fa-brands fa-youtube w-4 text-center shrink-0"></i> YouTube Videos
+</a>
+<a href="{% url 'cms_studio:section-list' 'workflow' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg {% if request.resolver_match.kwargs.section == 'workflow' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink transition-colors{% endif %}">
+    <i class="fa-solid fa-diagram-project w-4 text-center shrink-0"></i> Workflow Steps
+</a>
+
+<div class="caps px-3 pt-4 pb-1">Profile &amp; Global</div>
+<a href="{% url 'cms_studio:about' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg {% if request.resolver_match.url_name == 'about' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink transition-colors{% endif %}">
+    <i class="fa-solid fa-id-card w-4 text-center shrink-0"></i> About Studio
+</a>
+<a href="{% url 'cms_studio:section-list' 'about-stats' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg {% if request.resolver_match.kwargs.section == 'about-stats' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink transition-colors{% endif %}">
+    <i class="fa-solid fa-arrow-trend-up w-4 text-center shrink-0"></i> About Stats
+</a>
+<a href="{% url 'cms_studio:section-list' 'about-blocks' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg {% if request.resolver_match.kwargs.section == 'about-blocks' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink transition-colors{% endif %}">
+    <i class="fa-solid fa-shapes w-4 text-center shrink-0"></i> About Blocks
+</a>
+<a href="{% url 'cms_studio:settings' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg {% if request.resolver_match.url_name == 'settings' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink transition-colors{% endif %}">
+    <i class="fa-solid fa-sliders w-4 text-center shrink-0"></i> Site Settings
+</a>
+{% endblock %}
+
+{% block user_role_label %}{% if request.user.is_superuser %}Superuser{% elif request.user.is_staff %}Staff{% else %}Viewer{% endif %}{% endblock %}

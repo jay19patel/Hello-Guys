@@ -167,6 +167,7 @@ def meeting_ask(request, payload: MeetingAskIn):
         mode=payload.mode,
         agent_ids=payload.agent_ids,
         thread_map=payload.thread_map,
+        last_agent_id=payload.last_agent_id,
         timezone=payload.timezone,
     )
 

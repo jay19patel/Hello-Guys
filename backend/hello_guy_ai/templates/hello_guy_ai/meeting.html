@@ -266,6 +266,7 @@
   let agents = [];
   let enabledIds = new Set();
   let mode = "auto";
+  let lastAgentId = "";
   const threadMap = {};
   let busy = false;
   let txCount = 0;
@@ -546,7 +547,9 @@
         mode: overrideMode || mode,
         agentIds: Array.from(enabledIds),
         threadMap,
+        lastAgentId,
       });
+      if (res.dispatches.length === 1) lastAgentId = res.dispatches[0].agent_id;
       const names = res.dispatches.map((d) => d.agent_name).join(", ");
       $("route-status").textContent = `${res.reason} → ${names}`;
       await Promise.all(res.dispatches.map((d) => followDispatch(d, { speak })));
@@ -558,14 +561,18 @@
   }
 
   let chatEnabled = false;
-  $("chat-toggle").onclick = () => {
-    chatEnabled = !chatEnabled;
+  function setChatEnabled(on) {
+    chatEnabled = Boolean(on);
     $("mtg-chat-form").hidden = !chatEnabled;
     $("chat-toggle").classList.toggle("is-active", chatEnabled);
     $("chat-toggle").setAttribute("aria-pressed", String(chatEnabled));
     $("chat-toggle").querySelector("span").textContent = chatEnabled ? "Chat: ON" : "Chat: OFF";
     if (chatEnabled) $("mtg-chat-input").focus();
-  };
+  }
+  $("chat-toggle").onclick = () => setChatEnabled(!chatEnabled);
+
+  const urlParams = new URLSearchParams(location.search);
+  if (urlParams.get("chat") === "1") setChatEnabled(true);
   $("mtg-chat-form").onsubmit = (e) => {
     e.preventDefault();
     const val = $("mtg-chat-input").value;
@@ -652,10 +659,18 @@
   }
 
   client.meetingAgents()
-    .then((list) => {
+    .then(async (list) => {
       agents = list;
       enabledIds = new Set(list.map((a) => a.id));
       renderStage();
+      const wantedAgent = urlParams.get("assistant");
+      if (wantedAgent && list.some((a) => a.id === wantedAgent)) setMode(wantedAgent);
+      const wantedThread = urlParams.get("thread");
+      if (wantedThread) {
+        try {
+          await loadHistoryThread({ id: wantedThread, assistant_id: wantedAgent || "", name: "" });
+        } catch {}
+      }
       if (window.HGLiveMeeting) syncFromLiveManager(window.HGLiveMeeting.getState());
     })
     .catch((err) => { $("route-status").textContent = err.message; });

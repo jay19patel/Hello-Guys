@@ -26,7 +26,7 @@
     <section class="card overflow-hidden">
         <div class="px-5 pt-5 pb-3 border-b border-line flex items-center justify-between">
             <h2 class="font-display text-[16px] font-semibold">Messages</h2>
-            <span class="pill bg-subtle border border-line text-[12px]">{{ msgs|length }} messages</span>
+            <span class="pill bg-subtle border border-line text-[12px]">{{ page_obj.paginator.count }} messages</span>
         </div>
         {% if msgs %}
         <div class="divide-y divide-line">
@@ -47,6 +47,7 @@
             </div>
             {% endfor %}
         </div>
+        {% include "components/_pagination.html" %}
         {% else %}
         <p class="px-5 py-6 text-[13.5px] text-muted">No messages in this thread yet.</p>
         {% endif %}
@@ -55,7 +56,7 @@
     <section class="card overflow-hidden">
         <div class="px-5 pt-5 pb-3 border-b border-line flex items-center justify-between">
             <h2 class="font-display text-[16px] font-semibold">Runs</h2>
-            <span class="pill bg-subtle border border-line text-[12px]">{{ runs|length }}</span>
+            <span class="pill bg-subtle border border-line text-[12px]">{{ runs_page_obj.paginator.count }}</span>
         </div>
         {% if runs %}
         <div class="divide-y divide-line">
@@ -65,11 +66,12 @@
                     <span class="pill {% if r.status == 'succeeded' %}bg-ok/15 text-ok{% elif r.status == 'failed' %}bg-bad/15 text-bad{% else %}bg-warn/15 text-warn{% endif %} text-[11px]">{{ r.status }}</span>
                     <span class="text-muted">{{ r.created_at|naturaltime }}</span>
                 </div>
-                <p class="text-muted mt-1">{{ r.model|default:"—" }} · {{ r.total_tokens }} tok · {{ r.iterations }} iters</p>
+                <p class="text-muted mt-1">{{ r.model|default:"—" }} · {{ r.prompt_tokens|add:r.completion_tokens }} tok · {{ r.iterations }} iters</p>
                 {% if r.error %}<p class="text-bad mt-1 break-words">{{ r.error }}</p>{% endif %}
             </div>
             {% endfor %}
         </div>
+        {% include "components/_pagination.html" with page_obj=runs_page_obj page_param="runs_page" %}
         {% else %}
         <p class="px-5 py-6 text-[13px] text-muted">No runs recorded.</p>
         {% endif %}

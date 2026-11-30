@@ -48,11 +48,15 @@ _BRIEFING_RE = re.compile(
     r"\b(all\s+agents?|everyone|full\s+briefing|daily\s+briefing|standup|sab\s+log|sabhi|all\s+report|team\s+report)\b",
     re.IGNORECASE,
 )
+_FOLLOWUP_RE = re.compile(
+    r"^\s*(yes|yeah|yep|yup|ok|okay|sure|haan|ha|ji|send|sned|bhej|bhejo|do\s+it|go\s+ahead|confirm|proceed|kar\s*do|please\s+send(\s+email)?|yes\s+send(\s+email)?|send\s+(it|email|mail))\b",
+    re.IGNORECASE,
+)
 _KEYWORD_RULES: list[tuple[str, re.Pattern[str]]] = [
-    ("sales_assistant", re.compile(r"\b(lead|leads|opportunit|crm|client|customer|deal|sales|inquiry|inquiries|follow[- ]?up|meeting)\b", re.I)),
-    ("site_analyst", re.compile(r"\b(site|website|blog|views|traffic|seo|faq|content|popular|project\s+portfolio)\b", re.I)),
-    ("content_writer", re.compile(r"\b(write|draft|article|topic|post\s+idea|case\s+study|copy)\b", re.I)),
-    ("ops_analyst", re.compile(r"\b(pms|task|tasks|sprint|overdue|reminder|notification|ops|operation|database|ai\s+run|analytics)\b", re.I)),
+    ("sales_assistant", re.compile(r"\b(lead\w*|opportunit\w*|crm|client\w*|customer\w*|deal\w*|sales|inquir\w*|follow[- ]?up\w*|meeting\w*|email\w*|mail\w*)\b", re.I)),
+    ("site_analyst", re.compile(r"\b(site\w*|website\w*|blog\w*|views|traffic|seo|faq\w*|content|popular|portfolio)\b", re.I)),
+    ("content_writer", re.compile(r"\b(write\s+(a\s+)?(blog|article|post|case\s+study)|blog\s+draft|article\s+draft|post\s+idea|case\s+study)\b", re.I)),
+    ("ops_analyst", re.compile(r"\b(pms|task\w*|project\w*|sprint\w*|overdue|reminder\w*|notification\w*|ops|operation\w*|database|analytics)\b", re.I)),
     ("general_assistant", re.compile(r"\b(hi|hello|hey|how\s+are\s+you|kaise\s+ho|kem\s+cho|date|time|today|tarikh|samay|weather|joke|who\s+are\s+you)\b", re.I)),
 ]
 
@@ -80,8 +84,8 @@ def list_meeting_agents(user: Any) -> list[dict[str, str]]:
     return result
 
 
-def _keyword_route(message: str, available_ids: list[str]) -> tuple[list[str], str]:
-    """Deterministic fallback router when LLM classification is unavailable."""
+def _keyword_route(message: str, available_ids: list[str], *, fallback_to_default: bool = True) -> tuple[list[str], str]:
+    """Deterministic fast router (<1ms) before falling back to LLM classification."""
     if _BRIEFING_RE.search(message):
         briefing_ids = [aid for aid in ("sales_assistant", "site_analyst", "ops_analyst") if aid in available_ids]
         return (briefing_ids or available_ids, "Full team briefing requested")
@@ -92,6 +96,9 @@ def _keyword_route(message: str, available_ids: list[str]) -> tuple[list[str], s
             matched.append(agent_id)
     if matched:
         return (matched, "Matched specialist by topic keywords")
+
+    if not fallback_to_default:
+        return ([], "")
 
     default_id = "general_assistant" if "general_assistant" in available_ids else available_ids[0]
     return ([default_id], "Routed to General Assistant")
@@ -120,10 +127,10 @@ def _llm_route(message: str, agents: list[dict[str, str]]) -> tuple[list[str], s
         'Respond ONLY with valid JSON: {"targets": ["agent_id"], "reason": "short 5-word reason"}'
     )
     try:
+        llm_kwargs["timeout"] = 6
         resp = litellm.completion(
             model=model_id,
             messages=[{"role": "user", "content": prompt}],
-            timeout=6,
             **llm_kwargs,
         )
         raw = str(resp.choices[0].message.content or "").strip()
@@ -147,6 +154,7 @@ def route_query(
     message: str,
     agent_ids: list[str] | None = None,
     mode: str = "auto",
+    last_agent_id: str = "",
 ) -> tuple[list[dict[str, str]], str]:
     """Select which specialist agent(s) should respond and explain why."""
     available = list_meeting_agents(user)
@@ -170,11 +178,21 @@ def route_query(
             raise ValueError(f"Agent '{mode}' is not available in this meeting.")
         return ([by_id[mode]], f"Directed to {by_id[mode]['name']}")
 
-    routed = _llm_route(message, available)
-    if routed is None:
-        target_ids, reason = _keyword_route(message, available_ids)
-    else:
-        target_ids, reason = routed
+    # Sticky follow-up: keep short confirmations ("yes", "send", "ok") on the active specialist.
+    if last_agent_id and last_agent_id in by_id and _FOLLOWUP_RE.search(message):
+        return ([by_id[last_agent_id]], f"Continuing with {by_id[last_agent_id]['name']}")
+
+    # Fast 0ms keyword routing first so voice turns never block on an extra LLM classification call.
+    target_ids, reason = _keyword_route(message, available_ids, fallback_to_default=False)
+    if not target_ids:
+        routed = _llm_route(message, available)
+        if routed is not None:
+            target_ids, reason = routed
+        elif last_agent_id and last_agent_id in by_id and len(message.split()) <= 8:
+            target_ids, reason = ([last_agent_id], f"Continuing with {by_id[last_agent_id]['name']}")
+        else:
+            default_id = "general_assistant" if "general_assistant" in available_ids else available_ids[0]
+            target_ids, reason = ([default_id], "Routed to General Assistant")
 
     return ([by_id[aid] for aid in target_ids if aid in by_id], reason)
 
@@ -186,10 +204,11 @@ def dispatch_meeting_turn(
     mode: str = "auto",
     agent_ids: list[str] | None = None,
     thread_map: dict[str, str] | None = None,
+    last_agent_id: str = "",
     timezone: str = "",
 ) -> dict[str, Any]:
     """Route a user question to the right specialist(s) and start their SSE runs."""
-    targets, reason = route_query(user, message, agent_ids=agent_ids, mode=mode)
+    targets, reason = route_query(user, message, agent_ids=agent_ids, mode=mode, last_agent_id=last_agent_id)
     existing_threads = thread_map or {}
     dispatches: list[dict[str, Any]] = []
 

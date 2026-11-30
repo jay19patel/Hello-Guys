@@ -1,0 +1,111 @@
+{% extends "cms/base.html" %}
+{% load humanize %}
+{% block title %}CMS Studio · Overview{% endblock %}
+
+{% block content %}
+<header class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+        <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight">CMS Studio Overview</h1>
+        <p class="text-muted">Manage website content, case studies, blog articles, and API toggles for NJTechStudio.in</p>
+    </div>
+    <div class="flex items-center gap-2">
+        {% if site.maintenance_mode %}
+        <span class="pill bg-bad/15 text-bad"><i class="fa-solid fa-triangle-exclamation text-[11px] mr-1"></i> Maintenance Active</span>
+        {% else %}
+        <span class="pill bg-ok/15 text-ok"><i class="fa-solid fa-circle-check text-[11px] mr-1"></i> Public Site Online</span>
+        {% endif %}
+        <a href="{% url 'cms_studio:settings' %}" class="btn btn-ghost btn-sm"><i class="fa-solid fa-sliders"></i> Site Settings</a>
+    </div>
+</header>
+
+<section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="card p-4">
+        <span class="caps">Blog Articles</span>
+        <div class="font-display text-2xl font-bold mt-1 text-ink">{{ counts.blog_posts }}</div>
+        <span class="text-[11.5px] text-muted">{{ counts.blog_published }} published</span>
+    </div>
+    <div class="card p-4">
+        <span class="caps">Case Studies</span>
+        <div class="font-display text-2xl font-bold mt-1 text-accent">{{ counts.projects }}</div>
+        <span class="text-[11.5px] text-muted">{{ counts.projects_featured }} featured</span>
+    </div>
+    <div class="card p-4">
+        <span class="caps">Pending Comments</span>
+        <div class="font-display text-2xl font-bold mt-1 {% if counts.comments_pending %}text-warn{% endif %}">{{ counts.comments_pending }}</div>
+        <span class="text-[11.5px] text-muted">{{ counts.comments_total }} total comments</span>
+    </div>
+    <div class="card p-4">
+        <span class="caps">Solutions &amp; Skills</span>
+        <div class="font-display text-2xl font-bold mt-1 text-ok">{{ counts.solutions }} / {{ counts.skills }}</div>
+        <span class="text-[11.5px] text-muted">Core highlights &amp; tools</span>
+    </div>
+</section>
+
+<div class="grid lg:grid-cols-2 gap-6 items-start">
+    <section class="card p-5 flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+            <h2 class="font-display text-[16px] font-semibold">Quick Actions</h2>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <a href="{% url 'cms_studio:blog-create' %}" class="p-3 rounded-xl border border-line bg-subtle/40 hover:bg-subtle transition-colors flex items-center gap-3">
+                <span class="w-8 h-8 rounded-lg bg-accent/10 text-accent flex items-center justify-center shrink-0"><i class="fa-solid fa-pen-nib"></i></span>
+                <div>
+                    <div class="font-medium text-[13.5px] text-ink">New Blog Post</div>
+                    <div class="text-[11.5px] text-muted">Markdown article</div>
+                </div>
+            </a>
+            <a href="{% url 'cms_studio:project-create' %}" class="p-3 rounded-xl border border-line bg-subtle/40 hover:bg-subtle transition-colors flex items-center gap-3">
+                <span class="w-8 h-8 rounded-lg bg-ok/10 text-ok flex items-center justify-center shrink-0"><i class="fa-solid fa-folder-plus"></i></span>
+                <div>
+                    <div class="font-medium text-[13.5px] text-ink">New Case Study</div>
+                    <div class="text-[11.5px] text-muted">Project details &amp; sections</div>
+                </div>
+            </a>
+            <a href="{% url 'cms_studio:comments' %}" class="p-3 rounded-xl border border-line bg-subtle/40 hover:bg-subtle transition-colors flex items-center gap-3">
+                <span class="w-8 h-8 rounded-lg bg-warn/10 text-warn flex items-center justify-center shrink-0"><i class="fa-solid fa-comments"></i></span>
+                <div>
+                    <div class="font-medium text-[13.5px] text-ink">Moderate Comments</div>
+                    <div class="text-[11.5px] text-muted">Review visitor feedback</div>
+                </div>
+            </a>
+            <a href="{% url 'cms_studio:about' %}" class="p-3 rounded-xl border border-line bg-subtle/40 hover:bg-subtle transition-colors flex items-center gap-3">
+                <span class="w-8 h-8 rounded-lg bg-accent/10 text-accent flex items-center justify-center shrink-0"><i class="fa-solid fa-user-gear"></i></span>
+                <div>
+                    <div class="font-medium text-[13.5px] text-ink">About &amp; Founder</div>
+                    <div class="text-[11.5px] text-muted">Studio hero &amp; bio</div>
+                </div>
+            </a>
+        </div>
+    </section>
+
+    <section class="card p-5 flex flex-col gap-3">
+        <h2 class="font-display text-[16px] font-semibold">Active Modules &amp; Records</h2>
+        <div class="divide-y divide-line text-[13px]">
+            <div class="py-2 flex items-center justify-between">
+                <a href="{% url 'cms_studio:section-list' 'solutions' %}" class="text-ink hover:text-accent font-medium">Solutions</a>
+                <span class="tabular-nums font-semibold">{{ counts.solutions }}</span>
+            </div>
+            <div class="py-2 flex items-center justify-between">
+                <a href="{% url 'cms_studio:section-list' 'skills' %}" class="text-ink hover:text-accent font-medium">Tech Skills</a>
+                <span class="tabular-nums font-semibold">{{ counts.skills }}</span>
+            </div>
+            <div class="py-2 flex items-center justify-between">
+                <a href="{% url 'cms_studio:section-list' 'testimonials' %}" class="text-ink hover:text-accent font-medium">Testimonials</a>
+                <span class="tabular-nums font-semibold">{{ counts.testimonials }}</span>
+            </div>
+            <div class="py-2 flex items-center justify-between">
+                <a href="{% url 'cms_studio:section-list' 'faqs' %}" class="text-ink hover:text-accent font-medium">FAQs</a>
+                <span class="tabular-nums font-semibold">{{ counts.faqs }}</span>
+            </div>
+            <div class="py-2 flex items-center justify-between">
+                <a href="{% url 'cms_studio:section-list' 'videos' %}" class="text-ink hover:text-accent font-medium">YouTube Videos</a>
+                <span class="tabular-nums font-semibold">{{ counts.videos }}</span>
+            </div>
+            <div class="py-2 flex items-center justify-between">
+                <a href="{% url 'cms_studio:section-list' 'workflow' %}" class="text-ink hover:text-accent font-medium">Workflow Steps</a>
+                <span class="tabular-nums font-semibold">{{ counts.workflow_steps }}</span>
+            </div>
+        </div>
+    </section>
+</div>
+{% endblock %}

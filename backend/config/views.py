@@ -70,7 +70,7 @@ class HubPortalView(RoleRequiredMixin, TemplateView):
                 'projects_count': Project.objects.count(),
                 'featured_projects': Project.objects.filter(featured=True, is_active=True).count(),
                 'blogs_count': BlogPost.objects.count(),
-                'url': '/admin/cms/',
+                'url': '/cms/',
             },
             attention={
                 'overdue_followups': fu_agg['overdue'] or 0,

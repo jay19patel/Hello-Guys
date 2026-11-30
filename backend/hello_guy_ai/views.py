@@ -12,7 +12,8 @@ from asgiref.sync import sync_to_async
 from django.contrib.auth.decorators import login_required
 from django.core.handlers.asgi import ASGIRequest
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse, StreamingHttpResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
+from django.urls import reverse
 from redis.exceptions import RedisError
 
 from hello_guy_ai.access import can_chat
@@ -32,7 +33,9 @@ STREAM_ID = re.compile(r"^\d{1,20}-\d{1,20}$")
 def chat_page(request: HttpRequest) -> HttpResponse:
     if not can_chat(request.user):
         return render(request, "403.html", status=403)
-    return render(request, "hello_guy_ai/chat.html")
+    params = request.GET.copy()
+    params.setdefault("chat", "1")
+    return redirect(f"{reverse('hello_guy_ai_meeting')}?{params.urlencode()}")
 
 
 @login_required

@@ -24,12 +24,13 @@ def test_admin_links_to_chat_page_without_popup(client, django_user_model):
 def test_full_page_chat(client, user, staff):
     assert client.get("/chat/").status_code == 302  # login required
     client.force_login(user)
-    html = client.get("/chat/?thread=abc").content.decode()
-    assert "hello_guy_ai/client.js" in html and "/admin/hello_guy_ai/" not in html
-    assert "const IS_STAFF = false" in html  # "+N more tools" must not link members to the staff-only analytics page
+    resp = client.get("/chat/?thread=abc")
+    assert resp.status_code == 302 and resp.url == "/ai/meeting/?thread=abc&chat=1"
+    html = client.get("/ai/meeting/?chat=1").content.decode()
+    assert "hello_guy_ai/client.js" in html
     client.force_login(staff)
-    html = client.get("/chat/").content.decode()
-    assert "/admin/hello_guy_ai/" in html and "const IS_STAFF = true" in html
+    resp_staff = client.get("/chat/?assistant=content_writer")
+    assert resp_staff.status_code == 302 and resp_staff.url == "/ai/meeting/?assistant=content_writer&chat=1"
 
 
 def test_chat_needs_a_dashboard_role_or_staff(client, django_user_model):

@@ -158,6 +158,7 @@ class MeetingAskIn(Schema):
     mode: str = Field(default="auto", max_length=64)
     agent_ids: list[str] = []
     thread_map: dict[str, str] = {}
+    last_agent_id: str = Field(default="", max_length=64)
     timezone: str = Field(default="", max_length=64)
 
 

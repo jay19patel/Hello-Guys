@@ -1,0 +1,21 @@
+{% extends "cms/base.html" %}
+{% block title %}Site Settings · CMS Studio{% endblock %}
+
+{% block content %}
+<header class="flex items-center justify-between gap-3">
+    <div>
+        <h1 class="font-display text-2xl font-bold tracking-tight">Website Settings &amp; Maintenance</h1>
+        <p class="text-[12.5px] text-muted">Brand identity, contact info, SEO meta defaults, API switches, and emergency maintenance mode.</p>
+    </div>
+</header>
+
+<form method="post" class="card p-6 flex flex-col gap-6 max-w-4xl">
+    {% csrf_token %}
+    <div class="grid sm:grid-cols-2 gap-4">
+        {% include "components/_fields.html" %}
+    </div>
+    <div class="flex gap-2.5 pt-2 border-t border-line">
+        <button class="btn btn-primary">Save Settings</button>
+    </div>
+</form>
+{% endblock %}

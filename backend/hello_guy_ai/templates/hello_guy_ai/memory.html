@@ -9,6 +9,7 @@
         <p class="text-muted">Durable facts learned by assistants or saved from negative (👎) feedback.</p>
     </div>
     <form method="get" class="flex flex-wrap items-center gap-2">
+        <input type="search" name="q" value="{{ q }}" placeholder="Search content or keywords…" class="rounded-xl border border-line bg-surface px-3 py-1.5 text-[13px] w-52">
         <select name="agent" onchange="this.form.submit()" class="rounded-xl border border-line bg-surface px-3 py-1.5 text-[13px]">
             <option value="">All assistants</option>
             {% for a in agents %}<option value="{{ a.id }}" {% if agent_filter == a.id %}selected{% endif %}>{{ a.name }}</option>{% endfor %}
@@ -18,6 +19,10 @@
             <option value="agent" {% if origin_filter == 'agent' %}selected{% endif %}>Agent</option>
             <option value="feedback" {% if origin_filter == 'feedback' %}selected{% endif %}>Feedback</option>
         </select>
+        <button type="submit" class="btn btn-ghost btn-sm">Filter</button>
+        {% if q or agent_filter or origin_filter %}
+        <a href="{% url 'hello_guy_ai_memory' %}" class="btn btn-ghost btn-sm text-muted">Clear</a>
+        {% endif %}
     </form>
 </header>
 
@@ -25,7 +30,7 @@
     <section class="card overflow-hidden">
         <div class="px-5 pt-5 pb-3 border-b border-line flex items-center justify-between">
             <h2 class="font-display text-[16px] font-semibold">Saved Memories</h2>
-            <span class="pill bg-subtle border border-line text-[12px]">{{ memories|length }} shown</span>
+            <span class="pill bg-subtle border border-line text-[12px]">{{ page_obj.paginator.count|intcomma }} total</span>
         </div>
         {% if memories %}
         <div class="divide-y divide-line">
@@ -52,6 +57,7 @@
             </div>
             {% endfor %}
         </div>
+        {% include "components/_pagination.html" %}
         {% else %}
         <p class="px-5 py-8 text-center text-[13.5px] text-muted">No memories found.</p>
         {% endif %}

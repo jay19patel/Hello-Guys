@@ -45,9 +45,25 @@
 
         <!-- Documents -->
         <section class="card overflow-hidden">
-            <div class="px-5 pt-5 pb-3 border-b border-line flex items-center justify-between">
-                <h2 class="font-display text-[16px] font-semibold">Documents &amp; Synced Records</h2>
-                <span class="pill bg-subtle border border-line text-[12px]">{{ documents|length }} shown</span>
+            <div class="px-5 pt-5 pb-3 border-b border-line flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2">
+                    <h2 class="font-display text-[16px] font-semibold">Documents &amp; Synced Records</h2>
+                    <span class="pill bg-subtle border border-line text-[12px]">{{ page_obj.paginator.count|intcomma }} total</span>
+                </div>
+                <form method="get" class="flex flex-wrap items-center gap-2">
+                    <input type="search" name="q" value="{{ q }}" placeholder="Search title…" class="rounded-xl border border-line bg-surface px-3 py-1 text-[12.5px] w-40">
+                    <select name="kb" onchange="this.form.submit()" class="rounded-xl border border-line bg-surface px-2.5 py-1 text-[12.5px]">
+                        <option value="">All KBs</option>
+                        {% for kb in knowledge_bases %}<option value="{{ kb.slug }}" {% if kb_filter == kb.slug %}selected{% endif %}>{{ kb.name }}</option>{% endfor %}
+                    </select>
+                    <select name="status" onchange="this.form.submit()" class="rounded-xl border border-line bg-surface px-2.5 py-1 text-[12.5px]">
+                        <option value="">All statuses</option>
+                        {% for val, lbl in doc_statuses %}<option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+                    </select>
+                    {% if q or kb_filter or status_filter %}
+                    <a href="{% url 'hello_guy_ai_knowledge' %}" class="btn btn-ghost btn-sm text-muted">Clear</a>
+                    {% endif %}
+                </form>
             </div>
             {% if documents %}
             <div class="overflow-x-auto">
@@ -86,6 +102,7 @@
                     </tbody>
                 </table>
             </div>
+            {% include "components/_pagination.html" %}
             {% else %}
             <p class="px-5 py-6 text-[13.5px] text-muted">No documents uploaded yet.</p>
             {% endif %}

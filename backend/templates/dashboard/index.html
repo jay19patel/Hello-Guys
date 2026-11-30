@@ -168,6 +168,7 @@
                 </tbody>
             </table>
             </div>
+            {% include "components/_pagination.html" with page_obj=all_contacts %}
             <p id="noMatches" hidden class="px-5 py-10 text-center text-muted">No contacts match this search.</p>
             {% else %}
             {% include "components/_empty_state.html" with icon="fa-address-book" title="No contacts yet" subtitle="When someone messages or comments on WhatsApp or Instagram, they show up here with their name and photo." %}

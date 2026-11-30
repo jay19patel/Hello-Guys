@@ -93,6 +93,7 @@ class MeetingRouterLLM(llm.LLM):
         self.tts_plugin = tts_plugin
         self.room = room
         self.threads: dict[str, Thread] = {}
+        self.last_agent_id: str = ""
 
     def chat(
         self,
@@ -136,7 +137,13 @@ class _MeetingRouterStream(llm.LLMStream):
             {"type": "user_transcript", "text": user_text},
         )
 
-        targets, reason = await sync_to_async(meeting.route_query)(self._router_llm.user, user_text)
+        targets, reason = await sync_to_async(meeting.route_query)(
+            self._router_llm.user,
+            user_text,
+            last_agent_id=self._router_llm.last_agent_id,
+        )
+        if len(targets) == 1:
+            self._router_llm.last_agent_id = targets[0]["id"]
         target_names = ", ".join(t["name"] for t in targets)
         await _publish_room_event(
             self._router_llm.room,
@@ -159,15 +166,7 @@ class _MeetingRouterStream(llm.LLMStream):
 
             prompt = user_text
             if len(targets) > 1:
-                prompt = (
-                    f"[Live Voice Meeting] {user_text}\n"
-                    f"Speak as {agent_meta['name']} ({agent_meta['role']}) in 2-3 concise spoken sentences."
-                )
-            else:
-                prompt = (
-                    f"[Live Voice Meeting] {user_text}\n"
-                    "Reply concisely in 2-3 natural spoken sentences suitable for voice."
-                )
+                prompt = f"{user_text}\n(Give only {agent_meta['name']}'s concise report.)"
 
             reply_text = await sync_to_async(_run_specialist_sync)(
                 self._router_llm.user,

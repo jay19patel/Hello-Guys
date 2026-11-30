@@ -8,6 +8,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
 from django.db.models import Count, Q, Sum
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -167,10 +168,28 @@ def ai_knowledge(request: HttpRequest) -> HttpResponse:
         failed_count=Count("documents", filter=Q(documents__status=Document.Status.FAILED)),
         total_chunks=Sum("documents__chunk_count"),
     ).order_by("name")
-    docs = Document.objects.select_related("knowledge_base", "uploaded_by").order_by("-updated_at")[:100]
+
+    q = (request.GET.get("q") or "").strip()
+    kb_filter = (request.GET.get("kb") or "").strip()
+    status_filter = (request.GET.get("status") or "").strip()
+
+    docs_qs = Document.objects.select_related("knowledge_base", "uploaded_by").order_by("-updated_at")
+    if q:
+        docs_qs = docs_qs.filter(Q(title__icontains=q) | Q(knowledge_base__name__icontains=q))
+    if kb_filter:
+        docs_qs = docs_qs.filter(knowledge_base__slug=kb_filter)
+    if status_filter:
+        docs_qs = docs_qs.filter(status=status_filter)
+
+    page_obj = Paginator(docs_qs, 25).get_page(request.GET.get("page"))
     return render(request, "hello_guy_ai/knowledge.html", {
         "knowledge_bases": kbs,
-        "documents": docs,
+        "documents": page_obj,
+        "page_obj": page_obj,
+        "q": q,
+        "kb_filter": kb_filter,
+        "status_filter": status_filter,
+        "doc_statuses": Document.Status.choices,
         "embed_model": LLMModel.default(LLMModel.Kind.EMBEDDING),
     })
 
@@ -210,17 +229,23 @@ def ai_memory(request: HttpRequest) -> HttpResponse:
 
     agent_filter = (request.GET.get("agent") or "").strip()
     origin_filter = (request.GET.get("origin") or "").strip()
+    q = (request.GET.get("q") or "").strip()
     qs = AgentMemory.objects.select_related("user").order_by("-created_at")
     if agent_filter:
         qs = qs.filter(agent_key=agent_filter)
     if origin_filter:
         qs = qs.filter(origin=origin_filter)
+    if q:
+        qs = qs.filter(Q(content__icontains=q) | Q(keywords__icontains=q))
+    page_obj = Paginator(qs, 25).get_page(request.GET.get("page"))
     agents = [{"id": cls.id, "name": cls.name} for cls in AIAssistant.registry().values()]
     return render(request, "hello_guy_ai/memory.html", {
-        "memories": qs[:100],
+        "memories": page_obj,
+        "page_obj": page_obj,
         "agents": agents,
         "agent_filter": agent_filter,
         "origin_filter": origin_filter,
+        "q": q,
     })
 
 
@@ -271,12 +296,22 @@ def ai_triggers(request: HttpRequest) -> HttpResponse:
             messages.success(request, f"Deleted trigger '{name}'.")
         return redirect("hello_guy_ai_triggers")
 
-    triggers = Trigger.objects.select_related("content_type", "run_as").order_by("-enabled", "name")
+    q = (request.GET.get("q") or "").strip()
+    event_filter = (request.GET.get("event") or "").strip()
+    triggers_qs = Trigger.objects.select_related("content_type", "run_as").order_by("-enabled", "name")
+    if q:
+        triggers_qs = triggers_qs.filter(Q(name__icontains=q) | Q(agent_id__icontains=q) | Q(prompt_template__icontains=q))
+    if event_filter:
+        triggers_qs = triggers_qs.filter(event=event_filter)
+    page_obj = Paginator(triggers_qs, 25).get_page(request.GET.get("page"))
     agents = [{"id": cls.id, "name": cls.name} for cls in AIAssistant.registry().values()]
     content_types = ContentType.objects.filter(app_label__in=["cms", "crm", "pms", "core", "meta_connector"]).order_by("app_label", "model")
     staff_users = get_user_model().objects.filter(is_active=True, is_staff=True).order_by("username")
     return render(request, "hello_guy_ai/triggers.html", {
-        "triggers": triggers,
+        "triggers": page_obj,
+        "page_obj": page_obj,
+        "q": q,
+        "event_filter": event_filter,
         "agents": agents,
         "content_types": content_types,
         "staff_users": staff_users,
@@ -299,6 +334,7 @@ def ai_threads(request: HttpRequest) -> HttpResponse:
 
     assistant_filter = (request.GET.get("assistant") or "").strip()
     source_filter = (request.GET.get("source") or "").strip()
+    state_filter = (request.GET.get("state") or "").strip()
     q = (request.GET.get("q") or "").strip()
 
     qs = Thread.objects.select_related("created_by", "handled_by").annotate(
@@ -309,15 +345,24 @@ def ai_threads(request: HttpRequest) -> HttpResponse:
         qs = qs.filter(assistant_id=assistant_filter)
     if source_filter:
         qs = qs.filter(source=source_filter)
+    if state_filter == "waiting":
+        qs = qs.filter(needs_human=True)
+    elif state_filter == "live":
+        qs = qs.filter(human_mode=True)
+    elif state_filter == "ai":
+        qs = qs.filter(needs_human=False, human_mode=False)
     if q:
-        qs = qs.filter(Q(name__icontains=q) | Q(external_id__icontains=q))
+        qs = qs.filter(Q(name__icontains=q) | Q(external_id__icontains=q) | Q(created_by__username__icontains=q))
 
+    page_obj = Paginator(qs, 25).get_page(request.GET.get("page"))
     agents = [{"id": cls.id, "name": cls.name} for cls in AIAssistant.registry().values()]
     return render(request, "hello_guy_ai/threads.html", {
-        "threads": qs[:100],
+        "threads": page_obj,
+        "page_obj": page_obj,
         "agents": agents,
         "assistant_filter": assistant_filter,
         "source_filter": source_filter,
+        "state_filter": state_filter,
         "q": q,
         "stats": {
             "total": Thread.objects.count(),
@@ -332,10 +377,14 @@ def ai_threads(request: HttpRequest) -> HttpResponse:
 def ai_thread_detail(request: HttpRequest, thread_id) -> HttpResponse:
     """Read-only inspection of one AI thread's messages and runs."""
     thread = get_object_or_404(Thread.objects.select_related("created_by", "handled_by"), pk=thread_id)
-    msgs = thread.messages.select_related("run").order_by("id")
-    runs = thread.runs.order_by("-created_at")[:25]
+    msgs_qs = thread.messages.select_related("run").order_by("id")
+    runs_qs = thread.runs.order_by("-created_at")
+    msgs_page = Paginator(msgs_qs, 50).get_page(request.GET.get("page"))
+    runs_page = Paginator(runs_qs, 25).get_page(request.GET.get("runs_page"))
     return render(request, "hello_guy_ai/thread_detail.html", {
         "thread": thread,
-        "msgs": msgs,
-        "runs": runs,
+        "msgs": msgs_page,
+        "page_obj": msgs_page,
+        "runs": runs_page,
+        "runs_page_obj": runs_page,
     })

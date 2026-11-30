@@ -86,7 +86,7 @@
       },
       meetingAgents: () => request("/meeting/agents"),
       meetingToken: () => request("/meeting/token", { method: "POST" }),
-      meetingAsk: (message, { mode = "auto", agentIds = [], threadMap = {} } = {}) =>
+      meetingAsk: (message, { mode = "auto", agentIds = [], threadMap = {}, lastAgentId = "" } = {}) =>
         request("/meeting/ask", {
           method: "POST",
           body: JSON.stringify({
@@ -94,6 +94,7 @@
             mode,
             agent_ids: agentIds,
             thread_map: threadMap,
+            last_agent_id: lastAgentId,
             timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "",
           }),
         }),

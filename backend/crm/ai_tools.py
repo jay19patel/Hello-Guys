@@ -274,6 +274,62 @@ def list_meetings(upcoming_only: bool = True, limit: int = 10) -> list[dict]:
     ]
 
 
+def _confirm_meeting(
+    title: str,
+    customer_name: str = "",
+    start_at: str = "",
+    duration_minutes: int = 30,
+    description: str = "",
+) -> str:
+    who = f" with {customer_name}" if customer_name else ""
+    when = start_at or "next available slot"
+    return f"Schedule CRM meeting '{title}'{who} at {when} ({duration_minutes} min)?"
+
+
+@tool(requires_confirmation=True, confirm_prompt=_confirm_meeting)
+def create_meeting(
+    title: str,
+    customer_name: str = "",
+    start_at: str = "",
+    duration_minutes: int = 30,
+    description: str = "",
+) -> dict:
+    """Schedule a CRM meeting, optionally linked to a customer by name. start_at is ISO datetime (YYYY-MM-DDTHH:MM)."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+    from django.utils.dateparse import parse_datetime
+
+    _require("add", Meeting)
+    customer = None
+    if customer_name.strip():
+        customer = Customer.objects.filter(name__icontains=customer_name.strip()).first()
+        if customer is None:
+            raise ToolError(f"Customer '{customer_name}' not found. Call list_customers first to get the exact name.")
+
+    dt = parse_datetime(start_at.strip()) if start_at.strip() else None
+    if dt is None:
+        dt = timezone.now() + timedelta(days=1)
+    if timezone.is_naive(dt):
+        dt = timezone.make_aware(dt, timezone.get_current_timezone())
+
+    mins = max(15, min(int(duration_minutes or 30), 480))
+    meeting_obj = Meeting.objects.create(
+        title=title.strip()[:200],
+        description=description.strip()[:5000],
+        customer=customer,
+        start_at=dt,
+        end_at=dt + timedelta(minutes=mins),
+    )
+    return {
+        "id": meeting_obj.pk,
+        "title": meeting_obj.title,
+        "customer": customer.name if customer else None,
+        "start_at": meeting_obj.start_at.isoformat(),
+        "status": meeting_obj.status,
+    }
+
+
 def _confirm_email(args: dict) -> str:
     return f"Send email to {args.get('to_email') or 'customer'}\nSubject: {args.get('subject')}\n\n{args.get('body', '')[:400]}"
 
