@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from core.models import FollowUp, FollowUpChannel, GlobalNotification
+from core.models import AuditLog, FollowUp, FollowUpChannel, GlobalNotification, JobRunLog
 
 
 @admin.register(GlobalNotification)
@@ -24,3 +24,19 @@ class FollowUpAdmin(admin.ModelAdmin):
     list_filter = ("status", "priority", "channel", "due_at")
     search_fields = ("title", "note", "related_label", "customer__name")
     list_select_related = ("channel", "assigned_to", "created_by", "customer", "opportunity")
+
+
+@admin.register(JobRunLog)
+class JobRunLogAdmin(admin.ModelAdmin):
+    list_display = ("job_name", "queue", "status", "duration_ms", "retries", "started_at", "finished_at")
+    list_filter = ("status", "queue", "started_at")
+    search_fields = ("job_name", "message_id", "detail", "error")
+    readonly_fields = ("started_at", "finished_at")
+
+
+@admin.register(AuditLog)
+class AuditLogAdmin(admin.ModelAdmin):
+    list_display = ("app", "action", "target_label", "actor", "ip_address", "created_at")
+    list_filter = ("app", "action", "created_at")
+    search_fields = ("target_label", "action", "actor__username")
+    readonly_fields = ("created_at",)

@@ -45,3 +45,13 @@
 {% endblock %}
 
 {% block user_role_label %}{% if request.user.is_superuser %}Superuser{% else %}Staff{% endif %}{% endblock %}
+
+{% block quick_add_label %}Hello Guy AI · Quick Add{% endblock %}
+{% block quick_add_items %}
+<a href="{% url 'hello_guy_ai_chat' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-comment-medical w-4 text-accent"></i> New AI Chat</a>
+<a href="{% url 'hello_guy_ai_meeting' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-microphone-lines w-4 text-accent"></i> Meeting with AI</a>
+<a href="{% url 'hello_guy_ai_knowledge' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-book-open w-4 text-ok"></i> Add Knowledge</a>
+<a href="{% url 'hello_guy_ai_memory' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-brain w-4 text-accent"></i> Add Agent Memory</a>
+<a href="{% url 'hello_guy_ai_triggers' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-bolt w-4 text-warn"></i> New Trigger</a>
+<a href="{% url 'hello_guy_ai_models' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-microchip w-4 text-muted"></i> Configure LLM Model</a>
+{% endblock %}

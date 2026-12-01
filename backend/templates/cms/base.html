@@ -58,4 +58,27 @@
 </a>
 {% endblock %}
 
+{% block sidebar_system %}
+{% if request.user.is_staff %}
+<div class="border-t border-line/70 px-3 py-2.5 flex flex-col gap-0.5 text-[13.5px]">
+    <div class="caps px-3 pb-1">System</div>
+    <a href="/admin/cms/" class="flex items-center gap-3 h-9 px-3 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors">
+        <i class="fa-solid fa-database w-4 text-center shrink-0"></i> Django Admin
+    </a>
+</div>
+{% endif %}
+{% endblock %}
+
 {% block user_role_label %}{% if request.user.is_superuser %}Superuser{% elif request.user.is_staff %}Staff{% else %}Viewer{% endif %}{% endblock %}
+
+{% block quick_add_label %}CMS Studio · Quick Add{% endblock %}
+{% block quick_add_items %}
+<a href="{% url 'cms_studio:blog-create' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-newspaper w-4 text-accent"></i> New Blog Post</a>
+<a href="{% url 'cms_studio:project-create' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-laptop-code w-4 text-accent"></i> New Case Study</a>
+<a href="{% url 'cms_studio:section-create' 'solutions' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-lightbulb w-4 text-warn"></i> New Solution</a>
+<a href="{% url 'cms_studio:section-create' 'skills' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-wrench w-4 text-muted"></i> New Tech Skill</a>
+<a href="{% url 'cms_studio:section-create' 'testimonials' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-star w-4 text-warn"></i> New Testimonial</a>
+<a href="{% url 'cms_studio:section-create' 'faqs' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-circle-question w-4 text-accent"></i> New FAQ</a>
+<a href="{% url 'cms_studio:section-create' 'videos' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-brands fa-youtube w-4 text-bad"></i> New Video</a>
+<a href="{% url 'cms_studio:section-create' 'workflow' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-diagram-project w-4 text-ok"></i> New Workflow Step</a>
+{% endblock %}

@@ -150,3 +150,65 @@ class FollowUp(models.Model):
     @property
     def is_overdue(self) -> bool:
         return self.status == self.Status.PENDING and self.due_at < timezone.now()
+
+
+class JobRunLog(models.Model):
+    """Execution log for background jobs (Dramatiq actors) and periodic schedulers across apps."""
+
+    class Status(models.TextChoices):
+        RUNNING = "running", "Running"
+        SUCCESS = "success", "Success"
+        FAILED = "failed", "Failed"
+
+    job_name = models.CharField(max_length=120, db_index=True)
+    queue = models.CharField(max_length=80, default="default", db_index=True)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.RUNNING, db_index=True)
+    message_id = models.CharField(max_length=100, blank=True, db_index=True)
+    duration_ms = models.PositiveIntegerField(null=True, blank=True)
+    retries = models.PositiveSmallIntegerField(default=0)
+    detail = models.TextField(blank=True)
+    error = models.TextField(blank=True)
+    started_at = models.DateTimeField(default=timezone.now, db_index=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("-started_at",)
+        indexes = [
+            models.Index(fields=["status", "-started_at"], name="core_job_status_idx"),
+            models.Index(fields=["queue", "-started_at"], name="core_job_queue_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return f"[{self.queue}] {self.job_name} ({self.status})"
+
+
+class AuditLog(models.Model):
+    """Platform-wide audit trail for security, settings, and record changes across all apps."""
+
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="audit_logs",
+    )
+    app = models.CharField(max_length=40, default="core", db_index=True)
+    action = models.CharField(max_length=60, db_index=True)
+    target_label = models.CharField(max_length=200)
+    target_url = models.CharField(max_length=500, blank=True)
+    metadata = models.JSONField(default=dict, blank=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        indexes = [
+            models.Index(fields=["app", "-created_at"], name="core_audit_app_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return f"[{self.app}] {self.action}: {self.target_label}"
+
+    @property
+    def safe_target_url(self) -> str:
+        return safe_url(self.target_url)

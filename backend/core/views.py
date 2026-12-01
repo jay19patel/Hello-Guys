@@ -1,18 +1,22 @@
 from datetime import datetime, time, timedelta
 from django.contrib import messages
-from django.db.models import Q
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.core.exceptions import PermissionDenied
+from django.db.models import Count, Q
 from django.http import JsonResponse
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.views import View
-from django.views.generic import ListView
+from django.views.generic import ListView, TemplateView
 
 from config.views import HubPortalView  # noqa: F401  (the single hub view, mounted at / by core.urls)
-from core import follow_ups as global_followups, notifications as global_notifications
-from core.models import FollowUp, FollowUpChannel
+from core import audit, follow_ups as global_followups, jobs as core_jobs, notifications as global_notifications
+from core.mixins import csv_response
+from core.models import AuditLog, FollowUp, FollowUpChannel, GlobalNotification, JobRunLog
+from core.roles import ADMIN, AGENT, ROLES, VIEWER, RoleRequiredMixin, get_role, has_role, set_role, team
 from core.safety import int_or, json_body, redirect_next, safe_url
-from meta_connector.roles import ADMIN, AGENT, VIEWER, RoleRequiredMixin, team
 
 
 def _wants_json(request) -> bool:
@@ -73,12 +77,16 @@ class NotificationListView(_JsonLoginRequiredMixin, View):
             }
             for fu in fu_qs[:12]
         ]
+        fu_agg = fu_qs.aggregate(
+            total=Count("id"),
+            due=Count("id", filter=Q(due_at__lte=now)),
+        )
         return JsonResponse({
             "items": items,
             "unread_count": global_notifications.unread_count(request.user),
             "followups": followups,
-            "followups_count": fu_qs.count(),
-            "followups_due_count": fu_qs.filter(due_at__lte=now).count(),
+            "followups_count": fu_agg["total"] or 0,
+            "followups_due_count": fu_agg["due"] or 0,
         })
 
 
@@ -86,17 +94,21 @@ class NotificationUnreadCountView(_JsonLoginRequiredMixin, View):
     http_method_names = ["get"]
 
     def get(self, request):
-        global_followups.notify_due_follow_ups(request.user)
+        if cache.add(f"core:fu_poll:{request.user.pk}", 1, timeout=15):
+            global_followups.notify_due_follow_ups(request.user)
         now = timezone.now()
-        fu_qs = FollowUp.objects.filter(
+        fu_agg = FollowUp.objects.filter(
             status=FollowUp.Status.PENDING
         ).filter(
             Q(assigned_to=request.user) | Q(assigned_to__isnull=True, created_by=request.user)
+        ).aggregate(
+            total=Count("id"),
+            due=Count("id", filter=Q(due_at__lte=now)),
         )
         return JsonResponse({
             "count": global_notifications.unread_count(request.user),
-            "followups_count": fu_qs.count(),
-            "followups_due": fu_qs.filter(due_at__lte=now).count(),
+            "followups_count": fu_agg["total"] or 0,
+            "followups_due": fu_agg["due"] or 0,
         })
 
 
@@ -120,7 +132,177 @@ def _parse_due_at(due_raw: str):
     return timezone.make_aware(dt, timezone.get_current_timezone()) if timezone.is_naive(dt) else dt
 
 
-class FollowUpListView(RoleRequiredMixin, ListView):
+class CoreViewMixin(RoleRequiredMixin):
+    """Shared context for Core workspace pages (role, overdue badge, unread badge, failed jobs badge)."""
+
+    role = VIEWER
+    edit_role = AGENT
+
+    def get_context_data(self, **kwargs):
+        user = self.request.user
+        now = timezone.now()
+        overdue_count = global_followups.visible_followups(user).filter(
+            status=FollowUp.Status.PENDING, due_at__lt=now
+        ).count()
+        failed_jobs = JobRunLog.objects.filter(
+            status=JobRunLog.Status.FAILED,
+            started_at__gte=now - timedelta(hours=24),
+        ).count()
+        return super().get_context_data(
+            core_role=get_role(user),
+            can_edit=has_role(user, AGENT),
+            is_admin=has_role(user, ADMIN),
+            core_overdue_count=overdue_count,
+            core_unread_count=global_notifications.unread_count(user),
+            core_failed_jobs=failed_jobs,
+            **kwargs,
+        )
+
+
+class CoreOverviewView(CoreViewMixin, TemplateView):
+    """Core workspace overview: follow-ups, notifications, jobs/schedulers, team & Google status."""
+
+    template_name = "core/overview.html"
+
+    def get_context_data(self, **kwargs):
+        from google_workspace.models import GoogleAccount
+        from hello_guy_ai.models import Trigger
+
+        global_followups.ensure_default_channels()
+        global_followups.notify_due_follow_ups(self.request.user)
+        analytics = global_followups.followup_analytics(self.request.user)
+        recent_followups = (
+            global_followups.visible_followups(self.request.user)
+            .select_related("channel", "customer")
+            .filter(status=FollowUp.Status.PENDING)
+            .order_by("due_at")[:6]
+        )
+        recent_notifications = global_notifications.notifications_for(self.request.user, limit=6)
+        queues_info = core_jobs.inspect_queues()
+        schedulers_count = 5 + Trigger.objects.filter(event=Trigger.Event.SCHEDULED).count()
+        return super().get_context_data(
+            fu_stats=analytics["stats"],
+            total_notifications=GlobalNotification.objects.filter(user=self.request.user).count(),
+            channels_count=FollowUpChannel.objects.filter(is_active=True).count(),
+            recent_followups=recent_followups,
+            recent_notifications=recent_notifications,
+            recent_jobs=JobRunLog.objects.order_by("-started_at")[:6],
+            queues_info=queues_info,
+            schedulers_count=schedulers_count,
+            google_account=GoogleAccount.get_solo(),
+            **kwargs,
+        )
+
+
+class NotificationPageView(CoreViewMixin, ListView):
+    """Full-page list of global notifications for the current user."""
+
+    template_name = "core/notifications.html"
+    context_object_name = "notifications_list"
+    paginate_by = 25
+
+    def get_queryset(self):
+        global_followups.notify_due_follow_ups(self.request.user)
+        qs = GlobalNotification.objects.filter(user=self.request.user).order_by("-created_at")
+        state = self.request.GET.get("state", "all").strip()
+        category = self.request.GET.get("category", "").strip()
+        q = self.request.GET.get("q", "").strip()
+        if state == "unread":
+            qs = qs.filter(is_read=False)
+        elif state == "read":
+            qs = qs.filter(is_read=True)
+        if category:
+            qs = qs.filter(category=category)
+        if q:
+            qs = qs.filter(Q(title__icontains=q) | Q(body__icontains=q) | Q(category__icontains=q))
+        return qs
+
+    def get(self, request, *args, **kwargs):
+        if request.GET.get("export") == "csv":
+            rows = (
+                [n.title, n.body, n.category, n.get_level_display(), "Read" if n.is_read else "Unread", n.created_at.isoformat()]
+                for n in self.get_queryset()[:2000].iterator(chunk_size=250)
+            )
+            return csv_response("notifications.csv", ["Title", "Body", "Category", "Level", "Status", "Created At"], rows)
+        return super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        action = request.POST.get("action", "")
+        if action == "mark-read":
+            nid = int_or(request.POST.get("id"), 0)
+            if nid:
+                global_notifications.mark_read(request.user, ids=[nid])
+                messages.success(request, "Notification marked as read.")
+        elif action == "mark-all-read":
+            updated = global_notifications.mark_read(request.user)
+            messages.success(request, f"Marked {updated} notification(s) as read.")
+        return redirect_next(request, "core:notifications-page")
+
+    def get_context_data(self, **kwargs):
+        categories = (
+            GlobalNotification.objects.filter(user=self.request.user)
+            .values_list("category", flat=True)
+            .distinct()
+            .order_by("category")
+        )
+        return super().get_context_data(
+            state_filter=self.request.GET.get("state", "all").strip(),
+            category_filter=self.request.GET.get("category", "").strip(),
+            q=self.request.GET.get("q", "").strip(),
+            categories=categories,
+            **kwargs,
+        )
+
+
+class FollowUpChannelListView(CoreViewMixin, ListView):
+    """Manage follow-up channels (WhatsApp, Call, Email, Payment, Custom)."""
+
+    template_name = "core/channels.html"
+    context_object_name = "channels_list"
+    paginate_by = 25
+
+    def get_queryset(self):
+        global_followups.ensure_default_channels()
+        qs = FollowUpChannel.objects.annotate(usage_count=Count("follow_ups")).order_by("name")
+        q = self.request.GET.get("q", "").strip()
+        status = self.request.GET.get("status", "").strip()
+        if q:
+            qs = qs.filter(Q(name__icontains=q) | Q(slug__icontains=q))
+        if status == "active":
+            qs = qs.filter(is_active=True)
+        elif status == "inactive":
+            qs = qs.filter(is_active=False)
+        return qs
+
+    def post(self, request, *args, **kwargs):
+        if not has_role(request.user, AGENT):
+            raise PermissionDenied("This needs the Agent role.")
+        action = request.POST.get("action", "")
+        if action == "create":
+            name = (request.POST.get("name") or "").strip()
+            icon = (request.POST.get("icon") or "fa-solid fa-bolt").strip()
+            color = (request.POST.get("color") or "indigo").strip()
+            if not name:
+                messages.error(request, "Channel name is required.")
+            else:
+                ch = global_followups.get_or_create_channel(name, icon=icon, color=color, user=request.user)
+                messages.success(request, f"Channel \"{ch.name}\" ready.")
+        elif action == "toggle":
+            ch = get_object_or_404(FollowUpChannel, pk=int_or(request.POST.get("id"), 0))
+            ch.is_active = not ch.is_active
+            ch.save(update_fields=["is_active"])
+            messages.success(request, f"Channel \"{ch.name}\" {'activated' if ch.is_active else 'deactivated'}.")
+        return redirect("core:channels")
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(
+            q=self.request.GET.get("q", "").strip(),
+            status_filter=self.request.GET.get("status", "").strip(),
+            **kwargs,
+        )
+
+
+class FollowUpListView(CoreViewMixin, ListView):
     """Unified Follow-ups hub: CRM leads, meetings, payments, and general tasks."""
 
     template_name = "core/follow_ups.html"
@@ -165,7 +347,7 @@ class FollowUpListView(RoleRequiredMixin, ListView):
             qs = qs.filter(
                 Q(title__icontains=q) | Q(note__icontains=q) | Q(related_label__icontains=q) | Q(customer__name__icontains=q)
             )
-        self._customers = Customer.objects.order_by("name")[:100]
+        self._customers = Customer.objects.only("id", "name", "company").order_by("name")[:100]
         return qs.order_by("due_at" if status in ("pending", "overdue", "today") else "-updated_at")
 
     def get_context_data(self, **kwargs):
@@ -339,11 +521,20 @@ class QuickSearchAPIView(RoleRequiredMixin, View):
 
     _PAGES = [
         {"title": "Hub Portal", "sub": "Module launcher & daily summary", "url": "/", "icon": "fa-solid fa-shapes"},
+        {"title": "Core Overview", "sub": "Follow-ups, notifications & platform tools", "url": "/core/", "icon": "fa-solid fa-cubes"},
         {"title": "Follow-ups", "sub": "Scheduled callbacks, reminders & trends", "url": "/follow-ups/", "icon": "fa-regular fa-clock"},
         {"title": "Overdue Follow-ups", "sub": "Action overdue follow-ups now", "url": "/follow-ups/?status=overdue", "icon": "fa-solid fa-triangle-exclamation"},
+        {"title": "Notifications", "sub": "All platform alerts & activity", "url": "/core/notifications/", "icon": "fa-regular fa-bell"},
+        {"title": "Follow-up Channels", "sub": "Manage follow-up channels", "url": "/core/channels/", "icon": "fa-solid fa-bolt"},
+        {"title": "Background Jobs", "sub": "Dramatiq queues, job logs & failures", "url": "/core/jobs/", "icon": "fa-solid fa-gears"},
+        {"title": "Schedulers & Cron", "sub": "Periodic tasks & scheduled AI triggers", "url": "/core/schedulers/", "icon": "fa-solid fa-calendar-check"},
+        {"title": "System Health", "sub": "DB, Redis, Worker, AI, Google & Meta health", "url": "/core/health/", "icon": "fa-solid fa-heart-pulse"},
+        {"title": "Team & Roles", "sub": "Users & Admin/Agent/Viewer permissions", "url": "/core/users/", "icon": "fa-solid fa-users-gear"},
+        {"title": "Audit Log", "sub": "Platform-wide security & change history", "url": "/core/audit/", "icon": "fa-solid fa-shield-halved"},
         {"title": "CRM Overview", "sub": "Pipeline KPIs, funnel & leaderboard", "url": "/crm/", "icon": "fa-solid fa-chart-simple"},
         {"title": "Opportunities Pipeline", "sub": "Kanban board & deal stages", "url": "/crm/opportunities/", "icon": "fa-solid fa-columns"},
         {"title": "Customers", "sub": "All contacts & accounts", "url": "/crm/customers/", "icon": "fa-solid fa-user-tie"},
+        {"title": "CRM Emails", "sub": "Sent & received customer emails", "url": "/crm/emails/", "icon": "fa-solid fa-envelope"},
         {"title": "Meetings", "sub": "Calendar & transcripts", "url": "/crm/meetings/", "icon": "fa-solid fa-calendar-days"},
         {"title": "Live Chat Inbox", "sub": "Website & Meta handoff inbox", "url": "/crm/inbox/", "icon": "fa-solid fa-comments"},
         {"title": "Projects", "sub": "Internal PMS tasks & milestones", "url": "/pms/", "icon": "fa-solid fa-diagram-project"},
@@ -351,6 +542,11 @@ class QuickSearchAPIView(RoleRequiredMixin, View):
         {"title": "AI Approvals", "sub": "Review drafted WhatsApp/IG AI replies", "url": "/meta/approvals/", "icon": "fa-solid fa-wand-magic-sparkles"},
         {"title": "AI Analytics", "sub": "LLM usage, health & runs", "url": "/ai/analytics/", "icon": "fa-solid fa-chart-line"},
         {"title": "AI Chat", "sub": "Talk to Hello Guy & Sales Assistant", "url": "/chat/", "icon": "fa-solid fa-robot"},
+        {"title": "Google Workspace", "sub": "Calendar, Drive & Gmail sync", "url": "/google/", "icon": "fa-brands fa-google"},
+        {"title": "Google Auth & OAuth", "sub": "Connect Google account & credentials", "url": "/google/auth/", "icon": "fa-solid fa-key"},
+        {"title": "Gmail & Emails (Google)", "sub": "Synced Gmail messages in Google Workspace", "url": "/google/emails/", "icon": "fa-solid fa-envelope"},
+        {"title": "Google Calendar Events", "sub": "Synced calendar events & Meet links", "url": "/google/calendar/", "icon": "fa-solid fa-calendar-days"},
+        {"title": "Google Drive Files", "sub": "All synced customer Drive items", "url": "/google/files/", "icon": "fa-brands fa-google-drive"},
     ]
 
     def get(self, request):
@@ -404,4 +600,258 @@ class QuickSearchAPIView(RoleRequiredMixin, View):
                 })
 
         return JsonResponse({"items": results})
+
+
+class BackgroundJobListView(CoreViewMixin, ListView):
+    """Monitor Redis queues, Dramatiq actor runs, and failed/stuck webhooks & ingestion jobs."""
+
+    template_name = "core/jobs.html"
+    context_object_name = "jobs_list"
+    paginate_by = 25
+
+    def get_queryset(self):
+        qs = JobRunLog.objects.order_by("-started_at")
+        q = self.request.GET.get("q", "").strip()
+        queue = self.request.GET.get("queue", "").strip()
+        status = self.request.GET.get("status", "").strip()
+        if q:
+            qs = qs.filter(Q(job_name__icontains=q) | Q(detail__icontains=q) | Q(error__icontains=q) | Q(message_id__icontains=q))
+        if queue:
+            qs = qs.filter(queue=queue)
+        if status in JobRunLog.Status.values:
+            qs = qs.filter(status=status)
+        return qs
+
+    def get(self, request, *args, **kwargs):
+        if request.GET.get("export") == "csv":
+            rows = (
+                [j.job_name, j.queue, j.get_status_display(), j.duration_ms or "", j.retries, j.detail, j.error, j.started_at.isoformat()]
+                for j in self.get_queryset()[:2000].iterator(chunk_size=250)
+            )
+            return csv_response("background_jobs.csv", ["Job", "Queue", "Status", "Duration (ms)", "Retries", "Detail", "Error", "Started At"], rows)
+        return super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        if not has_role(request.user, ADMIN):
+            raise PermissionDenied("This needs the Admin role.")
+        action = request.POST.get("action", "")
+        if action == "retry-webhooks":
+            from meta_connector.services.maintenance import retry_webhooks
+
+            fixed, failing = retry_webhooks()
+            audit.log_event(request, app="core", action="webhook_retried", target_label=f"{fixed} fixed, {failing} failing", target_url="/core/jobs/")
+            messages.success(request, f"Retried webhooks: {fixed} processed, {failing} still failing.")
+        elif action == "clear-old":
+            cutoff = timezone.now() - timedelta(days=7)
+            deleted, _ = JobRunLog.objects.filter(started_at__lt=cutoff).exclude(status=JobRunLog.Status.RUNNING).delete()
+            audit.log_event(request, app="core", action="jobs_pruned", target_label=f"{deleted} old job log(s)", target_url="/core/jobs/")
+            messages.success(request, f"Removed {deleted} job log(s) older than 7 days.")
+        return redirect("core:jobs")
+
+    def get_context_data(self, **kwargs):
+        from hello_guy_ai.models import Document, Run
+        from meta_connector.services.maintenance import problem_webhooks
+
+        queues_info = core_jobs.inspect_queues()
+        return super().get_context_data(
+            q=self.request.GET.get("q", "").strip(),
+            queue_filter=self.request.GET.get("queue", "").strip(),
+            status_filter=self.request.GET.get("status", "").strip(),
+            queues_info=queues_info,
+            queue_choices=JobRunLog.objects.values_list("queue", flat=True).distinct().order_by("queue"),
+            status_choices=JobRunLog.Status.choices,
+            failed_webhooks_count=problem_webhooks().count(),
+            failed_docs_count=Document.objects.filter(status=Document.Status.FAILED).count(),
+            running_ai_count=Run.objects.filter(status__in=[Run.Status.RUNNING, Run.Status.PAUSED]).count(),
+            **kwargs,
+        )
+
+
+class SchedulerListView(CoreViewMixin, TemplateView):
+    """Unified view of all periodic system schedulers and cron-based AI triggers."""
+
+    template_name = "core/schedulers.html"
+
+    def post(self, request, *args, **kwargs):
+        if not has_role(request.user, ADMIN):
+            raise PermissionDenied("This needs the Admin role.")
+        action = request.POST.get("action", "")
+        if action == "run-now":
+            key = (request.POST.get("job_key") or "").strip()
+            try:
+                msg = core_jobs.run_scheduled_job(key, request_or_user=request)
+                messages.success(request, msg)
+            except Exception as exc:
+                messages.error(request, f"Could not run job: {exc}")
+        elif action == "toggle-trigger":
+            from hello_guy_ai.models import Trigger
+
+            tid = int_or(request.POST.get("trigger_id"), 0)
+            trig = get_object_or_404(Trigger, pk=tid)
+            trig.enabled = not trig.enabled
+            trig.save(update_fields=["enabled", "updated_at"])
+            audit.log_event(
+                request,
+                app="hello_guy_ai",
+                action="trigger_toggled",
+                target_label=f"{trig.name} ({'enabled' if trig.enabled else 'disabled'})",
+                target_url="/core/schedulers/",
+            )
+            messages.success(request, f"Trigger \"{trig.name}\" {'enabled' if trig.enabled else 'disabled'}.")
+        return redirect("core:schedulers")
+
+    def get_context_data(self, **kwargs):
+        q = self.request.GET.get("q", "").strip()
+        category = self.request.GET.get("category", "").strip()
+        rows = core_jobs.scheduled_jobs_status()
+        categories = sorted({r["category"] for r in rows})
+        if q:
+            ql = q.lower()
+            rows = [r for r in rows if ql in r["name"].lower() or ql in r["schedule"].lower() or ql in r["summary"].lower()]
+        if category:
+            rows = [r for r in rows if r["category"] == category]
+        return super().get_context_data(
+            schedulers=rows,
+            categories=categories,
+            q=q,
+            category_filter=category,
+            **kwargs,
+        )
+
+
+class SystemHealthView(CoreViewMixin, TemplateView):
+    """Live infrastructure & integration health snapshot."""
+
+    template_name = "core/health.html"
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(health=core_jobs.system_health_snapshot(), **kwargs)
+
+
+class TeamRoleListView(CoreViewMixin, ListView):
+    """Manage platform users and their roles (Admin only)."""
+
+    template_name = "core/users.html"
+    context_object_name = "users_list"
+    paginate_by = 25
+    role = ADMIN
+    edit_role = ADMIN
+
+    def get_queryset(self):
+        User = get_user_model()
+        qs = User.objects.prefetch_related("groups").order_by("-is_active", "username")
+        q = self.request.GET.get("q", "").strip()
+        role_filter = self.request.GET.get("role", "").strip()
+        status = self.request.GET.get("status", "").strip()
+        if q:
+            qs = qs.filter(Q(username__icontains=q) | Q(first_name__icontains=q) | Q(last_name__icontains=q) | Q(email__icontains=q))
+        if role_filter in ROLES:
+            if role_filter == ADMIN:
+                qs = qs.filter(Q(is_superuser=True) | Q(groups__name=ADMIN)).distinct()
+            else:
+                qs = qs.filter(groups__name=role_filter, is_superuser=False).distinct()
+        elif role_filter == "none":
+            qs = qs.filter(is_superuser=False).exclude(groups__name__in=ROLES)
+        if status == "active":
+            qs = qs.filter(is_active=True)
+        elif status == "inactive":
+            qs = qs.filter(is_active=False)
+        return qs
+
+    def post(self, request, *args, **kwargs):
+        User = get_user_model()
+        action = request.POST.get("action", "")
+        if action == "create-user":
+            username = (request.POST.get("username") or "").strip()
+            password = request.POST.get("password") or ""
+            email = (request.POST.get("email") or "").strip()
+            first_name = (request.POST.get("first_name") or "").strip()
+            last_name = (request.POST.get("last_name") or "").strip()
+            role = request.POST.get("role", VIEWER)
+            if not username or len(password) < 8:
+                messages.error(request, "Username and a password (min 8 chars) are required.")
+            elif User.objects.filter(username=username).exists():
+                messages.error(request, f"Username \"{username}\" already exists.")
+            elif role not in ROLES:
+                messages.error(request, "Pick a valid role.")
+            else:
+                u = User.objects.create_user(username=username, email=email, password=password, first_name=first_name, last_name=last_name)
+                set_role(u, role)
+                audit.log_event(request, app="core", action="user_created", target_label=f"{username} ({role})", target_url="/core/users/")
+                messages.success(request, f"Created user \"{username}\" with role {role}.")
+        elif action in ("set-role", "toggle-active"):
+            member = get_object_or_404(User, pk=int_or(request.POST.get("user_id"), 0))
+            if member == request.user:
+                messages.warning(request, "You cannot change your own role or active state.")
+            elif action == "set-role":
+                role = request.POST.get("role", "")
+                if role in ROLES:
+                    set_role(member, role)
+                    audit.log_event(request, app="core", action="role_changed", target_label=f"{member.username} -> {role}", target_url="/core/users/")
+                    messages.success(request, f"Updated {member.username} to {role}.")
+            elif action == "toggle-active":
+                member.is_active = not member.is_active
+                member.save(update_fields=["is_active"])
+                audit.log_event(
+                    request,
+                    app="core",
+                    action="user_status_changed",
+                    target_label=f"{member.username} ({'active' if member.is_active else 'inactive'})",
+                    target_url="/core/users/",
+                )
+                messages.success(request, f"{member.username} is now {'active' if member.is_active else 'inactive'}.")
+        return redirect("core:users")
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(
+            q=self.request.GET.get("q", "").strip(),
+            role_filter=self.request.GET.get("role", "").strip(),
+            status_filter=self.request.GET.get("status", "").strip(),
+            roles=ROLES,
+            **kwargs,
+        )
+        ctx["user_rows"] = [(u, get_role(u)) for u in ctx["users_list"]]
+        return ctx
+
+
+class AuditLogListView(CoreViewMixin, ListView):
+    """Searchable platform-wide audit log (Admin only)."""
+
+    template_name = "core/audit.html"
+    context_object_name = "logs"
+    paginate_by = 25
+    role = ADMIN
+    edit_role = ADMIN
+
+    def get_queryset(self):
+        qs = AuditLog.objects.select_related("actor").order_by("-created_at")
+        q = self.request.GET.get("q", "").strip()
+        app = self.request.GET.get("app", "").strip()
+        action = self.request.GET.get("action", "").strip()
+        if q:
+            qs = qs.filter(Q(target_label__icontains=q) | Q(action__icontains=q) | Q(actor__username__icontains=q))
+        if app:
+            qs = qs.filter(app=app)
+        if action:
+            qs = qs.filter(action=action)
+        return qs
+
+    def get(self, request, *args, **kwargs):
+        if request.GET.get("export") == "csv":
+            rows = (
+                [l.created_at.isoformat(), l.actor.username if l.actor else "System", l.app, l.action, l.target_label, l.ip_address or ""]
+                for l in self.get_queryset()[:2000].iterator(chunk_size=250)
+            )
+            return csv_response("audit_log.csv", ["Timestamp", "Actor", "App", "Action", "Target", "IP"], rows)
+        return super().get(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(
+            q=self.request.GET.get("q", "").strip(),
+            app_filter=self.request.GET.get("app", "").strip(),
+            action_filter=self.request.GET.get("action", "").strip(),
+            app_choices=AuditLog.objects.values_list("app", flat=True).distinct().order_by("app"),
+            action_choices=AuditLog.objects.values_list("action", flat=True).distinct().order_by("action"),
+            **kwargs,
+        )
 

@@ -1,0 +1,92 @@
+{% extends "core/base.html" %}
+{% load humanize %}
+{% block page_title %}System Health{% endblock %}
+
+{% block content %}
+<header class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+        <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight text-ink">System Health</h1>
+        <p class="text-[13.5px] text-muted mt-0.5">Live diagnostics for Database, Redis, Workers, Scheduler, AI, Google, and Meta.</p>
+    </div>
+    <a href="{% url 'core:health' %}" class="btn btn-ghost btn-sm"><i class="fa-solid fa-rotate"></i> Refresh</a>
+</header>
+
+<section class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    <div class="card p-5 flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+            <span class="caps">Database</span>
+            <span class="pill {% if health.db.ok %}bg-ok/15 text-ok{% else %}bg-bad/15 text-bad{% endif %} text-[11px]">
+                {% if health.db.ok %}Online · {{ health.db.latency_ms }} ms{% else %}Error{% endif %}
+            </span>
+        </div>
+        <div class="font-display text-[20px] font-bold text-ink">
+            {% if health.db.size_mb != None %}{{ health.db.size_mb }} MB{% else %}Connected{% endif %}
+        </div>
+        <span class="text-[12px] text-muted">{% if health.db.wal_mb != None %}WAL: {{ health.db.wal_mb }} MB{% else %}SQL backend responsive{% endif %}</span>
+    </div>
+
+    <div class="card p-5 flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+            <span class="caps">Redis &amp; Workers</span>
+            <span class="pill {% if health.redis.ok %}bg-ok/15 text-ok{% else %}bg-bad/15 text-bad{% endif %} text-[11px]">
+                {% if health.redis.ok %}Connected{% else %}Offline{% endif %}
+            </span>
+        </div>
+        <div class="font-display text-[20px] font-bold text-ink">{{ health.redis.workers_online }} active worker{{ health.redis.workers_online|pluralize }}</div>
+        <a href="{% url 'core:jobs' %}" class="text-[12px] text-accent hover:underline">{{ health.jobs.failed_24h }} failed job{{ health.jobs.failed_24h|pluralize }} (24h) →</a>
+    </div>
+
+    <div class="card p-5 flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+            <span class="caps">Scheduler Loop</span>
+            <span class="pill {% if health.scheduler.ok %}bg-ok/15 text-ok{% else %}bg-warn/15 text-warn{% endif %} text-[11px]">
+                {% if health.scheduler.ok %}Running{% else %}Idle / Stopped{% endif %}
+            </span>
+        </div>
+        <div class="font-display text-[20px] font-bold text-ink">hello_guy_scheduler</div>
+        <span class="text-[12px] text-muted">
+            {% if health.scheduler.last_tick %}Last tick: {{ health.scheduler.last_tick|naturaltime }}{% else %}No recent heartbeat{% endif %}
+        </span>
+    </div>
+
+    <div class="card p-5 flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+            <span class="caps">AI &amp; Vector DB</span>
+            <span class="pill {% if health.ai.chat_model %}bg-ok/15 text-ok{% else %}bg-warn/15 text-warn{% endif %} text-[11px]">
+                {% if health.ai.chat_model %}Ready{% else %}No Chat Model{% endif %}
+            </span>
+        </div>
+        <div class="font-display text-[17px] font-bold text-ink truncate">
+            {% if health.ai.chat_model %}{{ health.ai.chat_model.name }}{% else %}Not configured{% endif %}
+        </div>
+        <span class="text-[12px] text-muted">
+            {{ health.ai.active_runs }} active runs · {{ health.ai.failed_docs }} failed docs
+            {% if health.ai.milvus_mb != None %} · Milvus {{ health.ai.milvus_mb }} MB{% endif %}
+        </span>
+    </div>
+
+    <div class="card p-5 flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+            <span class="caps">Google Sync</span>
+            <span class="pill {% if health.google_sync.ok %}bg-ok/15 text-ok{% elif health.google_sync.connected %}bg-bad/15 text-bad{% else %}bg-subtle text-muted{% endif %} text-[11px]">
+                {% if health.google_sync.ok %}Healthy{% elif health.google_sync.connected %}Attention{% else %}Not Connected{% endif %}
+            </span>
+        </div>
+        <div class="font-display text-[17px] font-bold text-ink truncate">{{ health.google_sync.email|default:"No Google account" }}</div>
+        <span class="text-[12px] text-muted">
+            {% if health.google_sync.error %}<span class="text-bad">{{ health.google_sync.error }}</span>{% elif health.google_sync.last_tick %}Last sync: {{ health.google_sync.last_tick|naturaltime }}{% else %}Run google_sync for periodic pull{% endif %}
+        </span>
+    </div>
+
+    <div class="card p-5 flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+            <span class="caps">Meta Webhooks</span>
+            <span class="pill {% if not health.meta.failed_webhooks %}bg-ok/15 text-ok{% else %}bg-bad/15 text-bad{% endif %} text-[11px]">
+                {% if not health.meta.failed_webhooks %}Healthy{% else %}{{ health.meta.failed_webhooks }} Problem{{ health.meta.failed_webhooks|pluralize }}{% endif %}
+            </span>
+        </div>
+        <div class="font-display text-[20px] font-bold text-ink">{{ health.meta.failed_webhooks }} failed / stuck</div>
+        <a href="{% url 'core:jobs' %}" class="text-[12px] text-accent hover:underline">Manage in Background Jobs →</a>
+    </div>
+</section>
+{% endblock %}

@@ -95,6 +95,9 @@ def notify_many(
     return created
 
 
+notify_users = notify_many
+
+
 def notify_staff(
     title: str,
     *,

@@ -12,8 +12,10 @@ from django.core.mail import EmailMessage as DjangoEmailMessage
 from django.utils import timezone
 
 from core import notifications
-from crm import google, services
-from crm.models import Activity, Customer, EmailMessage, GoogleAccount, Opportunity
+from crm import services
+from crm.models import Activity, Customer, EmailMessage, Opportunity
+from google_workspace import services as google
+from google_workspace.models import GoogleAccount
 
 logger = logging.getLogger(__name__)
 

@@ -34,7 +34,7 @@
                 </button>
             </form>
             {% elif not google_connected and is_admin %}
-            <a href="{% url 'crm:settings' %}" class="btn btn-ghost">
+            <a href="{% url 'google_workspace:auth' %}" class="btn btn-ghost">
                 <i class="fa-brands fa-google"></i> Connect Google Calendar
             </a>
             {% endif %}
@@ -171,6 +171,10 @@
     {% else %}
     <!-- Meetings List -->
     <section class="card overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
+            <h2 class="font-display text-[15.5px] font-semibold text-ink">Meetings</h2>
+            <span class="pill bg-subtle border border-line text-[12px]">{{ page_obj.paginator.count|intcomma }} total</span>
+        </div>
         {% if meetings %}
         <ul class="divide-y divide-line">
             {% for m in meetings %}
@@ -254,8 +258,8 @@
         {% else %}
         {% include "components/_empty_state.html" with icon="fa-calendar-days" title="No meetings found" subtitle="Schedule a new meeting or sync your Google Calendar to see upcoming calls here." %}
         {% endif %}
+    {% include "components/_pagination.html" %}
     </section>
-    {% include "crm/_pagination.html" %}
     {% endif %}
 
     <!-- Quick Schedule Meeting Modal -->

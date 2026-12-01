@@ -1,0 +1,161 @@
+{% extends "core/base.html" %}
+{% load humanize %}
+{% block page_title %}Team &amp; Roles{% endblock %}
+
+{% block content %}
+<div x-data="{ showNew: false }" @keydown.escape.window="showNew = false" class="flex flex-col gap-6">
+    <header class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+            <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight text-ink">Team &amp; Roles</h1>
+            <p class="text-[13.5px] text-muted mt-0.5">Manage user accounts and Admin / Agent / Viewer permissions across all apps.</p>
+        </div>
+        <button type="button" @click="showNew = true" class="btn btn-primary btn-sm"><i class="fa-solid fa-user-plus"></i> Add Team Member</button>
+    </header>
+
+    <form method="get" class="card p-3 flex flex-wrap items-center justify-between gap-3" role="search">
+        <div class="relative flex-1 min-w-[220px] max-w-md">
+            <i class="fa-solid fa-magnifying-glass text-muted text-[12.5px] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input type="search" name="q" value="{{ q }}" placeholder="Search username, name, email…"
+                   class="w-full h-9 pl-9 pr-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-accent transition-colors">
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            <select name="role" onchange="this.form.submit()" aria-label="Filter by role"
+                    class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink focus:outline-none focus:border-accent">
+                <option value="">All roles</option>
+                {% for r in roles %}
+                <option value="{{ r }}" {% if role_filter == r %}selected{% endif %}>{{ r }}</option>
+                {% endfor %}
+                <option value="none" {% if role_filter == 'none' %}selected{% endif %}>No role</option>
+            </select>
+            <select name="status" onchange="this.form.submit()" aria-label="Status"
+                    class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink focus:outline-none focus:border-accent">
+                <option value="">All statuses</option>
+                <option value="active" {% if status_filter == 'active' %}selected{% endif %}>Active</option>
+                <option value="inactive" {% if status_filter == 'inactive' %}selected{% endif %}>Inactive</option>
+            </select>
+            <button type="submit" class="btn btn-ghost btn-sm h-9"><i class="fa-solid fa-filter text-[11px]"></i> Filter</button>
+            {% if q or role_filter or status_filter %}
+            <a href="{% url 'core:users' %}" class="btn btn-ghost btn-sm h-9">Clear</a>
+            {% endif %}
+        </div>
+    </form>
+
+    <section class="card overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
+            <h2 class="font-display text-[15.5px] font-semibold text-ink">Users</h2>
+            <span class="pill bg-subtle border border-line text-[12px]">{{ page_obj.paginator.count|intcomma }} total</span>
+        </div>
+        {% if user_rows %}
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-[13.5px]">
+                <thead>
+                    <tr class="table-head border-b border-line">
+                        <th>User</th>
+                        <th>Role</th>
+                        <th>Status</th>
+                        <th>Last Login</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-line">
+                    {% for u, role in user_rows %}
+                    <tr class="hover:bg-subtle/40 transition-colors">
+                        <td class="cell px-5">
+                            <div class="font-semibold text-ink">{{ u.get_full_name|default:u.username }}</div>
+                            <div class="text-[12px] text-muted">@{{ u.username }}{% if u.email %} · {{ u.email }}{% endif %}</div>
+                        </td>
+                        <td class="cell px-5">
+                            {% if u == request.user %}
+                            <span class="pill bg-accent/15 text-accent text-[11px]">{{ role|default:"No role" }} (You)</span>
+                            {% else %}
+                            <form method="post" class="inline-flex items-center gap-1.5">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="set-role">
+                                <input type="hidden" name="user_id" value="{{ u.pk }}">
+                                <select name="role" onchange="this.form.submit()" aria-label="Role for {{ u.username }}"
+                                        class="h-8 px-2.5 rounded-lg border border-line bg-surface text-[12.5px] text-ink focus:outline-none focus:border-accent">
+                                    {% if not role %}<option value="" selected>No role</option>{% endif %}
+                                    {% for r in roles %}
+                                    <option value="{{ r }}" {% if role == r %}selected{% endif %}>{{ r }}</option>
+                                    {% endfor %}
+                                </select>
+                            </form>
+                            {% endif %}
+                        </td>
+                        <td class="cell px-5">
+                            {% if u.is_active %}
+                            <span class="pill bg-ok/15 text-ok text-[11px]">Active</span>
+                            {% else %}
+                            <span class="pill bg-bad/10 text-bad text-[11px]">Inactive</span>
+                            {% endif %}
+                        </td>
+                        <td class="cell px-5 text-muted text-[12.5px] whitespace-nowrap">
+                            {% if u.last_login %}{{ u.last_login|naturaltime }}{% else %}Never{% endif %}
+                        </td>
+                        <td class="cell px-5 text-right whitespace-nowrap">
+                            {% if u != request.user %}
+                            <form method="post" class="inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="toggle-active">
+                                <input type="hidden" name="user_id" value="{{ u.pk }}">
+                                <button type="submit" class="btn btn-ghost btn-sm">{% if u.is_active %}Deactivate{% else %}Activate{% endif %}</button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% include "components/_pagination.html" %}
+        {% else %}
+        {% include "components/_empty_state.html" with icon="fa-users-gear" title="No users found" subtitle="Add a team member or adjust filters." %}
+        {% endif %}
+    </section>
+
+    <div x-show="showNew" x-transition.opacity x-cloak class="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4" role="dialog" aria-modal="true">
+        <div @click.outside="showNew = false" class="card w-full max-w-lg p-6 shadow-2xl">
+            <div class="flex items-center justify-between mb-4 pb-3 border-b border-line">
+                <h2 class="font-display font-semibold text-[17px]">Add Team Member</h2>
+                <button type="button" @click="showNew = false" class="btn btn-ghost btn-sm px-2 text-muted"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <form method="post" class="grid sm:grid-cols-2 gap-3.5">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="create-user">
+                <div class="field flex flex-col gap-1">
+                    <label for="u-username" class="caps">Username</label>
+                    <input type="text" id="u-username" name="username" required placeholder="e.g. aarav">
+                </div>
+                <div class="field flex flex-col gap-1">
+                    <label for="u-role" class="caps">Role</label>
+                    <select id="u-role" name="role">
+                        {% for r in roles %}
+                        <option value="{{ r }}" {% if r == 'Agent' %}selected{% endif %}>{{ r }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="field flex flex-col gap-1">
+                    <label for="u-first" class="caps">First Name</label>
+                    <input type="text" id="u-first" name="first_name" placeholder="First name">
+                </div>
+                <div class="field flex flex-col gap-1">
+                    <label for="u-last" class="caps">Last Name</label>
+                    <input type="text" id="u-last" name="last_name" placeholder="Last name">
+                </div>
+                <div class="field flex flex-col gap-1 sm:col-span-2">
+                    <label for="u-email" class="caps">Email (optional)</label>
+                    <input type="email" id="u-email" name="email" placeholder="name@company.com">
+                </div>
+                <div class="field flex flex-col gap-1 sm:col-span-2">
+                    <label for="u-pass" class="caps">Password (min 8 characters)</label>
+                    <input type="password" id="u-pass" name="password" required minlength="8">
+                </div>
+                <div class="sm:col-span-2 flex justify-end gap-2 pt-2">
+                    <button type="button" @click="showNew = false" class="btn btn-ghost">Cancel</button>
+                    <button type="submit" class="btn btn-primary"><i class="fa-solid fa-user-plus"></i> Create Member</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

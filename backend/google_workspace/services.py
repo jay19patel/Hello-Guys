@@ -1,8 +1,5 @@
-"""Google Workspace for the CRM, with Google's official client libraries: OAuth (one connected account),
-Calendar + Meet (both ways), Drive (folders, Google Docs, Google Sheets, uploads; names kept in sync) and sharing.
-
-Scopes are the narrowest that do the job: `calendar.events` (events only) and `drive.file` (only the files and
-folders the CRM itself created or uploaded; the rest of the Drive stays private).
+"""Google Workspace services: OAuth (single connected account), Calendar + Meet (two-way),
+Drive (folders, Docs, Sheets, uploads, sharing), and shared API client helpers.
 """
 
 import io
@@ -21,7 +18,7 @@ from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaIoBaseUpload
 
-from crm.models import Activity, Customer, GoogleAccount, GoogleFile, Meeting
+from google_workspace.models import GoogleAccount, GoogleFile
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +36,7 @@ SCOPES = [
 ROOT_FOLDER_NAME = "CRM Customers"
 FILE_FIELDS = "id,name,webViewLink"
 FILE_FIELDS_SYNC = "id,name,webViewLink,trashed"
-MIME = {  # what the CRM can create; Google makes an empty Doc/Sheet from the mimeType alone
+MIME = {
     GoogleFile.Kind.FOLDER: "application/vnd.google-apps.folder",
     GoogleFile.Kind.DOCUMENT: "application/vnd.google-apps.document",
     GoogleFile.Kind.SPREADSHEET: "application/vnd.google-apps.spreadsheet",
@@ -61,16 +58,22 @@ class GoogleAuthLost(GoogleError):
 
 def _flow(account: GoogleAccount, redirect_uri: str) -> Flow:
     if not account.is_configured:
-        raise GoogleError("Add the Google OAuth Client ID and Secret in CRM > Settings first.")
-    client = {"web": {"client_id": account.client_id, "client_secret": account.client_secret,
-                      "auth_uri": AUTH_URL, "token_uri": TOKEN_URL}}
+        raise GoogleError("Add the Google OAuth Client ID and Secret in Google Workspace > Auth first.")
+    client = {
+        "web": {
+            "client_id": account.client_id,
+            "client_secret": account.client_secret,
+            "auth_uri": AUTH_URL,
+            "token_uri": TOKEN_URL,
+        }
+    }
     return Flow.from_client_config(client, scopes=SCOPES, redirect_uri=redirect_uri)
 
 
 def auth_url(account: GoogleAccount, redirect_uri: str, state: str) -> tuple[str, str]:
     """Google's consent URL and the PKCE code verifier the callback needs."""
     flow = _flow(account, redirect_uri)
-    url, _ = flow.authorization_url(access_type="offline", prompt="consent", state=state)  # consent -> refresh token
+    url, _ = flow.authorization_url(access_type="offline", prompt="consent", state=state)
     return url, flow.code_verifier
 
 
@@ -80,14 +83,16 @@ def exchange_code(account: GoogleAccount, code: str, redirect_uri: str, code_ver
     flow.code_verifier = code_verifier
     try:
         flow.fetch_token(code=code)
-    except Warning:  # oauthlib: "Scope has changed" = a permission was unticked on the consent screen
-        raise GoogleError("Allow every requested permission (Calendar and Drive) and connect again.") from None
-    except Exception as exc:  # oauthlib/requests errors; their text never holds the secret
+    except Warning:
+        raise GoogleError("Allow every requested permission (Calendar, Drive and Gmail) and connect again.") from None
+    except Exception as exc:
         raise GoogleError(f"Google sign-in failed: {exc}") from None
     creds = flow.credentials
     if not creds.refresh_token:
-        raise GoogleError("Google did not return a refresh token. Remove the app's access in your Google "
-                          "account settings and connect again.")
+        raise GoogleError(
+            "Google did not return a refresh token. Remove the app's access in your Google "
+            "account settings and connect again."
+        )
     userinfo = _execute(build("oauth2", "v2", credentials=creds, cache_discovery=False).userinfo().get())
     account.refresh_token = creds.refresh_token
     account.email = userinfo.get("email", "")
@@ -120,17 +125,26 @@ def _service(name: str, version: str):
     """An authorised API client. google-auth refreshes the access token from the stored refresh token."""
     account = GoogleAccount.get_solo()
     if not account.is_connected:
-        raise GoogleError("Google is not connected. Connect it in CRM > Settings.")
-    creds = Credentials(None, refresh_token=account.refresh_token, token_uri=TOKEN_URL, client_id=account.client_id,
-                        client_secret=account.client_secret, scopes=SCOPES)
+        raise GoogleError("Google is not connected. Connect it in Google Workspace > Auth.")
+    creds = Credentials(
+        None,
+        refresh_token=account.refresh_token,
+        token_uri=TOKEN_URL,
+        client_id=account.client_id,
+        client_secret=account.client_secret,
+        scopes=SCOPES,
+    )
     return build(name, version, credentials=creds, cache_discovery=False)
 
 
 def _lose_access() -> GoogleAuthLost:
-    """Forget the dead refresh token so the CRM shows "not connected" instead of failing on every call."""
-    GoogleAccount.objects.update(refresh_token_encrypted="", connected_at=None,
-                                 last_error="Google access expired or was revoked: connect again.")
-    return GoogleAuthLost("Google access expired or was revoked: connect again in CRM > Settings.")
+    """Forget the dead refresh token so the workspace shows "not connected" instead of failing on every call."""
+    GoogleAccount.objects.update(
+        refresh_token_encrypted="",
+        connected_at=None,
+        last_error="Google access expired or was revoked: connect again.",
+    )
+    return GoogleAuthLost("Google access expired or was revoked: connect again in Google Workspace > Auth.")
 
 
 def _execute(request, missing_ok: bool = False) -> dict:
@@ -142,9 +156,9 @@ def _execute(request, missing_ok: bool = False) -> dict:
         if exc.status_code == 401:
             raise _lose_access() from None
         raise GoogleError(exc.reason or f"HTTP {exc.status_code}") from None
-    except RefreshError:  # the refresh token itself was refused (revoked, expired, client changed)
+    except RefreshError:
         raise _lose_access() from None
-    except GoogleAuthError:  # e.g. TransportError: Google was unreachable, the token may be fine
+    except GoogleAuthError:
         raise GoogleError("Could not reach Google. Try again.") from None
     except (OSError, httplib2.HttpLib2Error):
         raise GoogleError("Could not reach Google. Try again.") from None
@@ -153,41 +167,59 @@ def _execute(request, missing_ok: bool = False) -> dict:
 # ---- Calendar + Meet -----------------------------------------------------------------------
 
 
-def _event_body(meeting: Meeting) -> dict:
+def _event_body(meeting) -> dict:
     who = meeting.customer
     body = {
         "summary": meeting.title,
         "description": f"{meeting.description}\n\nCRM: {who}".strip() if who else meeting.description,
         "start": {"dateTime": meeting.start_at.isoformat(), "timeZone": meeting.timezone},
         "end": {"dateTime": meeting.end_at.isoformat(), "timeZone": meeting.timezone},
-        # Send the known RSVP back, so editing in the CRM does not reset the guests' answers.
-        "attendees": [{"email": email, **({"responseStatus": r} if (r := meeting.guest_responses.get(email.lower())) else {})}
-                      for email in meeting.attendees or []],
+        "attendees": [
+            {"email": email, **({"responseStatus": r} if (r := meeting.guest_responses.get(email.lower())) else {})}
+            for email in meeting.attendees or []
+        ],
         "location": meeting.location,
     }
     if not meeting.location and not meeting.meet_url:
-        body["conferenceData"] = {"createRequest": {"requestId": uuid.uuid4().hex,
-                                                    "conferenceSolutionKey": {"type": "hangoutsMeet"}}}
+        body["conferenceData"] = {
+            "createRequest": {"requestId": uuid.uuid4().hex, "conferenceSolutionKey": {"type": "hangoutsMeet"}}
+        }
     return body
 
 
-def sync_meeting(meeting: Meeting) -> Meeting:
-    """Create, update or cancel the Calendar event (with a Meet link when there is no location); Google emails
-    the attendees. Never raises: a failure is stored on meeting.sync_error, the CRM entry is kept for a retry."""
+def sync_meeting(meeting):
+    """Create, update or cancel the Calendar event (with a Meet link when there is no location)."""
+    from crm.models import Meeting
+
     try:
         events = _service("calendar", "v3").events()
         calendar_id = GoogleAccount.get_solo().calendar_id
         if meeting.status == Meeting.Status.CANCELLED:
             if meeting.google_event_id:
-                _execute(events.delete(calendarId=calendar_id, eventId=meeting.google_event_id, sendUpdates="all"),
-                         missing_ok=True)
+                _execute(
+                    events.delete(calendarId=calendar_id, eventId=meeting.google_event_id, sendUpdates="all"),
+                    missing_ok=True,
+                )
             event = {}
         elif meeting.google_event_id:
-            event = _execute(events.patch(calendarId=calendar_id, eventId=meeting.google_event_id,
-                                          body=_event_body(meeting), conferenceDataVersion=1, sendUpdates="all"))
+            event = _execute(
+                events.patch(
+                    calendarId=calendar_id,
+                    eventId=meeting.google_event_id,
+                    body=_event_body(meeting),
+                    conferenceDataVersion=1,
+                    sendUpdates="all",
+                )
+            )
         else:
-            event = _execute(events.insert(calendarId=calendar_id, body=_event_body(meeting),
-                                           conferenceDataVersion=1, sendUpdates="all"))
+            event = _execute(
+                events.insert(
+                    calendarId=calendar_id,
+                    body=_event_body(meeting),
+                    conferenceDataVersion=1,
+                    sendUpdates="all",
+                )
+            )
     except GoogleError as exc:
         meeting.sync_error = str(exc)[:1000]
         meeting.save(update_fields=["sync_error", "updated_at"])
@@ -204,16 +236,15 @@ def sync_meeting(meeting: Meeting) -> Meeting:
 
 
 RSVP = {"accepted": "accepted", "declined": "declined", "tentative": "said maybe to"}
-PULL_FROM = timedelta(days=1)  # also pull meetings that ended in the last day
-MAX_EVENT_PAGES = 10  # 2,500 events in the window is far past what one calendar holds
+PULL_FROM = timedelta(days=1)
+MAX_EVENT_PAGES = 10
 
 
 def _event_time(value: dict) -> datetime | None:
-    return datetime.fromisoformat(value["dateTime"]) if value.get("dateTime") else None  # all-day: None
+    return datetime.fromisoformat(value["dateTime"]) if value.get("dateTime") else None
 
 
 def _extract_attendee_data(event: dict) -> tuple[dict[str, str], list[dict]]:
-    """Extract {email: status} and rich attendee_details list from a Google Calendar event."""
     guests: dict[str, str] = {}
     details: list[dict] = []
     for a in event.get("attendees", []):
@@ -222,40 +253,41 @@ def _extract_attendee_data(event: dict) -> tuple[dict[str, str], list[dict]]:
         email = a["email"].lower()
         status = a.get("responseStatus", "needsAction")
         guests[email] = status
-        details.append({
-            "email": email,
-            "name": a.get("displayName", ""),
-            "status": status,
-            "comment": a.get("comment", ""),
-            "optional": bool(a.get("optional", False)),
-            "is_organizer": bool(a.get("organizer", False)),
-        })
+        details.append(
+            {
+                "email": email,
+                "name": a.get("displayName", ""),
+                "status": status,
+                "comment": a.get("comment", ""),
+                "optional": bool(a.get("optional", False)),
+                "is_organizer": bool(a.get("organizer", False)),
+            }
+        )
     return guests, details
 
 
 def _proposals_from_details(details: list[dict], prev_comments: dict[str, str] | None = None) -> list[dict]:
-    """Build pending proposal records for any guest with a new RSVP comment (Google Calendar API sends
-    proposed-time notes in attendee.comment even when responseStatus is 'accepted')."""
     prev = prev_comments or {}
     new_proposals: list[dict] = []
     for d in details:
         email, comment = d["email"], d["comment"]
         if comment and comment != prev.get(email, ""):
-            new_proposals.append({
-                "id": uuid.uuid4().hex[:10],
-                "email": email,
-                "name": d.get("name", ""),
-                "proposed_start": "",
-                "proposed_end": "",
-                "note": comment[:500],
-                "status": "pending",
-                "created_at": timezone.now().isoformat(timespec="seconds"),
-            })
+            new_proposals.append(
+                {
+                    "id": uuid.uuid4().hex[:10],
+                    "email": email,
+                    "name": d.get("name", ""),
+                    "proposed_start": "",
+                    "proposed_end": "",
+                    "note": comment[:500],
+                    "status": "pending",
+                    "created_at": timezone.now().isoformat(timespec="seconds"),
+                }
+            )
     return new_proposals
 
 
-def _apply_event_to_meeting(meeting: Meeting, event: dict) -> tuple[list[str], bool]:
-    """Apply a Google Calendar event payload onto a CRM Meeting instance. Returns (changes, dirty)."""
+def _apply_event_to_meeting(meeting, event: dict) -> tuple[list[str], bool]:
     changes: list[str] = []
     dirty = False
 
@@ -266,7 +298,7 @@ def _apply_event_to_meeting(meeting: Meeting, event: dict) -> tuple[list[str], b
         changes.append(f"rescheduled to {timezone.localtime(start):%d %b %Y, %I:%M %p}")
     if event.get("summary") and event["summary"][:200] != meeting.title:
         meeting.title = event["summary"][:200]
-        changes.append(f"renamed to \"{meeting.title}\"")
+        changes.append(f'renamed to "{meeting.title}"')
     if event.get("location", "")[:255] != meeting.location:
         meeting.location = event.get("location", "")[:255]
         changes.append(f"location: {meeting.location or 'none'}")
@@ -284,7 +316,7 @@ def _apply_event_to_meeting(meeting: Meeting, event: dict) -> tuple[list[str], b
         if answer != meeting.guest_responses.get(email) and answer in RSVP:
             changes.append(f"{email} {RSVP[answer]} the invite")
         if comment and comment != prev_comments.get(email, ""):
-            changes.append(f"{email} left a note: \"{comment[:120]}\"")
+            changes.append(f'{email} left a note: "{comment[:120]}"')
     if new_props := _proposals_from_details(details, prev_comments):
         meeting.proposed_times = [*new_props, *(meeting.proposed_times or [])]
         dirty = True
@@ -302,11 +334,10 @@ def _apply_event_to_meeting(meeting: Meeting, event: dict) -> tuple[list[str], b
     return changes, dirty
 
 
-def pull_meeting(meeting: Meeting, events=None, calendar_id: str | None = None, event: dict | None = None) -> list[str]:
-    """Copy what changed in Google Calendar (cancelled, rescheduled, renamed, moved, guests' RSVPs & comments)
-    into the CRM meeting and log it. Returns the changes. Google wins only when its copy is newer than the CRM's,
-    so a CRM edit that is still being pushed is never overwritten."""
-    from crm import services  # crm.services imports meta_connector; not needed when google.py loads
+def pull_meeting(meeting, events=None, calendar_id: str | None = None, event: dict | None = None) -> list[str]:
+    """Copy what changed in Google Calendar into the CRM meeting and log it."""
+    from crm import services
+    from crm.models import Activity, Meeting
 
     if event is None:
         if events is None:
@@ -328,17 +359,25 @@ def pull_meeting(meeting: Meeting, events=None, calendar_id: str | None = None, 
         meeting.last_synced_at = timezone.now()
         meeting.save()
     if changes and meeting.customer_id:
-        services.add_note(user=None, customer=meeting.customer, opportunity=meeting.opportunity,
-                          kind=Activity.Kind.MEETING,
-                          body=f"Meeting {meeting.title}: " + "; ".join(changes))
+        services.add_note(
+            user=None,
+            customer=meeting.customer,
+            opportunity=meeting.opportunity,
+            kind=Activity.Kind.MEETING,
+            body=f"Meeting {meeting.title}: " + "; ".join(changes),
+        )
     return changes
 
 
 def pull_meetings() -> int:
     """Pull Google Calendar changes into every upcoming synced CRM meeting. Returns how many changed."""
-    meetings = Meeting.objects.select_related("customer", "opportunity").filter(
-        status=Meeting.Status.SCHEDULED, sync_error="", end_at__gte=timezone.now() - PULL_FROM,
-    ).exclude(google_event_id="")
+    from crm.models import Meeting
+
+    meetings = (
+        Meeting.objects.select_related("customer", "opportunity")
+        .filter(status=Meeting.Status.SCHEDULED, sync_error="", end_at__gte=timezone.now() - PULL_FROM)
+        .exclude(google_event_id="")
+    )
     if not meetings:
         return 0
     events, calendar_id = _service("calendar", "v3").events(), GoogleAccount.get_solo().calendar_id
@@ -347,15 +386,16 @@ def pull_meetings() -> int:
         try:
             changed += bool(pull_meeting(meeting, events, calendar_id))
         except GoogleAuthLost:
-            raise  # every other meeting would fail the same way
+            raise
         except GoogleError as exc:
             logger.warning("Could not pull meeting %s from Google Calendar: %s", meeting.pk, exc)
     return changed
 
 
 def import_calendar_events(days_back: int = 1, days_ahead: int = 30) -> dict[str, int]:
-    """Full two-way pull from Google Calendar: updates existing CRM meetings and imports new Google Calendar events."""
+    """Full two-way pull from Google Calendar: updates existing CRM meetings and imports new events."""
     from crm import services
+    from crm.models import Activity, Meeting
 
     events_api = _service("calendar", "v3").events()
     calendar_id = GoogleAccount.get_solo().calendar_id
@@ -365,15 +405,17 @@ def import_calendar_events(days_back: int = 1, days_ahead: int = 30) -> dict[str
 
     items, page_token = [], None
     for _ in range(MAX_EVENT_PAGES):
-        payload = _execute(events_api.list(
-            calendarId=calendar_id,
-            timeMin=time_min,
-            timeMax=time_max,
-            singleEvents=True,
-            orderBy="startTime",
-            maxResults=250,
-            **({"pageToken": page_token} if page_token else {}),
-        ))
+        payload = _execute(
+            events_api.list(
+                calendarId=calendar_id,
+                timeMin=time_min,
+                timeMax=time_max,
+                singleEvents=True,
+                orderBy="startTime",
+                maxResults=250,
+                **({"pageToken": page_token} if page_token else {}),
+            )
+        )
         items += payload.get("items", [])
         if not (page_token := payload.get("nextPageToken")):
             break
@@ -428,7 +470,7 @@ def import_calendar_events(days_back: int = 1, days_ahead: int = 30) -> dict[str
                 user=None,
                 customer=matched_customer,
                 kind=Activity.Kind.MEETING,
-                body=f"Meeting \"{meeting.title}\" synced from Google Calendar ({timezone.localtime(start):%d %b %Y, %I:%M %p}).",
+                body=f'Meeting "{meeting.title}" synced from Google Calendar ({timezone.localtime(start):%d %b %Y, %I:%M %p}).',
             )
 
     return {"created": created, "updated": updated}
@@ -442,15 +484,17 @@ def _new_item(files, name: str, kind: str, parent: str | None) -> dict:
     return _execute(files.create(body=body, fields=FILE_FIELDS))
 
 
-def customer_folder(customer: Customer, files=None) -> str:
+def customer_folder(customer, files=None) -> str:
     """The customer's own Drive folder inside "CRM Customers" (both created on first use)."""
+    from crm.models import Customer
+
     files = files or _service("drive", "v3").files()
     with transaction.atomic():
         account = GoogleAccount.objects.select_for_update().get(pk=GoogleAccount.get_solo().pk)
         if not account.root_folder_id:
             account.root_folder_id = _new_item(files, ROOT_FOLDER_NAME, GoogleFile.Kind.FOLDER, None)["id"]
             account.save(update_fields=["root_folder_id"])
-        customer = Customer.objects.select_for_update().get(pk=customer.pk)  # two clicks never make two folders
+        customer = Customer.objects.select_for_update().get(pk=customer.pk)
         if not customer.drive_folder_id:
             name = f"{customer.name} — {customer.company}" if customer.company else customer.name
             folder = _new_item(files, name, GoogleFile.Kind.FOLDER, account.root_folder_id)
@@ -459,7 +503,7 @@ def customer_folder(customer: Customer, files=None) -> str:
         return customer.drive_folder_id
 
 
-def create_file(customer: Customer, kind: str, name: str, user=None) -> GoogleFile:
+def create_file(customer, kind: str, name: str, user=None) -> GoogleFile:
     """A new, empty Google Doc / Google Sheet / sub-folder with this name in the customer's folder."""
     name = name.strip()
     if kind not in MIME:
@@ -468,21 +512,27 @@ def create_file(customer: Customer, kind: str, name: str, user=None) -> GoogleFi
         raise GoogleError("Give it a name.")
     files = _service("drive", "v3").files()
     item = _new_item(files, name, kind, customer_folder(customer, files))
-    return GoogleFile.objects.create(customer=customer, kind=kind, google_id=item["id"], name=item.get("name", name),
-                                     url=item.get("webViewLink", ""), created_by=user)
+    return GoogleFile.objects.create(
+        customer=customer,
+        kind=kind,
+        google_id=item["id"],
+        name=item.get("name", name),
+        url=item.get("webViewLink", ""),
+        created_by=user,
+    )
 
 
 def delete_file(gfile: GoogleFile) -> None:
-    """Move the item to Google Drive's trash (restorable there for 30 days) and remove it from the CRM."""
-    _execute(_service("drive", "v3").files().update(fileId=gfile.google_id, body={"trashed": True}, fields="id"),
-             missing_ok=True)  # already gone in Google: just forget it here
+    """Move the item to Google Drive's trash (restorable there for 30 days) and remove it locally."""
+    _execute(
+        _service("drive", "v3").files().update(fileId=gfile.google_id, body={"trashed": True}, fields="id"),
+        missing_ok=True,
+    )
     gfile.delete()
 
 
 def pull_files() -> int:
-    """Copy renames made in Google Drive into the CRM, and forget items trashed or deleted there.
-    Returns how many changed."""
-    # shortcut: one files.get per item; fine for a few hundred files, switch to changes.list + pageToken beyond that
+    """Copy renames made in Google Drive into the workspace, and forget items trashed or deleted there."""
     gfiles = list(GoogleFile.objects.order_by("pk"))
     if not gfiles:
         return 0
@@ -505,7 +555,7 @@ def pull_files() -> int:
     return changed
 
 
-def upload_text_as_doc(customer: Customer, name: str, content: str, user=None) -> GoogleFile:
+def upload_text_as_doc(customer, name: str, content: str, user=None) -> GoogleFile:
     """Create a native Google Doc in the customer's Drive folder populated with plain-text content."""
     files = _service("drive", "v3").files()
     media = MediaIoBaseUpload(io.BytesIO(content.encode("utf-8")), mimetype="text/plain", resumable=False)
@@ -525,31 +575,44 @@ def upload_text_as_doc(customer: Customer, name: str, content: str, user=None) -
     )
 
 
-def upload_file(customer: Customer, uploaded, user=None) -> GoogleFile:
+def upload_file(customer, uploaded, user=None) -> GoogleFile:
     """Upload a file (a Django UploadedFile, up to 25 MB) into the customer's folder."""
     if uploaded.size > MAX_UPLOAD_BYTES:
-        raise GoogleError("Files up to 25 MB can be uploaded from the CRM.")
+        raise GoogleError("Files up to 25 MB can be uploaded from the workspace.")
     files = _service("drive", "v3").files()
     media = MediaIoBaseUpload(uploaded, mimetype=uploaded.content_type or "application/octet-stream")
     body = {"name": uploaded.name[:255], "parents": [customer_folder(customer, files)]}
     item = _execute(files.create(body=body, media_body=media, fields=FILE_FIELDS))
-    return GoogleFile.objects.create(customer=customer, kind=GoogleFile.Kind.FILE, google_id=item["id"],
-                                     name=item.get("name", uploaded.name), url=item.get("webViewLink", ""),
-                                     created_by=user)
+    return GoogleFile.objects.create(
+        customer=customer,
+        kind=GoogleFile.Kind.FILE,
+        google_id=item["id"],
+        name=item.get("name", uploaded.name),
+        url=item.get("webViewLink", ""),
+        created_by=user,
+    )
 
 
 def share(google_id: str, email: str, role: str = "reader") -> dict:
-    """Give one person access to a CRM file or folder; Google emails them the link. Never hands out ownership."""
+    """Give one person access to a file or folder; Google emails them the link. Never hands out ownership."""
     if role not in SHARE_ROLES:
         raise GoogleError(f"Role must be one of {', '.join(SHARE_ROLES)}.")
     permissions = _service("drive", "v3").permissions()
-    return _execute(permissions.create(fileId=google_id, body={"type": "user", "role": role, "emailAddress": email},
-                                       sendNotificationEmail=True, fields="id"))
+    return _execute(
+        permissions.create(
+            fileId=google_id,
+            body={"type": "user", "role": role, "emailAddress": email},
+            sendNotificationEmail=True,
+            fields="id",
+        )
+    )
 
 
 def share_file(gfile: GoogleFile, email: str, role: str = "reader") -> GoogleFile:
     share(gfile.google_id, email, role)
-    gfile.shared_with = [*(s for s in gfile.shared_with if s.get("email") != email),
-                         {"email": email, "role": role, "at": timezone.now().isoformat(timespec="seconds")}]
+    gfile.shared_with = [
+        *(s for s in gfile.shared_with if s.get("email") != email),
+        {"email": email, "role": role, "at": timezone.now().isoformat(timespec="seconds")},
+    ]
     gfile.save(update_fields=["shared_with"])
     return gfile

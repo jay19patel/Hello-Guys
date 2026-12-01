@@ -6,8 +6,9 @@ from datetime import datetime
 
 from django.utils import timezone
 
-from crm import google, services
+from crm import services
 from crm.models import Activity, Meeting, MeetingTranscript
+from google_workspace import services as google
 
 _VTT_TIME_RE = re.compile(
     r"^(?P<start>\d{1,2}:?\d{2}:\d{2}(?:[.,]\d{1,3})?)\s*-->\s*(?P<end>\d{1,2}:?\d{2}:\d{2}(?:[.,]\d{1,3})?)"

@@ -8,16 +8,26 @@ from django.db.models import Count, Q
 from django.utils import timezone
 from django.views.generic import TemplateView
 
-from cms.models import BlogPost, Project, Solution
-from core.models import FollowUp
+from cms.models import BlogPost, Project as CMSProject, Solution
+from core.models import FollowUp, GlobalNotification
 from crm.models import Customer, Meeting, Opportunity
-from hello_guy_ai.models import Thread
-from meta_connector.models import Contact, Message, PendingAIReply, PlatformAccount
-from meta_connector.roles import RoleRequiredMixin
+from google_workspace.models import GoogleAccount, GoogleFile
+from hello_guy_ai.models import Run, Thread
+from meta_connector.models import Contact, PendingAIReply, PlatformAccount
+from meta_connector.roles import RoleRequiredMixin, get_role
+from pms.models import Project as PMSProject, Task as PMSTask
+
+
+def _greeting_for_hour(hour: int) -> str:
+    if hour < 12:
+        return 'Good morning'
+    if hour < 17:
+        return 'Good afternoon'
+    return 'Good evening'
 
 
 class HubPortalView(RoleRequiredMixin, TemplateView):
-    """/ : pick a module (Meta inbox, CRM, CMS) with a few live numbers & daily action summary."""
+    """/ : Minimalistic app launcher showing every workspace module and today's attention strip."""
 
     template_name = 'portal.html'
 
@@ -38,6 +48,7 @@ class HubPortalView(RoleRequiredMixin, TemplateView):
             new_count=Count('id', filter=Q(status=Opportunity.Status.NEW)),
         )
         fu_agg = FollowUp.objects.filter(status=FollowUp.Status.PENDING).aggregate(
+            pending=Count('id'),
             overdue=Count('id', filter=Q(due_at__lt=now)),
             today=Count('id', filter=Q(due_at__gte=today_start, due_at__lt=today_end)),
         )
@@ -47,30 +58,56 @@ class HubPortalView(RoleRequiredMixin, TemplateView):
             start_at__gte=now - timedelta(hours=1),
             start_at__lt=today_end,
         ).count()
-        meetings_upcoming = Meeting.objects.filter(status=Meeting.Status.SCHEDULED, start_at__gte=now).count()
         pending_approvals = PendingAIReply.objects.filter(status=PendingAIReply.STATUS_PENDING).count()
+        unread_notifications = GlobalNotification.objects.filter(user=self.request.user, is_read=False).count()
+        google_account = GoogleAccount.get_solo()
+        local_now = timezone.localtime(now)
+        user = self.request.user
 
         return super().get_context_data(
-            meta_module={
-                **accounts,
-                'contacts_count': Contact.objects.count(),
-                'messages_count': Message.objects.count(),
-                'pending_approvals': pending_approvals,
-                'url': '/dashboard/',
+            greeting=_greeting_for_hour(local_now.hour),
+            user_display_name=user.get_full_name() or user.username,
+            user_role=get_role(user) or ('Superuser' if user.is_superuser else 'Member'),
+            core_module={
+                'pending_followups': fu_agg['pending'] or 0,
+                'overdue_followups': fu_agg['overdue'] or 0,
+                'unread_notifications': unread_notifications,
+                'url': '/core/',
             },
             crm_module={
                 **opportunities,
                 'customers_count': Customer.objects.count(),
-                'meetings_count': meetings_upcoming,
                 'waiting_chats': waiting_chats,
                 'url': '/crm/',
             },
             cms_module={
                 'solutions_count': Solution.objects.count(),
-                'projects_count': Project.objects.count(),
-                'featured_projects': Project.objects.filter(featured=True, is_active=True).count(),
+                'projects_count': CMSProject.objects.count(),
                 'blogs_count': BlogPost.objects.count(),
                 'url': '/cms/',
+            },
+            pms_module={
+                'projects_count': PMSProject.objects.count(),
+                'open_tasks': PMSTask.objects.exclude(status=PMSTask.Status.DONE).count(),
+                'url': '/pms/',
+            },
+            meta_module={
+                **accounts,
+                'contacts_count': Contact.objects.count(),
+                'pending_approvals': pending_approvals,
+                'url': '/meta/',
+            },
+            ai_module={
+                'threads_count': Thread.objects.count(),
+                'active_runs': Run.objects.filter(status__in=[Run.Status.RUNNING, Run.Status.PAUSED]).count(),
+                'url': '/ai/analytics/',
+            },
+            google_module={
+                'is_connected': google_account.is_connected,
+                'email': google_account.email,
+                'files_count': GoogleFile.objects.count(),
+                'synced_meetings': Meeting.objects.exclude(google_event_id='').count(),
+                'url': '/google/',
             },
             attention={
                 'overdue_followups': fu_agg['overdue'] or 0,

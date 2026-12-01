@@ -5,31 +5,9 @@
 {% block content %}
 <header class="flex flex-wrap items-end justify-between gap-4">
     <div>
-        <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight">Threads &amp; Conversations</h1>
-        <p class="text-muted">Inspect internal AI chats, website visitor conversations, WhatsApp/Instagram AI threads, and trigger runs.</p>
+        <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight text-ink">Threads &amp; Conversations</h1>
+        <p class="text-[13.5px] text-muted mt-0.5">Inspect internal AI chats, website visitor conversations, WhatsApp/Instagram AI threads, and trigger runs.</p>
     </div>
-    <form method="get" class="flex flex-wrap items-center gap-2">
-        <input type="search" name="q" value="{{ q }}" placeholder="Search name, user, external ID…" class="rounded-xl border border-line bg-surface px-3 py-1.5 text-[13px] w-52">
-        <select name="assistant" onchange="this.form.submit()" class="rounded-xl border border-line bg-surface px-3 py-1.5 text-[13px]">
-            <option value="">All assistants</option>
-            {% for a in agents %}<option value="{{ a.id }}" {% if assistant_filter == a.id %}selected{% endif %}>{{ a.name }}</option>{% endfor %}
-        </select>
-        <select name="source" onchange="this.form.submit()" class="rounded-xl border border-line bg-surface px-3 py-1.5 text-[13px]">
-            <option value="">All sources</option>
-            <option value="chat" {% if source_filter == 'chat' %}selected{% endif %}>Chat</option>
-            <option value="trigger" {% if source_filter == 'trigger' %}selected{% endif %}>Trigger</option>
-        </select>
-        <select name="state" onchange="this.form.submit()" class="rounded-xl border border-line bg-surface px-3 py-1.5 text-[13px]">
-            <option value="">All states</option>
-            <option value="waiting" {% if state_filter == 'waiting' %}selected{% endif %}>Waiting for human</option>
-            <option value="live" {% if state_filter == 'live' %}selected{% endif %}>Live Human</option>
-            <option value="ai" {% if state_filter == 'ai' %}selected{% endif %}>AI</option>
-        </select>
-        <button type="submit" class="btn btn-ghost btn-sm">Filter</button>
-        {% if q or assistant_filter or source_filter or state_filter %}
-        <a href="{% url 'hello_guy_ai_threads' %}" class="btn btn-ghost btn-sm text-muted">Clear</a>
-        {% endif %}
-    </form>
 </header>
 
 <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -51,9 +29,41 @@
     </div>
 </section>
 
+<form method="get" class="card p-3 flex flex-wrap items-center justify-between gap-3" role="search">
+    <div class="relative flex-1 min-w-[220px] max-w-md">
+        <i class="fa-solid fa-magnifying-glass text-muted text-[12.5px] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input type="search" name="q" value="{{ q }}" placeholder="Search name, user, external ID…"
+               class="w-full h-9 pl-9 pr-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-accent transition-colors">
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+        <select name="assistant" onchange="this.form.submit()" aria-label="Assistant"
+                class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink focus:outline-none focus:border-accent">
+            <option value="">All assistants</option>
+            {% for a in agents %}<option value="{{ a.id }}" {% if assistant_filter == a.id %}selected{% endif %}>{{ a.name }}</option>{% endfor %}
+        </select>
+        <select name="source" onchange="this.form.submit()" aria-label="Source"
+                class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink focus:outline-none focus:border-accent">
+            <option value="">All sources</option>
+            <option value="chat" {% if source_filter == 'chat' %}selected{% endif %}>Chat</option>
+            <option value="trigger" {% if source_filter == 'trigger' %}selected{% endif %}>Trigger</option>
+        </select>
+        <select name="state" onchange="this.form.submit()" aria-label="State"
+                class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink focus:outline-none focus:border-accent">
+            <option value="">All states</option>
+            <option value="waiting" {% if state_filter == 'waiting' %}selected{% endif %}>Waiting for human</option>
+            <option value="live" {% if state_filter == 'live' %}selected{% endif %}>Live Human</option>
+            <option value="ai" {% if state_filter == 'ai' %}selected{% endif %}>AI</option>
+        </select>
+        <button type="submit" class="btn btn-ghost btn-sm h-9"><i class="fa-solid fa-filter text-[11px]"></i> Filter</button>
+        {% if q or assistant_filter or source_filter or state_filter %}
+        <a href="{% url 'hello_guy_ai_threads' %}" class="btn btn-ghost btn-sm h-9">Clear</a>
+        {% endif %}
+    </div>
+</form>
+
 <section class="card overflow-hidden">
-    <div class="px-5 pt-5 pb-3 border-b border-line flex items-center justify-between">
-        <h2 class="font-display text-[16px] font-semibold">All Threads</h2>
+    <div class="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
+        <h2 class="font-display text-[15.5px] font-semibold text-ink">All Threads</h2>
         <span class="pill bg-subtle border border-line text-[12px]">{{ page_obj.paginator.count|intcomma }} total</span>
     </div>
     {% if threads %}
@@ -109,7 +119,7 @@
     </div>
     {% include "components/_pagination.html" %}
     {% else %}
-    <p class="px-5 py-8 text-center text-[13.5px] text-muted">No threads found.</p>
+    {% include "components/_empty_state.html" with icon="fa-layer-group" title="No threads found" subtitle="Threads appear here when visitors, team members, or triggers run an assistant." %}
     {% endif %}
 </section>
 {% endblock %}

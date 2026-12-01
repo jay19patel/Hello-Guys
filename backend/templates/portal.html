@@ -3,46 +3,36 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Hello Guys · Workspace Hub</title>
+    <title>Hello Guys · Apps</title>
     {% include "components/_theme_head.html" %}
 </head>
 <body class="bg-bg text-ink min-h-screen flex flex-col justify-between antialiased selection:bg-accent selection:text-on-accent">
 
     {% include "components/_toasts.html" %}
 
-    <!-- Top Navigation Bar -->
-    <header class="w-full border-b border-line bg-surface/85 backdrop-blur-md sticky top-0 z-40">
-        <div class="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between">
-            <div class="flex items-center gap-3">
-                <span class="w-9 h-9 rounded-xl bg-accent text-on-accent flex items-center justify-center font-bold text-sm shadow-soft">
+    <!-- Minimal Top Bar -->
+    <header class="w-full border-b border-line/60 bg-surface/80 backdrop-blur-md sticky top-0 z-40">
+        <div class="max-w-5xl mx-auto px-4 sm:px-8 h-14 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <span class="w-8 h-8 rounded-xl bg-accent text-on-accent flex items-center justify-center font-bold text-xs shadow-soft">
                     <i class="fa-solid fa-shapes"></i>
                 </span>
-                <div>
-                    <span class="font-display font-bold text-[15px] tracking-tight block leading-tight text-ink">Hello Guys</span>
-                    <span class="text-[11px] text-muted font-medium">Enterprise Management Suite</span>
-                </div>
+                <span class="font-display font-bold text-[15px] tracking-tight text-ink">Hello Guys</span>
             </div>
 
-            <div class="flex items-center gap-3 sm:gap-4">
-                <!-- System Status Pill -->
-                <div class="hidden sm:flex items-center gap-2 px-3 py-1 rounded-full bg-ok/10 border border-ok/20 text-xs font-semibold text-ok">
-                    <span class="w-2 h-2 rounded-full bg-ok animate-pulse"></span>
-                    <span>All Systems Operational</span>
-                </div>
-
-                <!-- Theme Toggle -->
+            <div class="flex items-center gap-2.5">
                 <button type="button" id="hubThemeToggle" class="btn btn-ghost btn-sm px-2.5 text-muted hover:text-ink" title="Toggle theme" aria-label="Toggle theme">
                     <i class="fa-solid fa-circle-half-stroke"></i>
                 </button>
 
-                <!-- User Session & Logout -->
-                <div class="flex items-center gap-3 pl-3 border-l border-line">
-                    <span class="w-8 h-8 rounded-full bg-accent/10 border border-accent/20 flex items-center justify-center font-bold text-xs text-accent">
-                        {{ request.user.username|slice:":2"|upper }}
+                <div class="flex items-center gap-2.5 pl-2.5 border-l border-line">
+                    <span class="w-7 h-7 rounded-full bg-accent/10 border border-accent/20 flex items-center justify-center font-bold text-[11px] text-accent">
+                        {{ user_display_name|slice:":2"|upper }}
                     </span>
-                    <span class="hidden md:block text-[13px] font-medium text-ink">
-                        {{ request.user.get_full_name|default:request.user.username }}
-                    </span>
+                    <div class="hidden md:flex flex-col leading-tight">
+                        <span class="text-[13px] font-medium text-ink">{{ user_display_name }}</span>
+                        <span class="text-[11px] text-muted">{{ user_role }}</span>
+                    </div>
                     <form method="post" action="{% url 'dashboard-logout' %}">
                         {% csrf_token %}
                         <button type="submit" class="btn btn-ghost btn-sm px-2 text-muted hover:text-bad" title="Log out">
@@ -55,258 +45,149 @@
         </div>
     </header>
 
-    <!-- Main Module Selector -->
-    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-10 sm:py-16 flex flex-col justify-center">
-        <!-- Hero Title -->
-        <div class="text-center max-w-2xl mx-auto mb-8">
-            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-accent/10 text-accent border border-accent/20 mb-3">
-                <i class="fa-solid fa-cubes text-[10px]"></i> Workspace Launcher
-            </span>
-            <h1 class="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-ink">
-                Choose a Workspace Module
-            </h1>
-            <p class="text-sm sm:text-base text-muted mt-2.5">
-                Open the Meta inbox, the CRM or the NJTechStudio content studio.
-            </p>
+    <!-- Pure Icon + Name App Launcher (Odoo / Launchpad style, no boxes/cards) -->
+    <main class="flex-1 max-w-4xl w-full mx-auto px-6 py-12 sm:py-16 flex flex-col items-center justify-center">
+
+        <div class="text-center mb-8">
+            <div class="inline-flex items-center gap-2.5 flex-wrap justify-center">
+                <h1 class="font-display text-2xl sm:text-3xl font-bold tracking-tight text-ink">
+                    {{ greeting }}, {{ user_display_name }}
+                </h1>
+                <span class="pill bg-accent/10 text-accent text-[11.5px]">{{ user_role }}</span>
+            </div>
         </div>
 
-        <!-- Needs Attention Today Strip -->
         {% if attention.overdue_followups or attention.today_followups or attention.waiting_chats or attention.pending_approvals or attention.meetings_today %}
-        <div class="max-w-7xl mx-auto w-full mb-8 card px-4 py-3 flex flex-wrap items-center justify-between gap-3 bg-surface/90">
-            <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted">
-                <span class="w-2 h-2 rounded-full bg-warn animate-pulse"></span>
-                <span>Needs Attention Today</span>
-            </div>
-            <div class="flex flex-wrap items-center gap-2 text-[12.5px]">
-                {% if attention.overdue_followups %}
-                <a href="{% url 'core:follow-ups' %}?status=overdue" class="pill bg-bad/10 text-bad border border-bad/25 hover:bg-bad/15 transition-colors font-semibold">
-                    <i class="fa-solid fa-triangle-exclamation text-[10px]"></i> {{ attention.overdue_followups }} overdue follow-up{{ attention.overdue_followups|pluralize }}
-                </a>
-                {% endif %}
-                {% if attention.today_followups %}
-                <a href="{% url 'core:follow-ups' %}?status=today" class="pill bg-accent/10 text-accent border border-accent/25 hover:bg-accent/15 transition-colors font-semibold">
-                    <i class="fa-regular fa-clock text-[10px]"></i> {{ attention.today_followups }} due today
-                </a>
-                {% endif %}
-                {% if attention.waiting_chats %}
-                <a href="{% url 'crm:inbox' %}" class="pill bg-warn/10 text-warn border border-warn/25 hover:bg-warn/15 transition-colors font-semibold">
-                    <i class="fa-solid fa-comments text-[10px]"></i> {{ attention.waiting_chats }} waiting live chat{{ attention.waiting_chats|pluralize }}
-                </a>
-                {% endif %}
-                {% if attention.pending_approvals %}
-                <a href="{% url 'dashboard-approvals' %}" class="pill bg-warn/10 text-warn border border-warn/25 hover:bg-warn/15 transition-colors font-semibold">
-                    <i class="fa-solid fa-wand-magic-sparkles text-[10px]"></i> {{ attention.pending_approvals }} AI approval{{ attention.pending_approvals|pluralize }}
-                </a>
-                {% endif %}
-                {% if attention.meetings_today %}
-                <a href="{% url 'crm:meetings' %}" class="pill bg-ok/10 text-ok border border-ok/25 hover:bg-ok/15 transition-colors font-semibold">
-                    <i class="fa-solid fa-calendar-days text-[10px]"></i> {{ attention.meetings_today }} meeting{{ attention.meetings_today|pluralize }} today
-                </a>
-                {% endif %}
-            </div>
+        <div class="mb-12 flex flex-wrap items-center justify-center gap-2 text-[12px]">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-muted mr-1">Needs Attention Today</span>
+            {% if attention.overdue_followups %}
+            <a href="{% url 'core:follow-ups' %}?status=overdue" class="pill bg-bad/10 text-bad hover:bg-bad/15 transition-colors font-semibold">
+                {{ attention.overdue_followups }} overdue follow-up{{ attention.overdue_followups|pluralize }}
+            </a>
+            {% endif %}
+            {% if attention.today_followups %}
+            <a href="{% url 'core:follow-ups' %}?status=today" class="pill bg-accent/10 text-accent hover:bg-accent/15 transition-colors font-semibold">
+                {{ attention.today_followups }} due today
+            </a>
+            {% endif %}
+            {% if attention.waiting_chats %}
+            <a href="{% url 'crm:inbox' %}" class="pill bg-warn/10 text-warn hover:bg-warn/15 transition-colors font-semibold">
+                {{ attention.waiting_chats }} waiting chat{{ attention.waiting_chats|pluralize }}
+            </a>
+            {% endif %}
+            {% if attention.pending_approvals %}
+            <a href="{% url 'dashboard-approvals' %}" class="pill bg-warn/10 text-warn hover:bg-warn/15 transition-colors font-semibold">
+                {{ attention.pending_approvals }} approval{{ attention.pending_approvals|pluralize }}
+            </a>
+            {% endif %}
+            {% if attention.meetings_today %}
+            <a href="{% url 'crm:meetings' %}" class="pill bg-ok/10 text-ok hover:bg-ok/15 transition-colors font-semibold">
+                {{ attention.meetings_today }} meeting{{ attention.meetings_today|pluralize }} today
+            </a>
+            {% endif %}
         </div>
         {% endif %}
 
-        <!-- Modules Grid -->
-        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 max-w-7xl mx-auto w-full">
+        <!-- Apps Icon Grid -->
+        <nav aria-label="Workspace Apps" class="w-full grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-x-8 gap-y-10 justify-items-center">
 
-            <!-- Module 1: Meta Connector -->
-            <div class="card p-7 flex flex-col justify-between lift relative group overflow-hidden">
-                <div>
-                    <div class="flex items-center justify-between mb-5">
-                        <span class="w-12 h-12 rounded-2xl bg-blue-600/10 text-blue-600 dark:text-blue-400 border border-blue-600/20 flex items-center justify-center text-xl">
-                            <i class="fa-brands fa-meta"></i>
-                        </span>
-                        <span class="pill bg-blue-600/10 text-blue-600 dark:text-blue-400 border border-blue-600/20">
-                            v2.0 Active
-                        </span>
-                    </div>
-
-                    <h2 class="font-display text-xl font-bold text-ink group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">Meta Connector</h2>
-                    <p class="text-xs text-muted font-medium mt-0.5">WhatsApp Business & Instagram Omnichannel Hub</p>
-                    <p class="text-[13px] text-muted leading-relaxed mt-3">
-                        Connect and operate live WhatsApp Cloud API and Instagram Direct Messaging with webhook replay telemetry, auto-DM triggers, and customer contact management.
-                    </p>
-
-                    <div class="grid grid-cols-3 gap-2.5 my-6">
-                        <div class="bg-subtle/70 border border-line rounded-xl p-3 text-center">
-                            <span class="text-[11px] text-muted block">Accounts</span>
-                            <span class="text-base font-bold text-ink mt-0.5 block tabular-nums">{{ meta_module.accounts_count }}</span>
-                            <span class="text-[10px] text-muted">{{ meta_module.wa_count }} WA · {{ meta_module.ig_count }} IG</span>
-                        </div>
-                        <div class="bg-subtle/70 border border-line rounded-xl p-3 text-center">
-                            <span class="text-[11px] text-muted block">Contacts</span>
-                            <span class="text-base font-bold text-ink mt-0.5 block tabular-nums">{{ meta_module.contacts_count }}</span>
-                            <span class="text-[10px] text-ok font-semibold">Synced</span>
-                        </div>
-                        <div class="bg-subtle/70 border border-line rounded-xl p-3 text-center">
-                            <span class="text-[11px] text-muted block">Messages</span>
-                            <span class="text-base font-bold text-ink mt-0.5 block tabular-nums">{{ meta_module.messages_count }}</span>
-                            <span class="text-[10px] text-muted">Total Handled</span>
-                        </div>
-                    </div>
-
-                    <div class="flex flex-wrap gap-1.5 mb-6">
-                        <span class="text-[11px] font-medium bg-subtle px-2.5 py-0.5 rounded-md text-muted border border-line">WhatsApp Cloud API</span>
-                        <span class="text-[11px] font-medium bg-subtle px-2.5 py-0.5 rounded-md text-muted border border-line">Instagram Direct</span>
-                        <span class="text-[11px] font-medium bg-subtle px-2.5 py-0.5 rounded-md text-muted border border-line">Webhook Telemetry</span>
-                        <span class="text-[11px] font-medium bg-subtle px-2.5 py-0.5 rounded-md text-muted border border-line">Auto-DM Engine</span>
-                    </div>
+            <!-- Core -->
+            <a href="{{ core_module.url }}" class="group flex flex-col items-center text-center focus:outline-none">
+                <div class="relative inline-flex items-center justify-center p-2 text-4xl text-indigo-600 dark:text-indigo-400 transition-transform duration-150 group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-accent">
+                    <i class="fa-solid fa-cubes"></i>
+                    {% if core_module.overdue_followups %}
+                    <span class="absolute -top-1 -right-2 min-w-[20px] h-[20px] px-1 rounded-full bg-bad text-white text-[10.5px] font-bold flex items-center justify-center">{{ core_module.overdue_followups }}</span>
+                    {% elif core_module.unread_notifications %}
+                    <span class="absolute -top-1 -right-2 min-w-[20px] h-[20px] px-1 rounded-full bg-accent text-on-accent text-[10.5px] font-bold flex items-center justify-center">{{ core_module.unread_notifications }}</span>
+                    {% endif %}
                 </div>
+                <span class="mt-2 font-display text-[14px] font-semibold text-ink group-hover:text-accent transition-colors">Core</span>
+            </a>
 
-                <a href="{{ meta_module.url }}" class="w-full h-11 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-soft transition-all">
-                    <span>Open Meta Connector</span>
-                    <i class="fa-solid fa-arrow-right text-xs"></i>
-                </a>
-            </div>
-
-            <!-- Module 2: CRM -->
-            <div class="card p-7 flex flex-col justify-between lift relative group overflow-hidden">
-                <div>
-                    <div class="flex items-center justify-between mb-5">
-                        <span class="w-12 h-12 rounded-2xl bg-ok/10 text-ok border border-ok/20 flex items-center justify-center text-xl">
-                            <i class="fa-solid fa-address-book"></i>
-                        </span>
-                        {% if crm_module.waiting_chats %}
-                        <span class="pill bg-warn/10 text-warn border border-warn/20">{{ crm_module.waiting_chats }} chat{{ crm_module.waiting_chats|pluralize }} waiting</span>
-                        {% endif %}
-                    </div>
-
-                    <h2 class="font-display text-xl font-bold text-ink group-hover:text-ok transition-colors">CRM</h2>
-                    <p class="text-xs text-muted font-medium mt-0.5">Customers, Opportunities, Meetings & Live Chat</p>
-                    <p class="text-[13px] text-muted leading-relaxed mt-3">
-                        Every customer from the website, WhatsApp and Instagram, and what each is interested in. Their Google Drive files, meetings on Google Calendar with Meet links, and the live chat inbox.
-                    </p>
-
-                    <div class="grid grid-cols-3 gap-2.5 my-6">
-                        <div class="bg-subtle/70 border border-line rounded-xl p-3 text-center">
-                            <span class="text-[11px] text-muted block">Opportunities</span>
-                            <span class="text-base font-bold text-ink mt-0.5 block tabular-nums">{{ crm_module.open_count }}</span>
-                            {% if crm_module.new_count > 0 %}
-                            <span class="text-[10px] text-warn font-semibold">{{ crm_module.new_count }} New</span>
-                            {% else %}
-                            <span class="text-[10px] text-ok font-semibold">All handled</span>
-                            {% endif %}
-                        </div>
-                        <div class="bg-subtle/70 border border-line rounded-xl p-3 text-center">
-                            <span class="text-[11px] text-muted block">Customers</span>
-                            <span class="text-base font-bold text-ink mt-0.5 block tabular-nums">{{ crm_module.customers_count }}</span>
-                            <span class="text-[10px] text-muted">Total</span>
-                        </div>
-                        <div class="bg-subtle/70 border border-line rounded-xl p-3 text-center">
-                            <span class="text-[11px] text-muted block">Meetings</span>
-                            <span class="text-base font-bold text-ink mt-0.5 block tabular-nums">{{ crm_module.meetings_count }}</span>
-                            <span class="text-[10px] text-muted">Upcoming</span>
-                        </div>
-                    </div>
-
-                    <div class="flex flex-wrap gap-1.5 mb-6">
-                        <span class="text-[11px] font-medium bg-subtle px-2.5 py-0.5 rounded-md text-muted border border-line">Opportunity Pipeline</span>
-                        <span class="text-[11px] font-medium bg-subtle px-2.5 py-0.5 rounded-md text-muted border border-line">Live Chat Inbox</span>
-                        <span class="text-[11px] font-medium bg-subtle px-2.5 py-0.5 rounded-md text-muted border border-line">Google Calendar & Meet</span>
-                        <span class="text-[11px] font-medium bg-subtle px-2.5 py-0.5 rounded-md text-muted border border-line">Google Drive</span>
-                    </div>
+            <!-- CRM -->
+            <a href="{{ crm_module.url }}" class="group flex flex-col items-center text-center focus:outline-none">
+                <div class="relative inline-flex items-center justify-center p-2 text-4xl text-emerald-600 dark:text-emerald-400 transition-transform duration-150 group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-accent">
+                    <i class="fa-solid fa-address-book"></i>
+                    {% if crm_module.waiting_chats %}
+                    <span class="absolute -top-1 -right-2 min-w-[20px] h-[20px] px-1 rounded-full bg-warn text-white text-[10.5px] font-bold flex items-center justify-center">{{ crm_module.waiting_chats }}</span>
+                    {% elif crm_module.new_count %}
+                    <span class="absolute -top-1 -right-2 min-w-[20px] h-[20px] px-1 rounded-full bg-ok text-white text-[10.5px] font-bold flex items-center justify-center">{{ crm_module.new_count }}</span>
+                    {% endif %}
                 </div>
+                <span class="mt-2 font-display text-[14px] font-semibold text-ink group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">CRM</span>
+            </a>
 
-                <a href="{{ crm_module.url }}" class="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-soft transition-all">
-                    <span>Open CRM</span>
-                    <i class="fa-solid fa-arrow-right text-xs"></i>
-                </a>
-            </div>
-
-            <!-- Module 3: CMS Studio -->
-            <div class="card p-7 flex flex-col justify-between lift relative group overflow-hidden">
-                <div>
-                    <div class="flex items-center justify-between mb-5">
-                        <span class="w-12 h-12 rounded-2xl bg-accent/10 text-accent border border-accent/20 flex items-center justify-center text-xl">
-                            <i class="fa-solid fa-layer-group"></i>
-                        </span>
-                        <span class="pill bg-accent/10 text-accent border border-accent/20">
-                            Headless Ready
-                        </span>
-                    </div>
-
-                    <h2 class="font-display text-xl font-bold text-ink group-hover:text-accent transition-colors">CMS Studio</h2>
-                    <p class="text-xs text-muted font-medium mt-0.5">Headless Website Content Engine</p>
-                    <p class="text-[13px] text-muted leading-relaxed mt-3">
-                        Manage website data for NJTechStudio.in — portfolio case studies, solutions, developer Markdown articles, tech stack and site identity.
-                    </p>
-
-                    <div class="grid grid-cols-3 gap-2.5 my-6">
-                        <div class="bg-subtle/70 border border-line rounded-xl p-3 text-center">
-                            <span class="text-[11px] text-muted block">Solutions</span>
-                            <span class="text-base font-bold text-ink mt-0.5 block tabular-nums">{{ cms_module.solutions_count }}</span>
-                            <span class="text-[10px] text-muted">Services</span>
-                        </div>
-                        <div class="bg-subtle/70 border border-line rounded-xl p-3 text-center">
-                            <span class="text-[11px] text-muted block">Projects</span>
-                            <span class="text-base font-bold text-ink mt-0.5 block tabular-nums">{{ cms_module.projects_count }}</span>
-                            <span class="text-[10px] text-muted">{{ cms_module.featured_projects }} Featured</span>
-                        </div>
-                        <div class="bg-subtle/70 border border-line rounded-xl p-3 text-center">
-                            <span class="text-[11px] text-muted block">Blog Articles</span>
-                            <span class="text-base font-bold text-ink mt-0.5 block tabular-nums">{{ cms_module.blogs_count }}</span>
-                            <span class="text-[10px] text-muted">Markdown</span>
-                        </div>
-                    </div>
-
-                    <div class="flex flex-wrap gap-1.5 mb-6">
-                        <span class="text-[11px] font-medium bg-subtle px-2.5 py-0.5 rounded-md text-muted border border-line">Solutions</span>
-                        <span class="text-[11px] font-medium bg-subtle px-2.5 py-0.5 rounded-md text-muted border border-line">Case Studies</span>
-                        <span class="text-[11px] font-medium bg-subtle px-2.5 py-0.5 rounded-md text-muted border border-line">Markdown Blog</span>
-                        <span class="text-[11px] font-medium bg-subtle px-2.5 py-0.5 rounded-md text-muted border border-line">REST APIs</span>
-                    </div>
+            <!-- CMS Studio -->
+            <a href="{{ cms_module.url }}" class="group flex flex-col items-center text-center focus:outline-none">
+                <div class="relative inline-flex items-center justify-center p-2 text-4xl text-violet-600 dark:text-violet-400 transition-transform duration-150 group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-accent">
+                    <i class="fa-solid fa-layer-group"></i>
                 </div>
+                <span class="mt-2 font-display text-[14px] font-semibold text-ink group-hover:text-violet-600 dark:group-hover:text-violet-400 transition-colors">CMS Studio</span>
+            </a>
 
-                <a href="{{ cms_module.url }}" class="w-full h-11 rounded-xl bg-accent hover:bg-accent/90 text-on-accent font-semibold text-sm flex items-center justify-center gap-2 shadow-soft transition-all">
-                    <span>Open CMS Studio</span>
-                    <i class="fa-solid fa-arrow-right text-xs"></i>
-                </a>
-            </div>
+            <!-- Projects -->
+            <a href="{{ pms_module.url }}" class="group flex flex-col items-center text-center focus:outline-none">
+                <div class="relative inline-flex items-center justify-center p-2 text-4xl text-amber-600 dark:text-amber-400 transition-transform duration-150 group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-accent">
+                    <i class="fa-solid fa-diagram-project"></i>
+                </div>
+                <span class="mt-2 font-display text-[14px] font-semibold text-ink group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">Projects</span>
+            </a>
 
-        </div>
+            <!-- Meta Connector -->
+            <a href="{{ meta_module.url }}" class="group flex flex-col items-center text-center focus:outline-none">
+                <div class="relative inline-flex items-center justify-center p-2 text-4xl text-blue-600 dark:text-blue-400 transition-transform duration-150 group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-accent">
+                    <i class="fa-brands fa-meta"></i>
+                    {% if meta_module.pending_approvals %}
+                    <span class="absolute -top-1 -right-2 min-w-[20px] h-[20px] px-1 rounded-full bg-warn text-white text-[10.5px] font-bold flex items-center justify-center">{{ meta_module.pending_approvals }}</span>
+                    {% endif %}
+                </div>
+                <span class="mt-2 font-display text-[14px] font-semibold text-ink group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">Meta Connector</span>
+            </a>
 
-        <!-- Secondary Shortcuts Bar -->
-        <div class="mt-12 max-w-7xl mx-auto w-full pt-8 border-t border-line flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-muted">
-            <div class="flex items-center gap-4 flex-wrap">
-                <span class="font-semibold text-ink">Quick Tools:</span>
-                <a href="{% url 'core:follow-ups' %}" class="hover:text-ink transition-colors flex items-center gap-1.5">
-                    <i class="fa-regular fa-clock"></i> Follow-ups
-                </a>
-                <span class="text-line">|</span>
-                <a href="{% url 'pms:projects' %}" class="hover:text-ink transition-colors flex items-center gap-1.5">
-                    <i class="fa-solid fa-diagram-project"></i> Projects
-                </a>
-                <span class="text-line">|</span>
-                <a href="{% url 'hello_guy_ai_analytics' %}" class="hover:text-ink transition-colors flex items-center gap-1.5">
-                    <i class="fa-solid fa-chart-line"></i> AI Analytics
-                </a>
-                <span class="text-line">|</span>
-                <a href="/admin/" class="hover:text-ink transition-colors flex items-center gap-1.5">
-                    <i class="fa-solid fa-database"></i> Django Admin
-                </a>
-                <span class="text-line">|</span>
-                <a href="/api/meta/" target="_blank" rel="noopener noreferrer" class="hover:text-ink transition-colors flex items-center gap-1.5">
-                    <i class="fa-solid fa-code"></i> Meta API
-                </a>
-                <span class="text-line">|</span>
-                <a href="/api/cms/home-overview/" target="_blank" rel="noopener noreferrer" class="hover:text-ink transition-colors flex items-center gap-1.5">
-                    <i class="fa-solid fa-code"></i> CMS API
-                </a>
-            </div>
-            <div class="flex items-center gap-2 font-mono text-[11px] text-muted">
-                <span>Python {{ python_version }}</span>
-                <span>·</span>
-                <span>Django {{ django_version }}</span>
-                <span>·</span>
-                <span class="text-ok font-semibold">Database: Online</span>
-            </div>
-        </div>
+            <!-- Hello Guy AI -->
+            <a href="{{ ai_module.url }}" class="group flex flex-col items-center text-center focus:outline-none">
+                <div class="relative inline-flex items-center justify-center p-2 text-4xl text-fuchsia-600 dark:text-fuchsia-400 transition-transform duration-150 group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-accent">
+                    <i class="fa-solid fa-wand-magic-sparkles"></i>
+                    {% if ai_module.active_runs %}
+                    <span class="absolute -top-1 -right-2 min-w-[20px] h-[20px] px-1 rounded-full bg-ok text-white text-[10.5px] font-bold flex items-center justify-center">{{ ai_module.active_runs }}</span>
+                    {% endif %}
+                </div>
+                <span class="mt-2 font-display text-[14px] font-semibold text-ink group-hover:text-fuchsia-600 dark:group-hover:text-fuchsia-400 transition-colors">Hello Guy AI</span>
+            </a>
+
+            <!-- Google Workspace -->
+            <a href="{{ google_module.url }}" class="group flex flex-col items-center text-center focus:outline-none">
+                <div class="relative inline-flex items-center justify-center p-2 text-4xl text-rose-600 dark:text-rose-400 transition-transform duration-150 group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-accent">
+                    <i class="fa-brands fa-google"></i>
+                    {% if google_module.is_connected %}
+                    <span class="absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-full bg-ok ring-2 ring-bg" title="Connected"></span>
+                    {% endif %}
+                </div>
+                <span class="mt-2 font-display text-[14px] font-semibold text-ink group-hover:text-rose-600 dark:group-hover:text-rose-400 transition-colors">Google Workspace</span>
+            </a>
+
+            <!-- Django Admin -->
+            <a href="/admin/" class="group flex flex-col items-center text-center focus:outline-none">
+                <div class="relative inline-flex items-center justify-center p-2 text-4xl text-slate-600 dark:text-slate-300 transition-transform duration-150 group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-accent">
+                    <i class="fa-solid fa-database"></i>
+                </div>
+                <span class="mt-2 font-display text-[14px] font-semibold text-ink group-hover:text-accent transition-colors">Admin</span>
+            </a>
+
+        </nav>
     </main>
 
-    <!-- Footer -->
-    <footer class="w-full border-t border-line py-4 text-center text-xs text-muted">
-        &copy; 2026 Hello Guys & NJTechStudio. Built for high-reliability production operations.
+    <!-- Subtle Footer -->
+    <footer class="w-full py-4 text-center text-[11.5px] text-muted">
+        <div class="flex items-center justify-center gap-3 flex-wrap">
+            <span>&copy; 2026 Hello Guys</span>
+            <span>·</span>
+            <a href="{% url 'hello_guy_ai_chat' %}" class="hover:text-ink transition-colors">AI Chat</a>
+            <span>·</span>
+            <a href="/api/meta/" target="_blank" rel="noopener noreferrer" class="hover:text-ink transition-colors">Meta API</a>
+            <span>·</span>
+            <a href="/api/cms/home-overview/" target="_blank" rel="noopener noreferrer" class="hover:text-ink transition-colors">CMS API</a>
+        </div>
     </footer>
 
     <script>

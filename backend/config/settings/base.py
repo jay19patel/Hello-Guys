@@ -41,6 +41,7 @@ INSTALLED_APPS = [
 
     # Local apps
     'core.apps.CoreConfig',
+    'google_workspace.apps.GoogleWorkspaceConfig',
     'meta_connector.apps.MetaConnectorConfig',
     'cms.apps.CmsConfig',
     'crm.apps.CrmConfig',

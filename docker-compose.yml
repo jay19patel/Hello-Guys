@@ -29,6 +29,7 @@ services:
     environment:
       REDIS_URL: redis://redis:6379/0
       OLLAMA_API_BASE: http://host.docker.internal:11434
+      DATABASE_URL: sqlite:////data/db.sqlite3
       LIVEKIT_URL: ws://livekit:7880
       LIVEKIT_PUBLIC_URL: ws://127.0.0.1:7880
       LIVEKIT_API_KEY: devkey
@@ -39,6 +40,7 @@ services:
       - "8000:8000"
     volumes:
       - ./backend:/app/backend
+      - ${HOME}/hello-guys-data:/data
     depends_on:
       redis:
         condition: service_healthy
@@ -54,10 +56,12 @@ services:
     environment:
       REDIS_URL: redis://redis:6379/0
       OLLAMA_API_BASE: http://host.docker.internal:11434
+      DATABASE_URL: sqlite:////data/db.sqlite3
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - ./backend:/app/backend
+      - ${HOME}/hello-guys-data:/data
     depends_on:
       redis:
         condition: service_healthy
@@ -71,10 +75,12 @@ services:
     environment:
       REDIS_URL: redis://redis:6379/0
       OLLAMA_API_BASE: http://host.docker.internal:11434
+      DATABASE_URL: sqlite:////data/db.sqlite3
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - ./backend:/app/backend
+      - ${HOME}/hello-guys-data:/data
     depends_on:
       redis:
         condition: service_healthy
@@ -88,6 +94,7 @@ services:
     environment:
       REDIS_URL: redis://redis:6379/0
       OLLAMA_API_BASE: http://host.docker.internal:11434
+      DATABASE_URL: sqlite:////data/db.sqlite3
       LIVEKIT_URL: ws://livekit:7880
       LIVEKIT_API_KEY: devkey
       LIVEKIT_API_SECRET: secret
@@ -98,6 +105,7 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - ./backend:/app/backend
+      - ${HOME}/hello-guys-data:/data
     depends_on:
       redis:
         condition: service_healthy

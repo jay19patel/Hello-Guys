@@ -1,0 +1,112 @@
+{% extends "core/base.html" %}
+{% load humanize %}
+{% block page_title %}Overview{% endblock %}
+
+{% block content %}
+<header class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+        <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight text-ink">Core Workspace</h1>
+        <p class="text-[13.5px] text-muted mt-0.5">Follow-ups, notifications, background jobs, schedulers, team roles,
+            and audit logs.</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+        <a href="{% url 'core:jobs' %}" class="btn btn-ghost btn-sm"><i class="fa-solid fa-gears"></i> Jobs &amp;
+            Queues</a>
+        <a href="{% url 'core:schedulers' %}" class="btn btn-ghost btn-sm"><i class="fa-solid fa-calendar-check"></i>
+            Schedulers</a>
+        <a href="{% url 'core:follow-ups' %}" class="btn btn-primary btn-sm"><i class="fa-regular fa-clock"></i>
+            Follow-ups</a>
+    </div>
+</header>
+
+<section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <a href="{% url 'core:follow-ups' %}?status=pending" class="card p-4 flex flex-col gap-1 lift">
+        <span class="caps">Pending Follow-ups</span>
+        <div class="font-display text-[26px] leading-[32px] font-bold tabular-nums text-ink">{{ fu_stats.pending|intcomma }}</div>
+        <span class="text-[12px] text-muted">{{ fu_stats.overdue }} overdue · {{ fu_stats.today }} today</span>
+    </a>
+    <a href="{% url 'core:notifications-page' %}?state=unread" class="card p-4 flex flex-col gap-1 lift">
+        <span class="caps">Unread Notifications</span>
+        <div class="font-display text-[26px] leading-[32px] font-bold tabular-nums text-accent">{{ core_unread_count|intcomma }}</div>
+        <span class="text-[12px] text-muted">{{ total_notifications|intcomma }} total</span>
+    </a>
+    <a href="{% url 'core:jobs' %}"
+        class="card p-4 flex flex-col gap-1 lift {% if core_failed_jobs %}border-bad/35 bg-bad/5{% endif %}">
+        <span class="caps">Workers &amp; Jobs</span>
+        <div
+            class="font-display text-[26px] leading-[32px] font-bold tabular-nums {% if core_failed_jobs %}text-bad{% else %}text-ink{% endif %}">
+            {{ queues_info.workers_online }} worker{{ queues_info.workers_online|pluralize }}
+        </div>
+        <span class="text-[12px] text-muted">{{ core_failed_jobs }} failed job{{ core_failed_jobs|pluralize }}
+            (24h)</span>
+    </a>
+    <a href="{% url 'core:schedulers' %}" class="card p-4 flex flex-col gap-1 lift">
+        <span class="caps">Schedulers &amp; Cron</span>
+        <div class="font-display text-[26px] leading-[32px] font-bold tabular-nums text-ink">{{ schedulers_count|intcomma }}</div>
+        <span class="text-[12px] text-muted">{{ channels_count }} active channel{{ channels_count|pluralize }}</span>
+    </a>
+</section>
+
+<section class="grid lg:grid-cols-2 gap-5 items-start">
+    <div class="card overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
+            <h2 class="font-display text-[15.5px] font-semibold text-ink">Upcoming Follow-ups</h2>
+            <a href="{% url 'core:follow-ups' %}" class="text-[12.5px] font-medium text-accent hover:underline">View all
+                →</a>
+        </div>
+        {% if recent_followups %}
+        <ul class="divide-y divide-line">
+            {% for fu in recent_followups %}
+            <li class="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-subtle/40 transition-colors">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="font-semibold text-[13.5px] text-ink truncate">{{ fu.title }}</span>
+                        {% if fu.is_overdue %}
+                        <span class="pill bg-bad/15 text-bad text-[10.5px]">Overdue</span>
+                        {% endif %}
+                    </div>
+                    <p class="text-[12px] text-muted mt-0.5">
+                        {{ fu.channel_name }} · {{ fu.due_at|date:"d M, g:i A" }}
+                        {% if fu.customer %} · {{ fu.customer.name }}{% endif %}
+                    </p>
+                </div>
+                <a href="{% url 'core:follow-ups' %}" class="btn btn-ghost btn-sm shrink-0">Open</a>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        {% include "components/_empty_state.html" with icon="fa-clock" title="No pending follow-ups" subtitle="All
+        follow-ups are caught up." %}
+        {% endif %}
+    </div>
+
+    <div class="card overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
+            <h2 class="font-display text-[15.5px] font-semibold text-ink">Recent Background Jobs</h2>
+            <a href="{% url 'core:jobs' %}" class="text-[12.5px] font-medium text-accent hover:underline">View all →</a>
+        </div>
+        {% if recent_jobs %}
+        <ul class="divide-y divide-line">
+            {% for j in recent_jobs %}
+            <li class="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-subtle/40 transition-colors">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="font-semibold text-[13.5px] text-ink truncate">{{ j.job_name }}</span>
+                        <span class="pill bg-subtle border border-line text-[10.5px]">{{ j.queue }}</span>
+                    </div>
+                    <p class="text-[12px] text-muted mt-0.5 truncate">{{ j.error|default:j.detail|default:j.started_at|naturaltime }}</p>
+                </div>
+                <span
+                    class="pill text-[11px] shrink-0 {% if j.status == 'success' %}bg-ok/15 text-ok{% elif j.status == 'failed' %}bg-bad/15 text-bad{% else %}bg-accent/15 text-accent{% endif %}">
+                    {{ j.get_status_display }}
+                </span>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        {% include "components/_empty_state.html" with icon="fa-gears" title="No job runs recorded yet"
+        subtitle="Background Dramatiq actors and scheduled jobs appear here as they run." %}
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

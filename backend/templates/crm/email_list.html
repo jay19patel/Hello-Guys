@@ -1,89 +1,106 @@
 {% extends "crm/base.html" %}
+{% load humanize %}
 {% block page_title %}Emails{% endblock %}
 
 {% block content %}
-<header class="flex flex-wrap items-center justify-between gap-4">
+<header class="flex flex-wrap items-end justify-between gap-4">
     <div>
-        <h1 class="font-display text-[24px] leading-[30px] font-bold tracking-tight">Emails</h1>
-        <p class="text-muted text-[13px] mt-1">All sent &amp; received customer emails with sentiment tracking.</p>
+        <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight text-ink">Emails</h1>
+        <p class="text-[13.5px] text-muted mt-0.5">All sent &amp; received customer emails with sentiment tracking.</p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
         {% if can_edit and google_connected %}
         <form method="post">{% csrf_token %}<input type="hidden" name="action" value="sync-emails"><button class="btn btn-primary btn-sm"><i class="fa-solid fa-arrows-rotate"></i> Sync Gmail</button></form>
         {% elif can_edit %}
-        <a href="{% url 'crm:settings' %}" class="btn btn-ghost btn-sm text-muted"><i class="fa-solid fa-plug"></i> Connect Gmail</a>
+        <a href="{% url 'google_workspace:auth' %}" class="btn btn-ghost btn-sm text-muted"><i class="fa-solid fa-plug"></i> Connect Gmail</a>
         {% endif %}
         <a href="{% url 'crm:emails' %}" class="btn btn-ghost btn-sm" title="Refresh"><i class="fa-solid fa-rotate"></i> Refresh</a>
     </div>
 </header>
 
-<form method="get" class="card p-4 flex flex-wrap items-center gap-3">
-    <div class="field flex-1 min-w-[220px]">
-        <label for="email-search" class="sr-only">Search emails</label>
-        <input id="email-search" type="search" name="q" value="{{ q }}" placeholder="Search subject, body, sender, customer…">
+<form method="get" class="card p-3 flex flex-wrap items-center justify-between gap-3" role="search">
+    <div class="relative flex-1 min-w-[220px] max-w-md">
+        <i class="fa-solid fa-magnifying-glass text-muted text-[12.5px] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input id="email-search" type="search" name="q" value="{{ q }}" placeholder="Search subject, body, sender, customer…"
+               class="w-full h-9 pl-9 pr-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-accent transition-colors">
     </div>
-    <div class="field w-36">
-        <label for="email-dir" class="sr-only">Direction</label>
-        <select id="email-dir" name="direction" onchange="this.form.submit()">
+    <div class="flex flex-wrap items-center gap-2">
+        <select id="email-dir" name="direction" onchange="this.form.submit()" aria-label="Direction"
+                class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink focus:outline-none focus:border-accent">
             <option value="">All directions</option>
             {% for val, label in directions %}
             <option value="{{ val }}" {% if direction == val %}selected{% endif %}>{{ label }}</option>
             {% endfor %}
         </select>
-    </div>
-    <div class="field w-40">
-        <label for="email-sent" class="sr-only">Sentiment</label>
-        <select id="email-sent" name="sentiment" onchange="this.form.submit()">
+        <select id="email-sent" name="sentiment" onchange="this.form.submit()" aria-label="Sentiment"
+                class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink focus:outline-none focus:border-accent">
             <option value="">All sentiments</option>
             {% for val, label in sentiments %}
             <option value="{{ val }}" {% if sentiment == val %}selected{% endif %}>{{ label }}</option>
             {% endfor %}
         </select>
+        <button type="submit" class="btn btn-ghost btn-sm h-9"><i class="fa-solid fa-filter text-[11px]"></i> Filter</button>
+        {% if q or direction or sentiment %}
+        <a href="{% url 'crm:emails' %}" class="btn btn-ghost btn-sm h-9">Clear</a>
+        {% endif %}
     </div>
-    <button class="btn btn-primary btn-sm"><i class="fa-solid fa-magnifying-glass"></i> Filter</button>
-    {% if q or direction or sentiment %}
-    <a href="{% url 'crm:emails' %}" class="btn btn-ghost btn-sm">Clear</a>
-    {% endif %}
 </form>
 
 <section class="card overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
+        <h2 class="font-display text-[15.5px] font-semibold text-ink">Email Log</h2>
+        <span class="pill bg-subtle border border-line text-[12px]">{{ page_obj.paginator.count|intcomma }} total</span>
+    </div>
     {% if object_list %}
-    <ul class="divide-y divide-line">
-        {% for em in object_list %}
-        <li class="p-4 hover:bg-subtle/30 transition-colors">
-            <div class="flex flex-wrap items-start justify-between gap-2">
-                <div class="min-w-0">
-                    <div class="flex flex-wrap items-center gap-2">
-                        <span class="font-semibold text-[14px] text-ink">{{ em.subject }}</span>
+    <div class="overflow-x-auto">
+        <table class="w-full text-left text-[13.5px]">
+            <thead>
+                <tr class="table-head border-b border-line">
+                    <th>Subject &amp; Preview</th>
+                    <th>Customer</th>
+                    <th>Direction</th>
+                    <th>Sentiment</th>
+                    <th>Date</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-line">
+                {% for em in object_list %}
+                <tr class="hover:bg-subtle/40 transition-colors">
+                    <td class="cell px-5 max-w-md">
+                        <div class="font-semibold text-ink truncate">{{ em.subject }}</div>
+                        <div class="text-[12px] text-muted truncate mt-0.5">{{ em.sender }} → {{ em.recipient }}</div>
+                        <p class="text-[12.5px] text-muted line-clamp-1 mt-0.5">{{ em.body|truncatechars:120 }}</p>
+                    </td>
+                    <td class="cell px-5">
+                        <a href="{% url 'crm:customer' em.customer.pk %}" class="font-semibold text-accent hover:underline block">{{ em.customer }}</a>
+                        {% if em.opportunity %}
+                        <a href="{% url 'crm:opportunity' em.opportunity.pk %}" class="text-[12px] text-muted hover:text-accent truncate block">{{ em.opportunity.title|truncatechars:40 }}</a>
+                        {% endif %}
+                    </td>
+                    <td class="cell px-5">
+                        <span class="pill bg-subtle border border-line text-[11px]">
+                            <i class="fa-solid {% if em.direction == 'incoming' %}fa-inbox text-accent{% else %}fa-paper-plane text-muted{% endif %} text-[10px]"></i>
+                            {{ em.get_direction_display }}
+                        </span>
+                    </td>
+                    <td class="cell px-5">
                         <span class="pill border text-[11px] {{ em.sentiment_ui.badge }}">
                             <i class="fa-solid {{ em.sentiment_ui.icon }}"></i> {{ em.sentiment_ui.label }}
                         </span>
-                    </div>
-                    <p class="text-[12.5px] text-muted mt-0.5 flex flex-wrap items-center gap-1.5">
-                        <a href="{% url 'crm:customer' em.customer.pk %}" class="font-semibold text-accent hover:underline">{{ em.customer }}</a>
-                        {% if em.opportunity %}
-                        <span aria-hidden="true">·</span>
-                        <a href="{% url 'crm:opportunity' em.opportunity.pk %}" class="hover:text-accent hover:underline">{{ em.opportunity.title|truncatechars:45 }}</a>
-                        {% endif %}
-                        <span aria-hidden="true">·</span>
-                        <span>{{ em.sender }} → {{ em.recipient }}</span>
-                    </p>
-                </div>
-                <div class="flex items-center gap-2 shrink-0">
-                    <span class="pill bg-subtle border border-line text-[11px]">
-                        <i class="fa-solid {% if em.direction == 'incoming' %}fa-inbox text-accent{% else %}fa-paper-plane text-muted{% endif %} text-[10px]"></i>
-                        {{ em.get_direction_display }} · {{ em.sent_at|date:"d M, g:i A" }}
-                    </span>
-                    <a href="{% url 'crm:customer' em.customer.pk %}" class="btn btn-ghost btn-sm text-[12px]">Open →</a>
-                </div>
-            </div>
-            <p class="mt-2 text-[13px] text-ink/85 whitespace-pre-line leading-relaxed">{{ em.body|truncatechars:260 }}</p>
-        </li>
-        {% endfor %}
-    </ul>
-    {% include "crm/_pagination.html" %}
+                    </td>
+                    <td class="cell px-5 text-[12.5px] text-muted whitespace-nowrap">{{ em.sent_at|date:"d M, g:i A" }}</td>
+                    <td class="cell px-5 text-right whitespace-nowrap">
+                        <a href="{% url 'crm:customer' em.customer.pk %}" class="btn btn-ghost btn-sm">Open →</a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "components/_pagination.html" %}
     {% else %}
-    <div class="p-10 text-center text-muted text-[13.5px]">No emails match the current filters.</div>
+    {% include "components/_empty_state.html" with icon="fa-envelope" title="No emails match" subtitle="Send emails from a customer or opportunity page, or sync Gmail." %}
     {% endif %}
 </section>
 {% endblock %}

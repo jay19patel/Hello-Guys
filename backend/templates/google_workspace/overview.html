@@ -1,0 +1,140 @@
+{% extends "google_workspace/base.html" %}
+{% load humanize %}
+{% block page_title %}Overview{% endblock %}
+
+{% block content %}
+<header class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+        <div class="flex items-center gap-2.5 flex-wrap">
+            <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight text-ink">Google Workspace</h1>
+            {% if account.is_connected %}
+            <span class="pill bg-ok/10 text-ok border border-ok/25"><i class="fa-solid fa-circle-check"></i> {{ account.email|default:"Connected" }}</span>
+            {% else %}
+            <span class="pill bg-subtle border border-line text-muted">Not connected</span>
+            {% endif %}
+        </div>
+        <p class="text-[13.5px] text-muted mt-0.5">Centralized Google OAuth, Calendar &amp; Meet sync, Drive files, and Gmail integration.</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+        {% if is_admin %}
+        <a href="{% url 'google_workspace:auth' %}" class="btn btn-ghost btn-sm"><i class="fa-solid fa-key"></i> OAuth Settings</a>
+        {% endif %}
+        <a href="{% url 'google_workspace:files' %}" class="btn btn-primary btn-sm"><i class="fa-brands fa-google-drive"></i> View Drive Files</a>
+    </div>
+</header>
+
+{% if account.last_error %}
+<section class="card p-4 border-bad/35 bg-bad/5 flex items-center justify-between gap-3">
+    <p class="text-[13.5px] text-bad"><i class="fa-solid fa-circle-exclamation mr-1.5"></i> {{ account.last_error }}</p>
+    {% if is_admin %}<a href="{% url 'google_workspace:auth' %}" class="btn btn-ghost btn-sm">Reconnect →</a>{% endif %}
+</section>
+{% endif %}
+
+<section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="card p-4 flex flex-col gap-1">
+        <span class="caps">Connection</span>
+        <div class="font-display text-[22px] leading-[28px] font-bold text-ink truncate">
+            {% if account.is_connected %}Active{% elif account.is_configured %}Configured{% else %}Not set up{% endif %}
+        </div>
+        <span class="text-[12px] text-muted truncate">{{ account.email|default:"No Google account linked" }}</span>
+    </div>
+    <div class="card p-4 flex flex-col gap-1">
+        <span class="caps">Synced Meetings</span>
+        <div class="font-display text-[26px] leading-[32px] font-bold tabular-nums text-ink">{{ synced_meetings_count|intcomma }}</div>
+        <a href="{% url 'google_workspace:calendar' %}" class="text-[12px] text-accent hover:underline">Open Calendar &amp; Meet →</a>
+    </div>
+    <div class="card p-4 flex flex-col gap-1">
+        <span class="caps">Drive Files</span>
+        <div class="font-display text-[26px] leading-[32px] font-bold tabular-nums text-ink">{{ files_count|intcomma }}</div>
+        <a href="{% url 'google_workspace:files' %}" class="text-[12px] text-accent hover:underline">Browse Drive files →</a>
+    </div>
+    <div class="card p-4 flex flex-col gap-1">
+        <span class="caps">Gmail Messages</span>
+        <div class="font-display text-[26px] leading-[32px] font-bold tabular-nums text-ink">{{ gmail_synced_count|intcomma }}</div>
+        <a href="{% url 'google_workspace:emails' %}" class="text-[12px] text-accent hover:underline">{{ gmail_total_count|intcomma }} total emails →</a>
+    </div>
+</section>
+
+<section class="grid lg:grid-cols-3 gap-4">
+    <div class="card p-5 flex flex-col justify-between gap-4">
+        <div>
+            <div class="flex items-center justify-between">
+                <span class="w-10 h-10 rounded-xl bg-accent/10 text-accent flex items-center justify-center"><i class="fa-solid fa-calendar-days"></i></span>
+                <span class="pill {% if account.is_connected %}bg-ok/10 text-ok{% else %}bg-subtle text-muted{% endif %} text-[11px]">Calendar v3</span>
+            </div>
+            <h2 class="font-display font-semibold text-[16px] mt-3">Google Calendar &amp; Meet</h2>
+            <p class="text-[13px] text-muted mt-1">Two-way sync for CRM meetings, RSVPs, proposed times, and auto-generated Google Meet links.</p>
+        </div>
+        {% if can_edit and account.is_connected %}
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="sync_calendar">
+            <button class="btn btn-ghost btn-sm w-full"><i class="fa-solid fa-arrows-rotate"></i> Sync Calendar Now</button>
+        </form>
+        {% endif %}
+    </div>
+
+    <div class="card p-5 flex flex-col justify-between gap-4">
+        <div>
+            <div class="flex items-center justify-between">
+                <span class="w-10 h-10 rounded-xl bg-ok/10 text-ok flex items-center justify-center"><i class="fa-brands fa-google-drive"></i></span>
+                <span class="pill {% if account.is_connected %}bg-ok/10 text-ok{% else %}bg-subtle text-muted{% endif %} text-[11px]">Drive v3</span>
+            </div>
+            <h2 class="font-display font-semibold text-[16px] mt-3">Google Drive</h2>
+            <p class="text-[13px] text-muted mt-1">Per-customer Drive folders, Google Docs, Sheets, transcript exports, and file sharing.</p>
+        </div>
+        {% if can_edit and account.is_connected %}
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="sync_drive">
+            <button class="btn btn-ghost btn-sm w-full"><i class="fa-solid fa-arrows-rotate"></i> Sync Drive Files</button>
+        </form>
+        {% endif %}
+    </div>
+
+    <div class="card p-5 flex flex-col justify-between gap-4">
+        <div>
+            <div class="flex items-center justify-between">
+                <span class="w-10 h-10 rounded-xl bg-warn/10 text-warn flex items-center justify-center"><i class="fa-solid fa-envelope"></i></span>
+                <span class="pill {% if gmail_send_enabled and gmail_read_enabled %}bg-ok/10 text-ok{% else %}bg-subtle text-muted{% endif %} text-[11px]">Gmail v1</span>
+            </div>
+            <h2 class="font-display font-semibold text-[16px] mt-3">Gmail Sync</h2>
+            <p class="text-[13px] text-muted mt-1">Send customer emails directly from your connected Gmail account and pull inbound replies.</p>
+        </div>
+        {% if can_edit and gmail_read_enabled %}
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="sync_gmail">
+            <button class="btn btn-ghost btn-sm w-full"><i class="fa-solid fa-arrows-rotate"></i> Sync Inbound Gmail</button>
+        </form>
+        {% endif %}
+    </div>
+</section>
+
+<section class="card overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
+        <h2 class="font-display text-[15.5px] font-semibold text-ink">Recent Drive Files</h2>
+        <a href="{% url 'google_workspace:files' %}" class="text-[12.5px] font-medium text-accent hover:underline">View all →</a>
+    </div>
+    {% if recent_files %}
+    <div class="overflow-x-auto">
+        <table class="w-full text-left text-[13.5px]">
+            <thead>
+                <tr class="table-head border-b border-line">
+                    <th>File</th>
+                    <th>Type</th>
+                    <th>Customer</th>
+                    <th>Created</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-line">
+                {% for f in recent_files %}
+                <tr class="hover:bg-subtle/40 transition-colors">
+                    <td class="cell px-5 font-semibold"><a href="{{ f.url }}" target="_blank" rel="noopener noreferrer" class="text-ink hover:text-accent">{{ f.name }}</a></td>
+                    <td class="cell px-5"><span class="pill bg-subtle border border-line text-[11px]">{{ f.get_kind_display }}</span></td>
+                    <td class="cell px-5"><a href="{% url 'crm:customer' f.customer_id %}" class="text-accent hover:underline">{{ f.customer.name }}</a></td>
+                    <td class="cell px-5 text-muted whitespace-nowrap">{{ f.created_at|date:"d M Y" }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    {% include "components/_empty_state.html" with icon="fa-google-drive" title="No Drive files yet" subtitle="Create or upload docs from any CRM customer profile once Google is connected." %}
+    {% endif %}
+</section>
+{% endblock %}

@@ -36,25 +36,31 @@
         <nav class="flex-1 overflow-y-auto px-3 py-3 flex flex-col gap-0.5 text-[13.5px]" aria-label="{% block nav_aria_label %}Navigation{% endblock %}">
             <!-- Mobile Workspace Switcher -->
             <div class="lg:hidden mb-3 pb-3 border-b border-line">
-                <div class="caps px-2 pb-2 text-[11px] text-muted">Workspaces</div>
+                <div class="caps px-2 pb-2 text-[11px] text-muted">Apps</div>
                 <div class="grid grid-cols-2 gap-1.5 text-[12px] font-medium">
-                    <a href="{% url 'dashboard' %}" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line {% if request.path|slice:':5' == '/meta' or request.path == '/dashboard/' %}bg-accent/10 text-accent font-semibold{% else %}bg-subtle hover:bg-surface text-ink{% endif %} transition-colors">
-                        <i class="fa-brands fa-meta text-accent"></i> Meta
+                    <a href="{% url 'core:portal' %}" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line {% if request.path == '/' %}bg-accent/10 text-accent font-semibold{% else %}bg-subtle hover:bg-surface text-ink{% endif %} transition-colors">
+                        <i class="fa-solid fa-shapes text-accent"></i> Hub
+                    </a>
+                    <a href="{% url 'core:overview' %}" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line {% if request.path|slice:':5' == '/core' or request.path|slice:':11' == '/follow-ups' or request.path|slice:':10' == '/reminders' %}bg-accent/10 text-accent font-semibold{% else %}bg-subtle hover:bg-surface text-ink{% endif %} transition-colors">
+                        <i class="fa-solid fa-cubes text-accent"></i> Core
                     </a>
                     <a href="{% url 'crm:overview' %}" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line {% if request.path|slice:':4' == '/crm' %}bg-accent/10 text-accent font-semibold{% else %}bg-subtle hover:bg-surface text-ink{% endif %} transition-colors">
                         <i class="fa-solid fa-address-book text-ok"></i> CRM
                     </a>
                     <a href="{% url 'cms_studio:overview' %}" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line {% if request.path|slice:':4' == '/cms' %}bg-accent/10 text-accent font-semibold{% else %}bg-subtle hover:bg-surface text-ink{% endif %} transition-colors">
-                        <i class="fa-solid fa-layer-group text-accent"></i> CMS Studio
+                        <i class="fa-solid fa-layer-group text-accent"></i> CMS
                     </a>
                     <a href="{% url 'pms:projects' %}" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line {% if request.path|slice:':4' == '/pms' %}bg-accent/10 text-accent font-semibold{% else %}bg-subtle hover:bg-surface text-ink{% endif %} transition-colors">
                         <i class="fa-solid fa-diagram-project text-warn"></i> Projects
                     </a>
-                    <a href="{% url 'core:follow-ups' %}" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line {% if request.path|slice:':10' == '/reminders' or request.path|slice:':11' == '/follow-ups' %}bg-accent/10 text-accent font-semibold{% else %}bg-subtle hover:bg-surface text-ink{% endif %} transition-colors">
-                        <i class="fa-regular fa-clock text-accent"></i> Follow-ups
+                    <a href="{% url 'dashboard' %}" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line {% if request.path|slice:':5' == '/meta' or request.path == '/dashboard/' %}bg-accent/10 text-accent font-semibold{% else %}bg-subtle hover:bg-surface text-ink{% endif %} transition-colors">
+                        <i class="fa-brands fa-meta text-accent"></i> Meta
                     </a>
-                    <a href="{% url 'hello_guy_ai_analytics' %}" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line {% if request.path|slice:':4' == '/ai/' %}bg-accent/10 text-accent font-semibold{% else %}bg-subtle hover:bg-surface text-ink{% endif %} transition-colors">
-                        <i class="fa-solid fa-wand-magic-sparkles text-accent"></i> AI Analytics
+                    <a href="{% url 'hello_guy_ai_analytics' %}" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line {% if request.path|slice:':4' == '/ai/' or request.path|slice:':5' == '/chat' %}bg-accent/10 text-accent font-semibold{% else %}bg-subtle hover:bg-surface text-ink{% endif %} transition-colors">
+                        <i class="fa-solid fa-wand-magic-sparkles text-accent"></i> AI
+                    </a>
+                    <a href="{% url 'google_workspace:overview' %}" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line {% if request.path|slice:':7' == '/google' %}bg-accent/10 text-accent font-semibold{% else %}bg-subtle hover:bg-surface text-ink{% endif %} transition-colors">
+                        <i class="fa-brands fa-google text-ink"></i> Google
                     </a>
                 </div>
             </div>
@@ -115,12 +121,14 @@
                     <i class="fa-solid fa-bars" aria-hidden="true"></i>
                 </button>
                 <div class="hidden sm:flex items-center gap-1 bg-subtle border border-line rounded-xl p-1 text-[12.5px] font-medium">
-                    <a href="{% url 'dashboard' %}" class="px-2.5 py-1 rounded-lg transition-colors {% if request.path|slice:':5' == '/meta' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Meta Inbox</a>
+                    <a href="{% url 'core:portal' %}" title="Workspace Hub" aria-label="Workspace Hub" class="px-2 py-1 rounded-lg transition-colors {% if request.path == '/' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}"><i class="fa-solid fa-shapes text-[11.5px]"></i></a>
+                    <a href="{% url 'core:overview' %}" class="px-2.5 py-1 rounded-lg transition-colors {% if request.path|slice:':5' == '/core' or request.path|slice:':11' == '/follow-ups' or request.path|slice:':10' == '/reminders' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Core</a>
                     <a href="{% url 'crm:overview' %}" class="px-2.5 py-1 rounded-lg transition-colors {% if request.path|slice:':4' == '/crm' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">CRM</a>
-                    <a href="{% url 'cms_studio:overview' %}" class="px-2.5 py-1 rounded-lg transition-colors {% if request.path|slice:':4' == '/cms' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">CMS Studio</a>
+                    <a href="{% url 'cms_studio:overview' %}" class="px-2.5 py-1 rounded-lg transition-colors {% if request.path|slice:':4' == '/cms' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">CMS</a>
                     <a href="{% url 'pms:projects' %}" class="px-2.5 py-1 rounded-lg transition-colors {% if request.path|slice:':4' == '/pms' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Projects</a>
-                    <a href="{% url 'core:follow-ups' %}" class="px-2.5 py-1 rounded-lg transition-colors {% if request.path|slice:':10' == '/reminders' or request.path|slice:':11' == '/follow-ups' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Follow-ups</a>
-                    <a href="{% url 'hello_guy_ai_analytics' %}" class="px-2.5 py-1 rounded-lg transition-colors {% if request.path|slice:':4' == '/ai/' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">AI Analytics</a>
+                    <a href="{% url 'dashboard' %}" class="px-2.5 py-1 rounded-lg transition-colors {% if request.path|slice:':5' == '/meta' or request.path == '/dashboard/' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Meta</a>
+                    <a href="{% url 'hello_guy_ai_analytics' %}" class="px-2.5 py-1 rounded-lg transition-colors {% if request.path|slice:':4' == '/ai/' or request.path|slice:':5' == '/chat' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">AI</a>
+                    <a href="{% url 'google_workspace:overview' %}" class="px-2.5 py-1 rounded-lg transition-colors {% if request.path|slice:':7' == '/google' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Google</a>
                 </div>
             </div>
 
@@ -285,12 +293,15 @@
                         <span class="hidden sm:inline">Quick Add</span>
                         <i class="fa-solid fa-chevron-down text-[10px] opacity-80"></i>
                     </button>
-                    <div x-show="open" x-transition x-cloak class="absolute right-0 mt-2 w-52 bg-surface border border-line rounded-xl shadow-card py-1.5 z-50 text-[13px]">
+                    <div x-show="open" x-transition x-cloak class="absolute right-0 mt-2 w-56 bg-surface border border-line rounded-xl shadow-card py-1.5 z-50 text-[13px]">
+                        <div class="caps px-3.5 py-1.5 text-[10.5px] border-b border-line/60 mb-1">{% block quick_add_label %}Quick Add{% endblock %}</div>
+                        {% block quick_add_items %}
                         <a href="{% url 'crm:customer-create' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-user-plus w-4 text-accent"></i> New Customer</a>
                         <a href="{% url 'crm:opportunity-create' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-filter w-4 text-ok"></i> New Opportunity</a>
                         <a href="{% url 'pms:project-create' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-diagram-project w-4 text-accent"></i> New Project</a>
                         <a href="{% url 'crm:meeting-create' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-calendar-plus w-4 text-accent"></i> Schedule Meeting</a>
-                        <a href="{% url 'core:follow-ups' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-regular fa-clock w-4 text-warn"></i> New Follow-up</a>
+                        <a href="{% url 'core:follow-ups' %}?new=1" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-regular fa-clock w-4 text-warn"></i> New Follow-up</a>
+                        {% endblock %}
                     </div>
                 </div>
             </div>
@@ -645,7 +656,8 @@
             followupsDueCount: 0,
             init() {
                 this.refreshCount();
-                setInterval(() => this.refreshCount(), 45000);
+                setInterval(() => { if (!document.hidden) this.refreshCount(); }, 45000);
+                document.addEventListener('visibilitychange', () => { if (!document.hidden) this.refreshCount(); });
                 window.addEventListener('notifications:refresh', () => {
                     this.refreshCount();
                     if (this.open) this.load();

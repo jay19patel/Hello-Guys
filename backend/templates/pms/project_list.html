@@ -1,4 +1,5 @@
 {% extends "pms/base.html" %}
+{% load humanize %}
 {% block page_title %}Projects{% endblock %}
 
 {% block content %}
@@ -26,7 +27,7 @@
             <option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ label }}</option>
             {% endfor %}
         </select>
-        <button type="submit" class="btn btn-primary btn-sm h-9 px-3.5"><i class="fa-solid fa-filter text-[11px]"></i> Filter</button>
+        <button type="submit" class="btn btn-ghost btn-sm h-9"><i class="fa-solid fa-filter text-[11px]"></i> Filter</button>
         {% if q or status_filter %}
         <a href="{% url 'pms:projects' %}" class="btn btn-ghost btn-sm h-9">Clear</a>
         {% endif %}
@@ -34,6 +35,10 @@
 </form>
 
 <section class="card overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
+        <h2 class="font-display text-[15.5px] font-semibold text-ink">All Projects</h2>
+        <span class="pill bg-subtle border border-line text-[12px]">{{ page_obj.paginator.count|intcomma }} total</span>
+    </div>
     {% if projects %}
     <div class="overflow-x-auto">
         <table class="w-full text-left">
@@ -86,6 +91,6 @@
     {% include "components/_empty_state.html" with icon="fa-folder-tree" title="No projects available" subtitle="Ask an Admin or Agent to add you to a project." %}
     {% endif %}
     {% endif %}
+    {% include "components/_pagination.html" %}
 </section>
-{% include "pms/_pagination.html" %}
 {% endblock %}

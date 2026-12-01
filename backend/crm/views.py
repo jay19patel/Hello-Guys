@@ -6,31 +6,32 @@ import logging
 from datetime import timedelta
 
 from django.contrib import messages
-from django.core import signing
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Q
-from django.http import Http404, JsonResponse
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.crypto import get_random_string
 from django.utils.dateparse import parse_datetime
 from django.views import View
 from django.views.generic import CreateView, DetailView, ListView, TemplateView
 
 from core.models import FollowUp
 from core.safety import ActionsMixin, int_or, json_body, safe_next
-from crm import analytics, email_service, google, meetings as meetings_svc, services
+from crm import analytics, email_service, meetings as meetings_svc, services
 from crm.forms import (
-    CustomerForm, DriveFileForm, GoogleCredentialsForm, MeetingForm, MeetingOutcomeForm,
+    CustomerForm, MeetingForm, MeetingOutcomeForm,
     MeetingTranscriptForm, MessageForm, NoteForm, OpportunityForm, PaymentMilestoneForm,
-    ProposalForm, ProposeTimeForm, ReplyForm, SendEmailForm, ShareForm, UploadForm,
+    ProposalForm, ProposeTimeForm, ReplyForm, SendEmailForm,
 )
 from crm.models import (
-    Activity, Customer, EmailMessage, GoogleAccount, GoogleFile, Meeting, MeetingTranscript,
+    Activity, Customer, EmailMessage, Meeting, MeetingTranscript,
     Opportunity, PaymentMilestone, Proposal, Service, Source,
 )
+from google_workspace import services as google
+from google_workspace.forms import DriveFileForm, ShareForm, UploadForm
+from google_workspace.models import GoogleAccount, GoogleFile
 from rest_framework import serializers
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -48,7 +49,6 @@ from meta_connector.services import SendError, send_message
 logger = logging.getLogger(__name__)
 
 PAGE_SIZE = 25
-OAUTH_SALT = "crm.google.oauth"
 
 
 class CRMView(RoleRequiredMixin):
@@ -672,80 +672,43 @@ class InboxThreadView(CRMView, CRMActionsMixin, DetailView):
         return self.done()
 
 
-# ---- settings + Google OAuth -----------------------------------------------------------------
-
-
-def redirect_uri(request) -> str:
-    return request.build_absolute_uri(reverse("crm:google-callback"))
+# ---- settings --------------------------------------------------------------------------------
 
 
 class SettingsView(CRMView, CRMActionsMixin, TemplateView):
+    """CRM settings: services catalog + Google Workspace integration status."""
+
     role = edit_role = ADMIN
     template_name = "crm/settings.html"
 
     def get_context_data(self, **kwargs):
         account = GoogleAccount.get_solo()
-        kwargs.setdefault("form", GoogleCredentialsForm(instance=account))
         return super().get_context_data(
             account=account,
-            redirect_uri=redirect_uri(self.request),
-            scopes=google.SCOPES,
+            services_list=Service.objects.all(),
+            emails_count=EmailMessage.objects.count(),
+            drive_files_count=GoogleFile.objects.count(),
             **kwargs,
         )
 
-    def post_credentials(self):
-        form = GoogleCredentialsForm(self.request.POST, instance=GoogleAccount.get_solo())
-        if not form.is_valid():
-            return self.rerender(form=form)
-        form.save()
-        messages.success(self.request, "Google credentials saved.")
+    def post_add_service(self):
+        name = (self.request.POST.get("name") or "").strip()[:150]
+        description = (self.request.POST.get("description") or "").strip()
+        if not name:
+            messages.error(self.request, "Service name is required.")
+            return redirect("crm:settings")
+        obj, created = Service.objects.get_or_create(name=name, defaults={"description": description, "is_active": True})
+        if created:
+            messages.success(self.request, f"Service \"{obj.name}\" added.")
+        else:
+            messages.info(self.request, f"Service \"{obj.name}\" already exists.")
         return redirect("crm:settings")
 
-    def post_disconnect(self):
-        google.disconnect(GoogleAccount.get_solo())
-        messages.success(self.request, "Google disconnected.")
-        return redirect("crm:settings")
-
-
-class GoogleConnectView(CRMView, View):
-    """Send the admin to Google's consent screen. The signed, single-use state and the PKCE verifier stay in
-    this session, so a forged callback cannot attach someone else's Google account."""
-    role = edit_role = ADMIN
-    http_method_names = ["post"]
-
-    def post(self, request):
-        nonce = get_random_string(32)
-        state = signing.dumps({"nonce": nonce, "user": request.user.pk}, salt=OAUTH_SALT)
-        try:
-            url, verifier = google.auth_url(GoogleAccount.get_solo(), redirect_uri(request), state)
-        except google.GoogleError as exc:
-            messages.error(request, str(exc))
-            return redirect("crm:settings")
-        request.session["crm_google_oauth"] = {"nonce": nonce, "verifier": verifier}
-        return redirect(url)
-
-
-class GoogleCallbackView(CRMView, View):
-    role = ADMIN
-
-    def get(self, request):
-        saved = request.session.pop("crm_google_oauth", None) or {}
-        try:
-            state = signing.loads(request.GET.get("state", ""), salt=OAUTH_SALT, max_age=600)
-        except signing.BadSignature:
-            state = {}
-        if not saved.get("nonce") or state.get("nonce") != saved["nonce"] or state.get("user") != request.user.pk:
-            raise Http404  # stale, replayed or forged
-        if error := request.GET.get("error"):
-            messages.error(request, f"Google sign-in was cancelled ({error}).")
-            return redirect("crm:settings")
-        try:
-            account = google.exchange_code(GoogleAccount.get_solo(), request.GET.get("code", ""),
-                                           redirect_uri(request), saved["verifier"])
-        except google.GoogleError as exc:
-            messages.error(request, f"Google: {exc}")
-            return redirect("crm:settings")
-        messages.success(request, f"Connected Google account {account.email}.")
+    def post_toggle_service(self):
+        svc = get_object_or_404(Service, pk=int_or(self.request.POST.get("service_id"), 0))
+        svc.is_active = not svc.is_active
+        svc.save(update_fields=["is_active"])
+        messages.success(self.request, f"Service \"{svc.name}\" {'activated' if svc.is_active else 'deactivated'}.")
         return redirect("crm:settings")
 
 

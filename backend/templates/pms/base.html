@@ -34,3 +34,13 @@
 {% endblock %}
 
 {% block user_role_label %}{{ pms_role|default:"No role" }}{% endblock %}
+
+{% block quick_add_label %}Projects · Quick Add{% endblock %}
+{% block quick_add_items %}
+<a href="{% url 'pms:project-create' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-diagram-project w-4 text-accent"></i> New Project</a>
+{% if project.pk %}
+<a href="{% url 'pms:task-create' project.pk %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-plus-circle w-4 text-ok"></i> New Task</a>
+{% endif %}
+<a href="{% url 'pms:my-tasks' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-list-check w-4 text-accent"></i> My Tasks</a>
+<a href="{% url 'pms:projects' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-folder-tree w-4 text-muted"></i> All Projects</a>
+{% endblock %}

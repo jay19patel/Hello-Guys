@@ -211,7 +211,7 @@
                     {% if can_edit and google_connected %}
                     <form method="post">{% csrf_token %}<input type="hidden" name="action" value="sync-emails"><button class="btn btn-ghost btn-sm"><i class="fa-solid fa-arrows-rotate"></i> Sync Gmail</button></form>
                     {% elif can_edit %}
-                    <a href="{% url 'crm:settings' %}" class="btn btn-ghost btn-sm text-muted" title="Connect Gmail in CRM Settings to sync incoming replies"><i class="fa-solid fa-plug"></i> Connect Gmail</a>
+                    <a href="{% url 'google_workspace:auth' %}" class="btn btn-ghost btn-sm text-muted" title="Connect Gmail in Google Auth to sync incoming replies"><i class="fa-solid fa-plug"></i> Connect Gmail</a>
                     {% endif %}
                     <button type="button" onclick="window.location.reload()" class="btn btn-ghost btn-sm" title="Refresh emails"><i class="fa-solid fa-rotate"></i> Refresh</button>
                     {% if can_edit and customer.email %}

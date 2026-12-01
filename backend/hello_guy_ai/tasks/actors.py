@@ -20,6 +20,10 @@ logger = logging.getLogger(__name__)
 if dramatiq.broker.global_broker is None:
     dramatiq.set_broker(RedisBroker(url=ai_settings.REDIS_URL))
 
+from core.jobs import install_dramatiq_middleware  # noqa: E402
+
+install_dramatiq_middleware()
+
 CHAT_QUEUE = "hello_guy_ai_chat"
 INGEST_QUEUE = "hello_guy_ai_ingest"
 TRIGGER_QUEUE = "hello_guy_ai_triggers"

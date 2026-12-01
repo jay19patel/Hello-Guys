@@ -1,38 +1,9 @@
-{% extends "base.html" %}
+{% extends "core/base.html" %}
 {% load humanize %}
-{% block title %}Follow-ups · Hello Guys{% endblock %}
-
-{% block sidebar_nav %}
-<div class="caps px-3 pt-1 pb-1">Workspace</div>
-<a href="{% url 'core:portal' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors">
-    <i class="fa-solid fa-shapes w-4 text-center shrink-0"></i> Hub Portal
-</a>
-<a href="{% url 'core:follow-ups' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg bg-accent/10 text-accent font-semibold">
-    <i class="fa-regular fa-clock w-4 text-center shrink-0"></i> Follow-ups
-    {% if stats.overdue %}<span class="ml-auto pill bg-bad/10 text-bad">{{ stats.overdue }}</span>{% endif %}
-</a>
-<a href="{% url 'crm:overview' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors">
-    <i class="fa-solid fa-address-book w-4 text-center shrink-0"></i> CRM
-</a>
-<a href="{% url 'crm:meetings' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors">
-    <i class="fa-solid fa-calendar-days w-4 text-center shrink-0"></i> Meetings
-</a>
-<a href="{% url 'pms:projects' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors">
-    <i class="fa-solid fa-diagram-project w-4 text-center shrink-0"></i> Projects
-</a>
-<a href="{% url 'dashboard' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors">
-    <i class="fa-solid fa-inbox w-4 text-center shrink-0"></i> Meta Inbox
-</a>
-<a href="{% url 'hello_guy_ai_chat' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors">
-    <i class="fa-solid fa-wand-magic-sparkles w-4 text-center shrink-0"></i> AI Chat
-</a>
-<a href="{% url 'hello_guy_ai_analytics' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors">
-    <i class="fa-solid fa-chart-line w-4 text-center shrink-0"></i> AI Analytics
-</a>
-{% endblock %}
+{% block page_title %}Follow-ups{% endblock %}
 
 {% block content %}
-<div x-data="{ showNewModal: false, showNewChannel: false }" class="flex flex-col gap-6" @keydown.escape.window="showNewModal = false">
+<div x-data="{ showNewModal: {% if request.GET.new %}true{% else %}false{% endif %}, showNewChannel: false }" class="flex flex-col gap-6" @keydown.escape.window="showNewModal = false">
     <!-- Header -->
     <header class="flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -301,7 +272,11 @@
     </div>
 
     <!-- Follow-ups List -->
-    <section class="card">
+    <section class="card overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
+            <h2 class="font-display text-[15.5px] font-semibold text-ink">Follow-ups</h2>
+            <span class="pill bg-subtle border border-line text-[12px]">{{ page_obj.paginator.count|intcomma }} total</span>
+        </div>
         {% if follow_ups %}
         <ul class="divide-y divide-line">
             {% for fu in follow_ups %}

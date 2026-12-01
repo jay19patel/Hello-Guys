@@ -14,7 +14,8 @@ from django.utils import timezone
 
 from core.models import FollowUp, GlobalNotification
 from crm import analytics, email_service, services
-from crm.models import Activity, Customer, EmailMessage, GoogleAccount, Opportunity, PaymentMilestone, Proposal
+from crm.models import Activity, Customer, EmailMessage, Opportunity, PaymentMilestone, Proposal
+from google_workspace.models import GoogleAccount
 from hello_guy_ai.core.runtime import ToolContext, registered_tools, tool_context
 from meta_connector.models import Contact, PlatformAccount
 from pms.models import Project
@@ -165,7 +166,7 @@ def test_two_way_crm_email_smtp_gmail_sync_and_ai_tool(admin_client, django_user
             "body": {"data": encoded_body},
         },
     }
-    with patch("crm.google._service", return_value=gmail_svc):
+    with patch("google_workspace.services._service", return_value=gmail_svc):
         assert email_service.sync_inbound_emails() == 1
         assert email_service.sync_inbound_emails() == 0  # deduplicated
     assert EmailMessage.objects.filter(gmail_message_id="gm_1", direction=EmailMessage.Direction.INCOMING).exists()
@@ -174,7 +175,7 @@ def test_two_way_crm_email_smtp_gmail_sync_and_ai_tool(admin_client, django_user
     # 3. AI tool requires confirmation & sends cleanly
     tool = registered_tools()["send_customer_email"]
     assert tool.needs_confirmation({"customer_id": cust.pk, "subject": "Hi", "body": "Hello"})
-    with patch("crm.google._service", return_value=gmail_svc):
+    with patch("google_workspace.services._service", return_value=gmail_svc):
         gmail_svc.users.return_value.messages.return_value.send.return_value.execute.return_value = {
             "id": "gm_out_1",
             "threadId": "thr_1",

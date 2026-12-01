@@ -1,4 +1,4 @@
-"""Google Calendar/Meet, Drive and OAuth, with Google's HTTP API mocked."""
+"""Google Workspace tests: OAuth, Calendar/Meet, Drive, and workspace views."""
 
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
@@ -6,12 +6,14 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from django.core import signing
+from django.urls import reverse
 from django.utils import timezone
 from googleapiclient.errors import HttpError
 
-from crm import google
-from crm.models import Customer, GoogleAccount, GoogleFile, Meeting
-from meta_connector.roles import ADMIN, set_role
+from crm.models import Customer, Meeting
+from google_workspace import services as google
+from google_workspace.models import GoogleAccount, GoogleFile
+from meta_connector.roles import ADMIN, VIEWER, set_role
 
 pytestmark = pytest.mark.django_db
 
@@ -45,15 +47,23 @@ def test_secrets_are_encrypted_at_rest():
 
 def meeting(**fields):
     start = timezone.now() + timedelta(days=1)
-    return Meeting.objects.create(title="Kickoff", customer=Customer.objects.create(name="Acme"), start_at=start,
-                                  end_at=start + timedelta(hours=1), **fields)
+    return Meeting.objects.create(
+        title="Kickoff",
+        customer=Customer.objects.create(name="Acme"),
+        start_at=start,
+        end_at=start + timedelta(hours=1),
+        **fields,
+    )
 
 
 def test_meeting_creates_calendar_event_with_meet_link(connected, api):
     m = meeting(attendees=["client@acme.com"])
     events = api.events.return_value
     events.insert.return_value.execute.return_value = {
-        "id": "ev1", "htmlLink": "https://calendar.google.com/ev1", "hangoutLink": "https://meet.google.com/abc"}
+        "id": "ev1",
+        "htmlLink": "https://calendar.google.com/ev1",
+        "hangoutLink": "https://meet.google.com/abc",
+    }
     google.sync_meeting(m)
     kwargs = events.insert.call_args.kwargs
     assert (kwargs["calendarId"], kwargs["conferenceDataVersion"], kwargs["sendUpdates"]) == ("primary", 1, "all")
@@ -81,15 +91,18 @@ def test_not_connected_meeting_is_crm_only():
     assert "not connected" in Meeting.objects.get().sync_error
 
 
-def test_drive_folder_once_then_sheet_and_doc_inside_and_share(connected, api, user):
+def test_drive_folder_once_then_sheet_and_doc_inside_and_share(connected, api, django_user_model):
+    user = django_user_model.objects.create_user("staff")
     customer = Customer.objects.create(name="Acme", company="Acme Ltd")
     files = api.files.return_value
     files.create.return_value.execute.side_effect = [
-        {"id": "root", "webViewLink": "u0"}, {"id": "cust", "webViewLink": "u1"},
-        {"id": "sheet1", "name": "Budget", "webViewLink": "u2"}, {"id": "doc1", "name": "Notes"},
+        {"id": "root", "webViewLink": "u0"},
+        {"id": "cust", "webViewLink": "u1"},
+        {"id": "sheet1", "name": "Budget", "webViewLink": "u2"},
+        {"id": "doc1", "name": "Notes"},
     ]
     gfile = google.create_file(customer, GoogleFile.Kind.SPREADSHEET, "Budget", user)
-    google.create_file(customer, GoogleFile.Kind.DOCUMENT, "Notes", user)  # folders exist now: one create call
+    google.create_file(customer, GoogleFile.Kind.DOCUMENT, "Notes", user)
     google.share_file(gfile, "client@acme.com", "writer")
     bodies = [c.kwargs["body"] for c in files.create.call_args_list]
     assert bodies[0]["name"] == "CRM Customers" and bodies[1]["parents"] == ["root"]
@@ -102,15 +115,15 @@ def test_drive_folder_once_then_sheet_and_doc_inside_and_share(connected, api, u
     gfile.refresh_from_db()
     assert customer.drive_folder_id == "cust" and gfile.shared_with[0]["email"] == "client@acme.com"
     with pytest.raises(google.GoogleError):
-        google.share("x", "a@b.com", "owner")  # never hand out ownership
+        google.share("x", "a@b.com", "owner")
 
 
 def test_oauth_callback_rejects_a_forged_state(client, django_user_model):
     admin = django_user_model.objects.create_user("boss")
     set_role(admin, ADMIN)
     client.force_login(admin)
-    forged = signing.dumps({"nonce": "guess", "user": admin.pk}, salt="crm.google.oauth")
-    assert client.get("/crm/google/callback/", {"state": forged, "code": "c"}).status_code == 404
+    forged = signing.dumps({"nonce": "guess", "user": admin.pk}, salt="google_workspace.oauth")
+    assert client.get(reverse("google_workspace:callback"), {"state": forged, "code": "c"}).status_code == 404
 
 
 def test_oauth_connect_and_callback_store_the_account(client, django_user_model, api):
@@ -120,19 +133,24 @@ def test_oauth_connect_and_callback_store_the_account(client, django_user_model,
     account = GoogleAccount.get_solo()
     account.client_id, account.client_secret = "cid", "csecret"
     account.save()
-    res = client.post("/crm/google/connect/")
+    res = client.post(reverse("google_workspace:connect"))
     query = parse_qs(urlsplit(res.url).query)
     assert res.status_code == 302 and res.url.startswith(google.AUTH_URL)
     assert query["code_challenge_method"] == ["S256"] and query["access_type"] == ["offline"]
 
     def fetch_token(flow, code):
-        assert code == "abc" and flow.code_verifier  # PKCE verifier carried over in the session
-        flow.oauth2session.token = {"access_token": "at", "refresh_token": "rt", "token_type": "Bearer",
-                                    "expires_at": 9999999999, "scope": google.SCOPES}
+        assert code == "abc" and flow.code_verifier
+        flow.oauth2session.token = {
+            "access_token": "at",
+            "refresh_token": "rt",
+            "token_type": "Bearer",
+            "expires_at": 9999999999,
+            "scope": google.SCOPES,
+        }
 
     api.userinfo.return_value.get.return_value.execute.return_value = {"email": "me@studio.com"}
     with patch.object(google.Flow, "fetch_token", autospec=True, side_effect=fetch_token):
-        res = client.get("/crm/google/callback/", {"state": query["state"][0], "code": "abc"})
+        res = client.get(reverse("google_workspace:callback"), {"state": query["state"][0], "code": "abc"})
     account.refresh_from_db()
     assert res.status_code == 302 and account.email == "me@studio.com" and account.refresh_token == "rt"
 
@@ -141,8 +159,11 @@ def test_pull_meeting_from_google_reschedule_rename_and_rsvp(connected, api):
     m = meeting(google_event_id="ev1", attendees=["Client@Acme.com"])
     new_start = (m.start_at + timedelta(days=2)).replace(microsecond=0)
     api.events.return_value.get.return_value.execute.return_value = {
-        "id": "ev1", "status": "confirmed", "updated": (timezone.now() + timedelta(minutes=1)).isoformat(),
-        "summary": "Kickoff v2", "start": {"dateTime": new_start.isoformat(), "timeZone": "Asia/Kolkata"},
+        "id": "ev1",
+        "status": "confirmed",
+        "updated": (timezone.now() + timedelta(minutes=1)).isoformat(),
+        "summary": "Kickoff v2",
+        "start": {"dateTime": new_start.isoformat(), "timeZone": "Asia/Kolkata"},
         "end": {"dateTime": (new_start + timedelta(hours=1)).isoformat()},
         "attendees": [{"email": "me@x.com", "self": True}, {"email": "client@acme.com", "responseStatus": "declined"}],
     }
@@ -151,15 +172,20 @@ def test_pull_meeting_from_google_reschedule_rename_and_rsvp(connected, api):
     assert (m.title, m.start_at, m.guests) == ("Kickoff v2", new_start, [("client@acme.com", "declined")])
     note = m.customer.activities.get().body
     assert "rescheduled" in note and "client@acme.com declined" in note
-    assert google.pull_meetings() == 0  # nothing new in Google: no second note
+    assert google.pull_meetings() == 0
     assert m.customer.activities.count() == 1
 
 
 def test_pull_meeting_keeps_a_newer_crm_edit_and_marks_cancelled(connected, api):
     m = meeting(google_event_id="ev1")
     get = api.events.return_value.get.return_value.execute
-    get.return_value = {"status": "confirmed", "updated": (timezone.now() - timedelta(hours=1)).isoformat(),
-                        "summary": "Old title", "start": {}, "end": {}}
+    get.return_value = {
+        "status": "confirmed",
+        "updated": (timezone.now() - timedelta(hours=1)).isoformat(),
+        "summary": "Old title",
+        "start": {},
+        "end": {},
+    }
     assert google.pull_meetings() == 0 and Meeting.objects.get().title == "Kickoff"
     get.return_value = {"status": "cancelled"}
     assert google.pull_meetings() == 1 and Meeting.objects.get().status == Meeting.Status.CANCELLED
@@ -175,13 +201,32 @@ def test_crm_edit_sends_known_rsvp_back_to_google(connected, api):
 
 def test_delete_trashes_in_drive_and_pull_follows_renames(connected, api):
     customer = Customer.objects.create(name="Acme")
-    keep, gone = (GoogleFile.objects.create(customer=customer, kind=k, google_id=i, name="n", url="https://u")
-                  for k, i in ((GoogleFile.Kind.DOCUMENT, "d1"), (GoogleFile.Kind.SPREADSHEET, "s1")))
+    GoogleFile.objects.create(customer=customer, kind=GoogleFile.Kind.DOCUMENT, google_id="d1", name="n", url="https://u")
+    GoogleFile.objects.create(customer=customer, kind=GoogleFile.Kind.SPREADSHEET, google_id="s1", name="n", url="https://u")
     files = api.files.return_value
-    files.get.return_value.execute.side_effect = [{"name": "Proposal v2", "webViewLink": "https://u", "trashed": False},
-                                                  {"name": "n", "trashed": True}]
+    files.get.return_value.execute.side_effect = [
+        {"name": "Proposal v2", "webViewLink": "https://u", "trashed": False},
+        {"name": "n", "trashed": True},
+    ]
     assert google.pull_files() == 2
     assert list(GoogleFile.objects.values_list("name", flat=True)) == ["Proposal v2"]
     google.delete_file(GoogleFile.objects.get())
     assert files.update.call_args.kwargs == {"fileId": "d1", "body": {"trashed": True}, "fields": "id"}
     assert not GoogleFile.objects.exists()
+
+
+def test_google_workspace_views_and_permissions(client, django_user_model):
+    viewer = django_user_model.objects.create_user("viewer")
+    set_role(viewer, VIEWER)
+    client.force_login(viewer)
+
+    assert client.get(reverse("google_workspace:overview")).status_code == 200
+    assert client.get(reverse("google_workspace:files")).status_code == 200
+    assert client.get(reverse("google_workspace:emails")).status_code == 200
+    assert client.get(reverse("google_workspace:calendar")).status_code == 200
+    assert client.get(reverse("google_workspace:auth")).status_code == 403
+
+    admin = django_user_model.objects.create_user("admin")
+    set_role(admin, ADMIN)
+    client.force_login(admin)
+    assert client.get(reverse("google_workspace:auth")).status_code == 200

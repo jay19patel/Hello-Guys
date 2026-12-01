@@ -1,0 +1,104 @@
+{% extends "core/base.html" %}
+{% load humanize %}
+{% block page_title %}Schedulers &amp; Cron{% endblock %}
+
+{% block content %}
+<header class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+        <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight text-ink">Schedulers &amp; Cron</h1>
+        <p class="text-[13.5px] text-muted mt-0.5">All periodic background loops, sync jobs, and scheduled AI cron triggers.</p>
+    </div>
+    <a href="{% url 'core:jobs' %}" class="btn btn-ghost btn-sm"><i class="fa-solid fa-gears"></i> View Execution Logs</a>
+</header>
+
+<form method="get" class="card p-3 flex flex-wrap items-center justify-between gap-3" role="search">
+    <div class="relative flex-1 min-w-[220px] max-w-md">
+        <i class="fa-solid fa-magnifying-glass text-muted text-[12.5px] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input type="search" name="q" value="{{ q }}" placeholder="Search scheduled jobs or cron triggers…"
+               class="w-full h-9 pl-9 pr-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-accent transition-colors">
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+        <select name="category" onchange="this.form.submit()" aria-label="Category"
+                class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink focus:outline-none focus:border-accent">
+            <option value="">All categories</option>
+            {% for cat in categories %}
+            <option value="{{ cat }}" {% if category_filter == cat %}selected{% endif %}>{{ cat }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-ghost btn-sm h-9"><i class="fa-solid fa-filter text-[11px]"></i> Filter</button>
+        {% if q or category_filter %}
+        <a href="{% url 'core:schedulers' %}" class="btn btn-ghost btn-sm h-9">Clear</a>
+        {% endif %}
+    </div>
+</form>
+
+<section class="card overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
+        <h2 class="font-display text-[15.5px] font-semibold text-ink">Scheduled Tasks</h2>
+        <span class="pill bg-subtle border border-line text-[12px]">{{ schedulers|length }} total</span>
+    </div>
+    {% if schedulers %}
+    <div class="overflow-x-auto">
+        <table class="w-full text-left text-[13.5px]">
+            <thead>
+                <tr class="table-head border-b border-line">
+                    <th>Task</th>
+                    <th>Category</th>
+                    <th>Schedule</th>
+                    <th>Status</th>
+                    <th>Last / Next Run</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-line">
+                {% for s in schedulers %}
+                <tr class="hover:bg-subtle/40 transition-colors">
+                    <td class="cell px-5">
+                        <div class="font-semibold text-ink">{{ s.name }}</div>
+                        <div class="text-[12px] text-muted">{{ s.summary }}</div>
+                    </td>
+                    <td class="cell px-5"><span class="pill bg-subtle border border-line text-[11px]">{{ s.category }}</span></td>
+                    <td class="cell px-5 text-[12.5px] font-mono text-muted">{{ s.schedule }}</td>
+                    <td class="cell px-5">
+                        {% if s.active %}
+                        <span class="pill bg-ok/15 text-ok text-[11px]">Active</span>
+                        {% else %}
+                        <span class="pill bg-subtle border border-line text-muted text-[11px]">Inactive / Idle</span>
+                        {% endif %}
+                    </td>
+                    <td class="cell px-5 text-[12.5px] text-muted whitespace-nowrap">
+                        <div>Last: {% if s.last_run %}{{ s.last_run|naturaltime }}{% else %}Never{% endif %}</div>
+                        {% if s.next_run %}<div class="text-[11px]">Next: {{ s.next_run|date:"d M, g:i A" }}</div>{% endif %}
+                    </td>
+                    <td class="cell px-5 text-right whitespace-nowrap">
+                        {% if is_admin %}
+                        <div class="flex items-center justify-end gap-1.5">
+                            {% if s.key|slice:":8" == "trigger:" %}
+                            <form method="post" class="inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="toggle-trigger">
+                                <input type="hidden" name="trigger_id" value="{{ s.key|slice:'8:' }}">
+                                <button type="submit" class="btn btn-ghost btn-sm">{% if s.active %}Disable{% else %}Enable{% endif %}</button>
+                            </form>
+                            {% endif %}
+                            {% if s.can_run %}
+                            <form method="post" class="inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="run-now">
+                                <input type="hidden" name="job_key" value="{{ s.key }}">
+                                <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-play text-[10px]"></i> Run Now</button>
+                            </form>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    {% include "components/_empty_state.html" with icon="fa-calendar-check" title="No scheduled jobs match" subtitle="Clear filters to see all platform schedulers and cron triggers." %}
+    {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}{% block page_title %}Google Workspace{% endblock %} · Google Workspace{% endblock %}
+
+{% block sidebar_brand %}
+<a href="{% url 'google_workspace:overview' %}" class="flex items-center gap-2.5">
+    <span class="w-8 h-8 rounded-xl bg-accent text-on-accent flex items-center justify-center shadow-soft"><i class="fa-brands fa-google"></i></span>
+    <span class="font-display font-bold text-[15px] text-ink">Google Workspace</span>
+</a>
+{% endblock %}
+
+{% block nav_aria_label %}Google Workspace{% endblock %}
+
+{% block sidebar_nav %}
+{% with url_name=request.resolver_match.url_name %}
+<div class="caps px-3 pt-1 pb-1">Workspace</div>
+<a href="{% url 'google_workspace:overview' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'overview' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+    <i class="fa-solid fa-chart-simple w-4 text-center shrink-0"></i> Overview
+</a>
+<a href="{% url 'google_workspace:emails' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'emails' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+    <i class="fa-solid fa-envelope w-4 text-center shrink-0"></i> Gmail &amp; Emails
+</a>
+<a href="{% url 'google_workspace:calendar' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'calendar' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+    <i class="fa-solid fa-calendar-days w-4 text-center shrink-0"></i> Calendar &amp; Meet
+</a>
+<a href="{% url 'google_workspace:files' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'files' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+    <i class="fa-brands fa-google-drive w-4 text-center shrink-0"></i> Drive Files
+</a>
+{% endwith %}
+{% endblock %}
+
+{% block sidebar_system %}
+{% if is_admin %}
+{% with url_name=request.resolver_match.url_name %}
+<div class="border-t border-line/70 px-3 py-2.5 flex flex-col gap-0.5 text-[13.5px]">
+    <div class="caps px-3 pb-1">Authentication &amp; System</div>
+    <a href="{% url 'google_workspace:auth' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'auth' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+        <i class="fa-solid fa-key w-4 text-center shrink-0"></i> Google Auth &amp; OAuth
+    </a>
+    <a href="/admin/google_workspace/" class="flex items-center gap-3 h-9 px-3 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors">
+        <i class="fa-solid fa-database w-4 text-center shrink-0"></i> Django Admin
+    </a>
+</div>
+{% endwith %}
+{% endif %}
+{% endblock %}
+
+{% block user_role_label %}{{ google_role|default:"Member" }}{% endblock %}
+
+{% block quick_add_label %}Google Workspace · Quick Add{% endblock %}
+{% block quick_add_items %}
+<a href="{% url 'google_workspace:emails' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-envelope w-4 text-accent"></i> Gmail &amp; Emails</a>
+<a href="{% url 'google_workspace:calendar' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-calendar-days w-4 text-ok"></i> Calendar &amp; Meet</a>
+<a href="{% url 'google_workspace:files' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-brands fa-google-drive w-4 text-accent"></i> Drive Files</a>
+{% if is_admin %}
+<a href="{% url 'google_workspace:auth' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-key w-4 text-warn"></i> Connect Google Auth</a>
+{% endif %}
+{% endblock %}

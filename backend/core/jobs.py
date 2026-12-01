@@ -1,0 +1,449 @@
+"""Background jobs monitoring, Dramatiq middleware, scheduler status registry, and system health."""
+
+from __future__ import annotations
+
+import logging
+import os
+import time
+from datetime import datetime, timedelta
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Callable
+
+import dramatiq
+from croniter import croniter
+from django.conf import settings
+from django.db import close_old_connections, connection
+from django.db.models import Max
+from django.utils import timezone
+
+from core import audit
+from core.models import FollowUp, JobRunLog
+
+logger = logging.getLogger(__name__)
+
+KNOWN_QUEUES = (
+    ("hello_guy_ai_chat", "AI Chat Runs"),
+    ("hello_guy_ai_triggers", "AI Triggers"),
+    ("hello_guy_ai_ingest", "Knowledge Ingestion"),
+    ("meta_webhooks", "Meta Webhooks"),
+)
+
+HEARTBEAT_PREFIX = "core:heartbeat:"
+
+
+def _redis_url() -> str:
+    return (
+        getattr(settings, "HELLO_GUY_AI", {}).get("REDIS_URL")
+        or os.environ.get("REDIS_URL")
+        or "redis://127.0.0.1:6379/0"
+    )
+
+
+@lru_cache(maxsize=4)
+def _redis_pool(url: str):
+    """Cached Redis connection pool per URL so callers never leak sockets/FDs."""
+    import redis
+
+    return redis.Redis.from_url(
+        url,
+        socket_connect_timeout=0.6,
+        socket_timeout=0.6,
+        health_check_interval=30,
+        decode_responses=True,
+    )
+
+
+def _redis_client():
+    """Return the pooled Redis client, or None if unreachable."""
+    try:
+        client = _redis_pool(_redis_url())
+        client.ping()
+        return client
+    except Exception:
+        return None
+
+
+def touch_heartbeat(name: str, ttl_seconds: int = 120) -> None:
+    """Record a lightweight timestamp in Redis for long-running loops (scheduler, google_sync)."""
+    client = _redis_client()
+    if client is None:
+        return
+    try:
+        client.set(f"{HEARTBEAT_PREFIX}{name}", timezone.now().isoformat(), ex=ttl_seconds)
+    except Exception:
+        pass
+
+
+def get_heartbeat(name: str, client=None) -> datetime | None:
+    r = client or _redis_client()
+    if r is None:
+        return None
+    try:
+        raw = r.get(f"{HEARTBEAT_PREFIX}{name}")
+        return datetime.fromisoformat(raw) if raw else None
+    except Exception:
+        return None
+
+
+def record_job_run(job_name: str, queue: str, fn: Callable[[], Any], *, detail: str = "") -> Any:
+    """Execute `fn()` and log a `JobRunLog` row with status, duration, and any exception."""
+    t0 = time.monotonic()
+    log = JobRunLog.objects.create(
+        job_name=job_name[:120],
+        queue=queue[:80],
+        status=JobRunLog.Status.RUNNING,
+        detail=detail[:500],
+    )
+    try:
+        result = fn()
+    except Exception as exc:
+        JobRunLog.objects.filter(pk=log.pk).update(
+            status=JobRunLog.Status.FAILED,
+            duration_ms=max(0, int((time.monotonic() - t0) * 1000)),
+            error=f"{type(exc).__name__}: {exc}"[:2000],
+            finished_at=timezone.now(),
+        )
+        raise
+    summary = detail
+    if result is not None and not summary:
+        summary = str(result)[:500]
+    JobRunLog.objects.filter(pk=log.pk).update(
+        status=JobRunLog.Status.SUCCESS,
+        duration_ms=max(0, int((time.monotonic() - t0) * 1000)),
+        detail=summary[:500],
+        finished_at=timezone.now(),
+    )
+    return result
+
+
+class CoreJobMiddleware(dramatiq.Middleware):
+    """Logs every Dramatiq actor execution into `core.models.JobRunLog` and manages worker DB connections."""
+
+    def before_process_message(self, broker, message):
+        close_old_connections()
+        try:
+            args_preview = ", ".join(repr(a) for a in (message.args or ())[:3])
+            log = JobRunLog.objects.create(
+                job_name=message.actor_name[:120],
+                queue=message.queue_name[:80],
+                status=JobRunLog.Status.RUNNING,
+                message_id=str(message.message_id)[:100],
+                retries=int(message.options.get("retries", 0) or 0),
+                detail=args_preview[:500],
+            )
+            message.options["_core_job_log_id"] = log.pk
+            message.options["_core_job_t0"] = time.monotonic()
+        except Exception:
+            logger.debug("Could not create JobRunLog before processing %s", message.actor_name)
+
+    def after_process_message(self, broker, message, *, result=None, exception=None):
+        log_id = message.options.get("_core_job_log_id")
+        if log_id:
+            t0 = message.options.get("_core_job_t0")
+            duration_ms = max(0, int((time.monotonic() - t0) * 1000)) if t0 is not None else None
+            status = JobRunLog.Status.FAILED if exception is not None else JobRunLog.Status.SUCCESS
+            err = f"{type(exception).__name__}: {exception}"[:2000] if exception is not None else ""
+            try:
+                JobRunLog.objects.filter(pk=log_id).update(
+                    status=status,
+                    duration_ms=duration_ms,
+                    error=err,
+                    finished_at=timezone.now(),
+                )
+            except Exception:
+                logger.debug("Could not finalize JobRunLog #%s", log_id)
+        close_old_connections()
+
+
+def install_dramatiq_middleware(broker=None) -> None:
+    """Attach `CoreJobMiddleware` once to the active Dramatiq broker."""
+    target = broker or dramatiq.broker.global_broker
+    if target is None:
+        return
+    if any(isinstance(m, CoreJobMiddleware) for m in target.middleware):
+        return
+    target.add_middleware(CoreJobMiddleware())
+
+
+def fail_stale_job_logs(max_age_minutes: int = 60) -> int:
+    """Mark orphaned RUNNING job logs (e.g. from SIGKILL'd workers) as FAILED."""
+    cutoff = timezone.now() - timedelta(minutes=max_age_minutes)
+    return JobRunLog.objects.filter(
+        status=JobRunLog.Status.RUNNING,
+        started_at__lt=cutoff,
+    ).update(
+        status=JobRunLog.Status.FAILED,
+        error="Worker interrupted or timed out before completion.",
+        finished_at=timezone.now(),
+    )
+
+
+def prune_old_job_logs(days: int = 14) -> int:
+    """Delete finished JobRunLog rows older than `days` so the table stays fast."""
+    cutoff = timezone.now() - timedelta(days=days)
+    deleted, _ = JobRunLog.objects.filter(started_at__lt=cutoff).exclude(
+        status=JobRunLog.Status.RUNNING
+    ).delete()
+    return deleted
+
+
+def inspect_queues() -> dict[str, Any]:
+    """Inspect Redis queue depths and worker heartbeats for Dramatiq queues."""
+    r = _redis_client()
+    if r is None:
+        return {
+            "redis_ok": False,
+            "workers_online": 0,
+            "queues": [
+                {"name": q, "label": label, "pending": 0, "delayed": 0, "failed": 0}
+                for q, label in KNOWN_QUEUES
+            ],
+        }
+    queues = []
+    for q, label in KNOWN_QUEUES:
+        try:
+            pending = int(r.llen(f"dramatiq:{q}") or 0)
+            delayed = int(r.llen(f"dramatiq:{q}.DQ") or 0)
+            failed = int(r.llen(f"dramatiq:{q}.XQ") or 0)
+        except Exception:
+            pending = delayed = failed = 0
+        queues.append({
+            "name": q,
+            "label": label,
+            "pending": pending,
+            "delayed": delayed,
+            "failed": failed,
+        })
+    try:
+        workers_online = int(r.zcard("dramatiq:__heartbeats__") or 0)
+    except Exception:
+        workers_online = 0
+    return {"redis_ok": True, "workers_online": workers_online, "queues": queues}
+
+
+def scheduled_jobs_status() -> list[dict[str, Any]]:
+    """Return unified status for all periodic system loops and cron AI triggers."""
+    from google_workspace.models import GoogleAccount
+    from hello_guy_ai.models import Trigger
+    from meta_connector.models import MetaConfig
+
+    r = _redis_client()
+    now = timezone.now()
+    rows: list[dict[str, Any]] = []
+
+    tracked_names = ("due_followups", "google_sync", "gmail_sync", "reconcile_knowledge")
+    last_runs = dict(
+        JobRunLog.objects.filter(job_name__in=tracked_names)
+        .values_list("job_name")
+        .annotate(last=Max("started_at"))
+    )
+
+    sched_hb = get_heartbeat("hello_guy_scheduler", r)
+    leader_active = bool(r and r.exists("hello_guy_ai:scheduler:leader"))
+    rows.append({
+        "key": "due_followups",
+        "name": "Due Follow-ups Notifier",
+        "schedule": "Every 15s (hello_guy_scheduler)",
+        "category": "Core",
+        "active": leader_active or bool(sched_hb and now - sched_hb < timedelta(minutes=2)),
+        "last_run": sched_hb or last_runs.get("due_followups"),
+        "summary": f"{FollowUp.objects.filter(status=FollowUp.Status.PENDING, due_at__lte=now, notified_at__isnull=True).count()} due awaiting alert",
+        "can_run": True,
+    })
+
+    g_acc = GoogleAccount.get_solo()
+    g_hb = get_heartbeat("google_sync", r)
+    rows.append({
+        "key": "google_sync",
+        "name": "Google Calendar & Drive Sync",
+        "schedule": "Every 5m (google_sync)",
+        "category": "Google Workspace",
+        "active": g_acc.is_connected and bool(g_hb and now - g_hb < timedelta(minutes=10)),
+        "last_run": g_hb or last_runs.get("google_sync"),
+        "summary": f"Account: {g_acc.email}" if g_acc.is_connected else "Google not connected",
+        "can_run": g_acc.is_connected,
+    })
+
+    gmail_ready = g_acc.is_connected and ("gmail.readonly" in (g_acc.scopes or ""))
+    rows.append({
+        "key": "gmail_sync",
+        "name": "Gmail Inbound Reply Sync",
+        "schedule": "On-demand / Manual",
+        "category": "Google Workspace",
+        "active": gmail_ready,
+        "last_run": last_runs.get("gmail_sync"),
+        "summary": "Pulls inbound customer replies from Gmail" if gmail_ready else "Gmail readonly scope not connected",
+        "can_run": gmail_ready,
+    })
+
+    meta_cfg = MetaConfig.get_solo()
+    rows.append({
+        "key": "webhook_cleanup",
+        "name": "Meta Webhook Log Retention Cleanup",
+        "schedule": "Every 24h",
+        "category": "Meta Connector",
+        "active": True,
+        "last_run": meta_cfg.last_log_cleanup_at,
+        "summary": f"Retention: {meta_cfg.webhook_log_retention_days} days",
+        "can_run": True,
+    })
+
+    rows.append({
+        "key": "reconcile_knowledge",
+        "name": "AI Knowledge Base Reconcile",
+        "schedule": "Every 24h (hello_guy_scheduler)",
+        "category": "Hello Guy AI",
+        "active": leader_active,
+        "last_run": last_runs.get("reconcile_knowledge"),
+        "summary": "Syncs CMS/CRM records with vector knowledge",
+        "can_run": True,
+    })
+
+    for trig in Trigger.objects.filter(event=Trigger.Event.SCHEDULED).order_by("name"):
+        next_at = None
+        if trig.cron:
+            try:
+                base = trig.last_fired_at or now
+                next_at = croniter(trig.cron, timezone.localtime(base)).get_next(datetime)
+            except Exception:
+                next_at = None
+        rows.append({
+            "key": f"trigger:{trig.pk}",
+            "name": f"AI Trigger: {trig.name}",
+            "schedule": f"Cron: {trig.cron or '—'}",
+            "category": "AI Trigger",
+            "active": trig.enabled,
+            "last_run": trig.last_fired_at,
+            "next_run": next_at,
+            "summary": f"Agent: {trig.agent_id}",
+            "can_run": True,
+        })
+
+    return rows
+
+
+def run_scheduled_job(key: str, *, request_or_user=None) -> str:
+    """Execute a named scheduled job on demand and log both JobRunLog and AuditLog."""
+    if key == "due_followups":
+        from core.follow_ups import notify_due_follow_ups
+
+        count = record_job_run("due_followups", "scheduler", notify_due_follow_ups)
+        msg = f"Checked due follow-ups ({count} notified)."
+    elif key == "google_sync":
+        from google_workspace import services as google
+
+        def _sync():
+            cal = google.import_calendar_events()
+            files = google.pull_files()
+            return f"{cal['created']} created, {cal['updated']} updated meetings, {files} drive files"
+
+        summary = record_job_run("google_sync", "google_sync", _sync)
+        msg = f"Google sync finished ({summary})."
+    elif key == "gmail_sync":
+        from crm.email_service import sync_inbound_emails
+
+        count = record_job_run("gmail_sync", "google_sync", sync_inbound_emails)
+        msg = f"Gmail sync finished ({count} new email(s))."
+    elif key == "webhook_cleanup":
+        from meta_connector.services.maintenance import cleanup_webhook_logs
+
+        deleted = record_job_run("webhook_cleanup", "maintenance", lambda: cleanup_webhook_logs(force=True))
+        msg = f"Webhook log cleanup finished ({deleted} deleted)."
+    elif key == "reconcile_knowledge":
+        from hello_guy_ai.tasks.actors import reconcile_knowledge
+
+        reconcile_knowledge.send()
+        msg = "Queued AI Knowledge reconcile job."
+    elif key.startswith("trigger:"):
+        tid = int(key.split(":", 1)[1])
+        from hello_guy_ai.tasks.actors import fire_trigger
+
+        fire_trigger.send(tid)
+        msg = f"Queued scheduled AI trigger #{tid}."
+    else:
+        raise ValueError(f"Unknown scheduled job: {key}")
+
+    audit.log_event(
+        request_or_user,
+        app="core",
+        action="job_triggered",
+        target_label=key,
+        target_url="/core/schedulers/",
+        metadata={"message": msg},
+    )
+    return msg
+
+
+def _file_mb(path: Path) -> float | None:
+    try:
+        if path.exists():
+            return round(path.stat().st_size / (1024 * 1024), 2)
+    except OSError:
+        pass
+    return None
+
+
+def system_health_snapshot() -> dict[str, Any]:
+    """Collect live health metrics across Database, Redis, Workers, Scheduler, AI, Google, and Meta."""
+    from google_workspace.models import GoogleAccount
+    from hello_guy_ai.models import Document, LLMModel, Run
+    from meta_connector.services.maintenance import problem_webhooks
+
+    t0 = time.monotonic()
+    db_ok = True
+    try:
+        with connection.cursor() as cur:
+            cur.execute("SELECT 1")
+            cur.fetchone()
+    except Exception:
+        db_ok = False
+    db_ms = round((time.monotonic() - t0) * 1000, 1)
+
+    db_path = Path(str(settings.DATABASES["default"].get("NAME", "")))
+    db_mb = _file_mb(db_path)
+    wal_mb = _file_mb(Path(f"{db_path}-wal")) if db_path else None
+
+    queues_info = inspect_queues()
+    r = _redis_client()
+    sched_hb = get_heartbeat("hello_guy_scheduler", r)
+    sched_ok = bool(r and r.exists("hello_guy_ai:scheduler:leader")) or bool(
+        sched_hb and timezone.now() - sched_hb < timedelta(minutes=2)
+    )
+    google_hb = get_heartbeat("google_sync", r)
+
+    chat_model = LLMModel.objects.filter(kind=LLMModel.Kind.CHAT, enabled=True, is_default=True).first()
+    embed_model = LLMModel.objects.filter(kind=LLMModel.Kind.EMBEDDING, enabled=True, is_default=True).first()
+    g_acc = GoogleAccount.get_solo()
+    failed_webhooks = problem_webhooks().count()
+    failed_docs = Document.objects.filter(status=Document.Status.FAILED).count()
+    active_runs = Run.objects.filter(status__in=[Run.Status.RUNNING, Run.Status.PAUSED]).count()
+    failed_jobs_24h = JobRunLog.objects.filter(
+        status=JobRunLog.Status.FAILED,
+        started_at__gte=timezone.now() - timedelta(hours=24),
+    ).count()
+
+    milvus_path = Path(settings.BASE_DIR) / "data" / "milvus.db"
+    milvus_mb = _file_mb(milvus_path) if milvus_path.is_file() else None
+
+    return {
+        "db": {"ok": db_ok, "latency_ms": db_ms, "size_mb": db_mb, "wal_mb": wal_mb},
+        "redis": {"ok": queues_info["redis_ok"], "workers_online": queues_info["workers_online"]},
+        "scheduler": {"ok": sched_ok, "last_tick": sched_hb},
+        "google_sync": {
+            "ok": g_acc.is_connected and not g_acc.last_error,
+            "last_tick": google_hb,
+            "connected": g_acc.is_connected,
+            "email": g_acc.email,
+            "error": g_acc.last_error,
+        },
+        "ai": {
+            "chat_model": chat_model,
+            "embed_model": embed_model,
+            "active_runs": active_runs,
+            "failed_docs": failed_docs,
+            "milvus_mb": milvus_mb,
+        },
+        "meta": {"failed_webhooks": failed_webhooks},
+        "jobs": {"failed_24h": failed_jobs_24h, "queues": queues_info["queues"]},
+    }

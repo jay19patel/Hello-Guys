@@ -4,8 +4,6 @@ from crm.models import (
     Activity,
     Customer,
     EmailMessage,
-    GoogleAccount,
-    GoogleFile,
     Meeting,
     MeetingTranscript,
     Opportunity,
@@ -76,24 +74,6 @@ class MeetingTranscriptAdmin(admin.ModelAdmin):
     search_fields = ("title", "raw_text", "summary", "meeting__title")
     list_select_related = ("meeting", "created_by")
     readonly_fields = ("google_doc_id", "google_doc_url", "created_at", "updated_at")
-
-
-@admin.register(GoogleFile)
-class GoogleFileAdmin(admin.ModelAdmin):
-    list_display = ("name", "kind", "customer", "created_at")
-    list_select_related = ("customer",)
-    readonly_fields = ("google_id", "url", "shared_with", "created_by", "created_at")
-
-
-@admin.register(GoogleAccount)
-class GoogleAccountAdmin(admin.ModelAdmin):
-    """Read-only here: connect, disconnect and change credentials in CRM > Settings (secrets are never shown)."""
-    list_display = ("email", "connected_at", "calendar_id")
-    exclude = ("client_secret_encrypted", "refresh_token_encrypted")
-    readonly_fields = ("client_id", "email", "scopes", "calendar_id", "root_folder_id", "connected_at", "last_error")
-
-    def has_add_permission(self, request):
-        return False
 
 
 @admin.register(Proposal)

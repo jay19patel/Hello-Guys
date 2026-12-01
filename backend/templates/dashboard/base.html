@@ -52,6 +52,16 @@
 
 {% block user_role_label %}{{ dashboard_role|default:"No role" }}{% endblock %}
 
+{% block quick_add_label %}Meta Inbox · Quick Add{% endblock %}
+{% block quick_add_items %}
+<a href="{% url 'dashboard' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-chart-simple w-4 text-accent"></i> Inbox &amp; Contacts</a>
+<a href="{% url 'dashboard-approvals' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-wand-magic-sparkles w-4 text-warn"></i> AI Approvals</a>
+{% if is_admin %}
+<a href="{% url 'dashboard-settings' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-plug w-4 text-ok"></i> Connect Meta Account</a>
+<a href="/admin/meta_connector/contact/add/" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-address-book w-4 text-muted"></i> Add Meta Contact</a>
+{% endif %}
+{% endblock %}
+
 {% block page_alerts %}
 {% include "dashboard/_token_alerts.html" %}
 {% include "dashboard/_webhook_alerts.html" %}

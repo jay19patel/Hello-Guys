@@ -3,6 +3,7 @@
 from datetime import datetime, time, timedelta
 from typing import Any
 
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Count, Q
 from django.db.models.functions import TruncDate
@@ -11,6 +12,7 @@ from django.utils.text import slugify
 
 from core import notifications
 from core.models import FollowUp, FollowUpChannel
+from core.roles import ADMIN, has_role
 from core.safety import safe_url
 
 DEFAULT_CHANNELS = [
@@ -35,14 +37,16 @@ _CHANNEL_ALIASES = {
 
 
 def ensure_default_channels() -> None:
-    """Seed starter follow-up channels once when the table is empty."""
-    if FollowUpChannel.objects.exists():
+    """Seed starter follow-up channels once when the table is empty (cached to avoid per-request DB hits)."""
+    if cache.get("core:default_channels_ok"):
         return
-    for name, icon, color in DEFAULT_CHANNELS:
-        FollowUpChannel.objects.get_or_create(
-            slug=slugify(name),
-            defaults={"name": name, "icon": icon, "color": color},
-        )
+    if not FollowUpChannel.objects.exists():
+        for name, icon, color in DEFAULT_CHANNELS:
+            FollowUpChannel.objects.get_or_create(
+                slug=slugify(name),
+                defaults={"name": name, "icon": icon, "color": color},
+            )
+    cache.set("core:default_channels_ok", 1, timeout=3600)
 
 
 def get_or_create_channel(
@@ -229,16 +233,12 @@ def notify_due_follow_ups(user: Any = None) -> int:
 
 def visible_followups(user: Any):
     """Admins see every follow-up; everyone else only their own (assigned to or created by them)."""
-    from meta_connector.roles import ADMIN, has_role
-
     qs = FollowUp.objects.all()
     return qs if has_role(user, ADMIN) else qs.filter(Q(assigned_to=user) | Q(created_by=user))
 
 
 def followup_analytics(user: Any, days: int = 14) -> dict[str, Any]:
     """Compute follow-up KPIs, 14-day local-timezone trend, and channel/priority breakdowns."""
-    from meta_connector.roles import ADMIN, has_role
-
     now = timezone.now()
     tz = timezone.get_current_timezone()
     today_date = timezone.localdate(now)

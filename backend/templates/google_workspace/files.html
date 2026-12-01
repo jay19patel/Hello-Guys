@@ -1,0 +1,95 @@
+{% extends "google_workspace/base.html" %}
+{% load humanize %}
+{% block page_title %}Drive Files{% endblock %}
+
+{% block content %}
+<header class="flex flex-wrap items-end justify-between gap-3">
+    <div>
+        <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight text-ink">Google Drive Files</h1>
+        <p class="text-[13.5px] text-muted mt-0.5">All Google Docs, Sheets, folders, and uploaded files synced across customers.</p>
+    </div>
+    {% if can_edit and google_connected %}
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="sync">
+        <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-arrows-rotate"></i> Sync with Drive</button>
+    </form>
+    {% endif %}
+</header>
+
+<form method="get" class="card p-3 flex flex-wrap items-center justify-between gap-3" role="search">
+    <div class="relative flex-1 min-w-[220px] max-w-md">
+        <i class="fa-solid fa-magnifying-glass text-muted text-[12.5px] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input type="search" name="q" value="{{ q }}" placeholder="Search file name, customer, or Drive ID…"
+               class="w-full h-9 pl-9 pr-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-accent transition-colors">
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+        <select name="kind" onchange="this.form.submit()" aria-label="Filter by type"
+                class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink focus:outline-none focus:border-accent">
+            <option value="">All types</option>
+            {% for val, label in kind_choices %}
+            <option value="{{ val }}" {% if kind_filter == val %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-ghost btn-sm h-9"><i class="fa-solid fa-filter text-[11px]"></i> Filter</button>
+        {% if q or kind_filter %}
+        <a href="{% url 'google_workspace:files' %}" class="btn btn-ghost btn-sm h-9">Clear</a>
+        {% endif %}
+    </div>
+</form>
+
+<section class="card overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
+        <h2 class="font-display text-[15.5px] font-semibold text-ink">Drive Items</h2>
+        <span class="pill bg-subtle border border-line text-[12px]">{{ page_obj.paginator.count|intcomma }} total</span>
+    </div>
+    {% if files %}
+    <div class="overflow-x-auto">
+        <table class="w-full text-left text-[13.5px]">
+            <thead>
+                <tr class="table-head border-b border-line">
+                    <th>File</th>
+                    <th>Type</th>
+                    <th>Customer</th>
+                    <th>Shared</th>
+                    <th>Created</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-line">
+                {% for f in files %}
+                <tr class="hover:bg-subtle/40 transition-colors">
+                    <td class="cell px-5 max-w-sm">
+                        <a href="{{ f.url }}" target="_blank" rel="noopener noreferrer" class="font-semibold text-ink hover:text-accent truncate block">
+                            {{ f.name }} <i class="fa-solid fa-arrow-up-right-from-square text-[10px] text-muted ml-1"></i>
+                        </a>
+                        <code class="text-[11px] text-muted">{{ f.google_id|truncatechars:24 }}</code>
+                    </td>
+                    <td class="cell px-5"><span class="pill bg-subtle border border-line text-[11px]">{{ f.get_kind_display }}</span></td>
+                    <td class="cell px-5"><a href="{% url 'crm:customer' f.customer_id %}" class="text-accent hover:underline font-medium">{{ f.customer.name }}</a></td>
+                    <td class="cell px-5 text-muted text-[12.5px]">{{ f.shared_with|length }} user{{ f.shared_with|length|pluralize }}</td>
+                    <td class="cell px-5 text-muted whitespace-nowrap">{{ f.created_at|date:"d M Y" }}</td>
+                    <td class="cell px-5 text-right whitespace-nowrap">
+                        <div class="flex items-center justify-end gap-1.5">
+                            <a href="{{ f.url }}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">Open</a>
+                            {% if is_admin %}
+                            <form method="post" onsubmit="return confirm('Move \'{{ f.name|escapejs }}\' to Google Drive trash?')">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="delete">
+                                <input type="hidden" name="file" value="{{ f.pk }}">
+                                <button type="submit" class="btn btn-ghost btn-sm text-bad px-2" aria-label="Delete"><i class="fa-solid fa-trash"></i></button>
+                            </form>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "components/_pagination.html" %}
+    {% else %}
+    {% include "components/_empty_state.html" with icon="fa-google-drive" title="No Drive files found" subtitle="Create Google Docs, Sheets, or upload files from a customer's CRM page." %}
+    {% endif %}
+</section>
+{% endblock %}

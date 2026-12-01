@@ -8,8 +8,10 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
 
-from crm import google, meetings as meetings_svc
-from crm.models import Customer, GoogleAccount, Meeting, MeetingTranscript
+from crm import meetings as meetings_svc
+from crm.models import Customer, Meeting, MeetingTranscript
+from google_workspace import services as google
+from google_workspace.models import GoogleAccount, GoogleFile
 from meta_connector.roles import ADMIN, VIEWER, set_role
 
 pytestmark = pytest.mark.django_db
@@ -229,8 +231,6 @@ def test_calendar_import_follows_next_page_tokens(google_api):
 
 def test_a_revoked_token_marks_google_disconnected_and_stops_the_file_pull(google_api):
     from google.auth.exceptions import RefreshError
-
-    from crm.models import GoogleFile
 
     customer = Customer.objects.create(name="Acme")
     for n in range(3):

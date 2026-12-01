@@ -20,15 +20,28 @@
     </div>
 </header>
 
-<form method="get" class="flex flex-wrap items-end gap-3" role="search">
+<form method="get" class="card p-3 flex flex-wrap items-center justify-between gap-3" role="search">
     <input type="hidden" name="status" value="{{ status }}">
     <input type="hidden" name="view" value="{{ view_mode }}">
-    <div class="field flex-1 min-w-[200px]"><label for="q" class="sr-only">Search</label><input type="text" id="q" name="q" value="{{ q }}" placeholder="Title, customer, email, phone or reference"></div>
-    <div class="field"><label for="service" class="sr-only">Service</label>
-        <select id="service" name="service"><option value="">All services</option>{% for s in services %}<option value="{{ s.pk }}" {% if service == s.pk|stringformat:"s" %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select>
+    <div class="relative flex-1 min-w-[220px] max-w-md">
+        <i class="fa-solid fa-magnifying-glass text-muted text-[12.5px] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input type="search" id="q" name="q" value="{{ q }}" placeholder="Title, customer, email, phone or reference"
+               class="w-full h-9 pl-9 pr-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-accent transition-colors">
     </div>
-    <label class="flex items-center gap-2 text-[13.5px] h-9 px-2 cursor-pointer select-none"><input type="checkbox" name="mine" value="1" {% if request.GET.mine %}checked{% endif %} class="w-4 h-4 accent-[rgb(var(--accent))]"> Mine</label>
-    <button class="btn btn-ghost"><i class="fa-solid fa-magnifying-glass"></i> Filter</button>
+    <div class="flex flex-wrap items-center gap-2">
+        <select id="service" name="service" onchange="this.form.submit()" aria-label="Service"
+                class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink focus:outline-none focus:border-accent">
+            <option value="">All services</option>
+            {% for s in services %}<option value="{{ s.pk }}" {% if service == s.pk|stringformat:"s" %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
+        </select>
+        <label class="flex items-center gap-2 text-[13px] h-9 px-2.5 rounded-xl border border-line bg-subtle/40 cursor-pointer select-none">
+            <input type="checkbox" name="mine" value="1" {% if request.GET.mine %}checked{% endif %} onchange="this.form.submit()" class="w-4 h-4 accent-[rgb(var(--accent))]"> Mine
+        </label>
+        <button type="submit" class="btn btn-ghost btn-sm h-9"><i class="fa-solid fa-filter text-[11px]"></i> Filter</button>
+        {% if q or service or request.GET.mine %}
+        <a href="?view={{ view_mode }}&amp;status={{ status }}" class="btn btn-ghost btn-sm h-9">Clear</a>
+        {% endif %}
+    </div>
 </form>
 
 {% if view_mode == 'board' %}
@@ -112,14 +125,18 @@
     {% endwith %}
 </nav>
 
-<div class="card overflow-hidden">
+<section class="card overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
+        <h2 class="font-display text-[15.5px] font-semibold text-ink">Opportunities</h2>
+        <span class="pill bg-subtle border border-line text-[12px]">{{ page_obj.paginator.count|intcomma }} total</span>
+    </div>
     {% if page_obj %}
     <div class="overflow-x-auto">
-        <table class="w-full text-left">
+        <table class="w-full text-left text-[13.5px]">
             <thead><tr class="table-head border-b border-line"><th>Opportunity</th><th>Customer</th><th>Service</th><th>Status</th><th>Owner</th><th>Added</th></tr></thead>
             <tbody class="divide-y divide-line">
                 {% for opp in page_obj %}
-                <tr class="hover:bg-subtle/60 transition-colors">
+                <tr class="hover:bg-subtle/40 transition-colors">
                     <td class="cell px-5"><a href="{% url 'crm:opportunity' opp.pk %}" class="font-semibold text-ink hover:text-accent transition-colors">{{ opp.title }}</a><div class="text-[12px] text-muted">{{ opp.reference }} · {{ opp.get_source_display }}</div></td>
                     <td class="cell px-5 text-[13px]"><a href="{% url 'crm:customer' opp.customer_id %}" class="hover:text-accent font-medium">{{ opp.customer.name }}</a>{% if opp.customer.company %}<div class="text-muted">{{ opp.customer.company }}</div>{% endif %}</td>
                     <td class="cell px-5 text-[13px]"><div class="flex flex-wrap gap-1">{% for svc in opp.service_list %}<span class="pill bg-accent/10 text-accent">{{ svc }}</span>{% empty %}<span class="text-muted">—</span>{% endfor %}</div></td>
@@ -131,11 +148,11 @@
             </tbody>
         </table>
     </div>
+    {% include "components/_pagination.html" %}
     {% else %}
     {% include "components/_empty_state.html" with icon="fa-filter" title="No opportunities match" subtitle="Try clearing your filters or add a new opportunity." %}
     {% endif %}
-</div>
-{% include "crm/_pagination.html" %}
+</section>
 {% endif %}
 {% endblock %}
 

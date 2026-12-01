@@ -10,24 +10,29 @@
     </div>
 </header>
 
-<div class="flex flex-wrap items-center justify-between gap-3">
-    <form method="get" class="flex flex-wrap items-center gap-2">
-        <input type="search" name="q" value="{{ q }}" placeholder="Search author, text, article…" class="rounded-xl border border-line bg-surface px-3 py-1.5 text-[13px] w-56">
-        <select name="approved" onchange="this.form.submit()" class="rounded-xl border border-line bg-surface px-3 py-1.5 text-[13px]">
+<form method="get" class="card p-3 flex flex-wrap items-center justify-between gap-3" role="search">
+    <div class="relative flex-1 min-w-[220px] max-w-md">
+        <i class="fa-solid fa-magnifying-glass text-muted text-[12.5px] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input type="search" name="q" value="{{ q }}" placeholder="Search author, text, article…"
+               class="w-full h-9 pl-9 pr-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-accent transition-colors">
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+        <select name="approved" onchange="this.form.submit()" aria-label="Approval status"
+                class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink focus:outline-none focus:border-accent">
             <option value="">All Comments</option>
             <option value="yes" {% if approved_filter == 'yes' %}selected{% endif %}>Approved Only</option>
             <option value="no" {% if approved_filter == 'no' %}selected{% endif %}>Pending / Hidden Only</option>
         </select>
-        <button type="submit" class="btn btn-ghost btn-sm">Filter</button>
+        <button type="submit" class="btn btn-ghost btn-sm h-9"><i class="fa-solid fa-filter text-[11px]"></i> Filter</button>
         {% if q or approved_filter %}
-        <a href="{% url 'cms_studio:comments' %}" class="btn btn-ghost btn-sm text-muted">Clear</a>
+        <a href="{% url 'cms_studio:comments' %}" class="btn btn-ghost btn-sm h-9">Clear</a>
         {% endif %}
-    </form>
-</div>
+    </div>
+</form>
 
 <section class="card overflow-hidden">
-    <div class="px-5 pt-5 pb-3 border-b border-line flex items-center justify-between">
-        <h2 class="font-display text-[16px] font-semibold">Comments</h2>
+    <div class="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
+        <h2 class="font-display text-[15.5px] font-semibold text-ink">Comments</h2>
         <span class="pill bg-subtle border border-line text-[12px]">{{ page_obj.paginator.count|intcomma }} total</span>
     </div>
     {% if comments %}
@@ -64,7 +69,7 @@
     </div>
     {% include "components/_pagination.html" %}
     {% else %}
-    <p class="px-5 py-8 text-center text-[13.5px] text-muted">No comments found.</p>
+    {% include "components/_empty_state.html" with icon="fa-comments" title="No comments found" subtitle="Visitor comments on blog posts appear here for moderation." %}
     {% endif %}
 </section>
 {% endblock %}

@@ -1,0 +1,109 @@
+{% extends "google_workspace/base.html" %}
+{% load humanize %}
+{% block page_title %}Gmail &amp; Emails{% endblock %}
+
+{% block content %}
+<header class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+        <div class="flex items-center gap-2.5 flex-wrap">
+            <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight text-ink">Gmail &amp; Emails</h1>
+            {% if google_connected %}
+            <span class="pill bg-ok/10 text-ok border border-ok/25"><i class="fa-brands fa-google text-[11px]"></i> {{ google_account.email|default:"Connected" }}</span>
+            {% else %}
+            <span class="pill bg-subtle border border-line text-muted">Not connected</span>
+            {% endif %}
+        </div>
+        <p class="text-[13.5px] text-muted mt-0.5">Synced Gmail messages and outbound emails sent through Google Workspace.</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+        {% if can_edit and gmail_read_enabled %}
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="sync_gmail">
+            <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-arrows-rotate"></i> Sync Gmail</button>
+        </form>
+        {% elif is_admin and not google_connected %}
+        <a href="{% url 'google_workspace:auth' %}" class="btn btn-ghost btn-sm"><i class="fa-solid fa-key"></i> Connect Gmail</a>
+        {% endif %}
+    </div>
+</header>
+
+<form method="get" class="card p-3 flex flex-wrap items-center justify-between gap-3" role="search">
+    <div class="relative flex-1 min-w-[220px] max-w-md">
+        <i class="fa-solid fa-magnifying-glass text-muted text-[12.5px] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input type="search" name="q" value="{{ q }}" placeholder="Search subject, body, sender, recipient…"
+               class="w-full h-9 pl-9 pr-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-accent transition-colors">
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+        <select name="scope" onchange="this.form.submit()" aria-label="Gmail filter"
+                class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink focus:outline-none focus:border-accent">
+            <option value="">All emails</option>
+            <option value="gmail" {% if scope == 'gmail' %}selected{% endif %}>Gmail API synced only</option>
+        </select>
+        <select name="direction" onchange="this.form.submit()" aria-label="Direction"
+                class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink focus:outline-none focus:border-accent">
+            <option value="">All directions</option>
+            {% for val, label in directions %}
+            <option value="{{ val }}" {% if direction == val %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-ghost btn-sm h-9"><i class="fa-solid fa-filter text-[11px]"></i> Filter</button>
+        {% if q or direction or scope %}
+        <a href="{% url 'google_workspace:emails' %}" class="btn btn-ghost btn-sm h-9">Clear</a>
+        {% endif %}
+    </div>
+</form>
+
+<section class="card overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
+        <h2 class="font-display text-[15.5px] font-semibold text-ink">Messages</h2>
+        <span class="pill bg-subtle border border-line text-[12px]">{{ page_obj.paginator.count|intcomma }} total</span>
+    </div>
+    {% if emails %}
+    <div class="overflow-x-auto">
+        <table class="w-full text-left text-[13.5px]">
+            <thead>
+                <tr class="table-head border-b border-line">
+                    <th>Subject &amp; Preview</th>
+                    <th>Participants</th>
+                    <th>Direction</th>
+                    <th>Gmail ID</th>
+                    <th>Date</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-line">
+                {% for em in emails %}
+                <tr class="hover:bg-subtle/40 transition-colors">
+                    <td class="cell px-5 max-w-md">
+                        <div class="font-semibold text-ink truncate">{{ em.subject }}</div>
+                        <p class="text-[12.5px] text-muted line-clamp-1 mt-0.5">{{ em.body|truncatechars:120 }}</p>
+                    </td>
+                    <td class="cell px-5 text-[12.5px]">
+                        <div class="text-ink font-medium truncate">{{ em.customer.name }}</div>
+                        <div class="text-muted truncate">{{ em.sender }} → {{ em.recipient }}</div>
+                    </td>
+                    <td class="cell px-5">
+                        <span class="pill bg-subtle border border-line text-[11px]">
+                            <i class="fa-solid {% if em.direction == 'incoming' %}fa-inbox text-accent{% else %}fa-paper-plane text-muted{% endif %} text-[10px]"></i>
+                            {{ em.get_direction_display }}
+                        </span>
+                    </td>
+                    <td class="cell px-5">
+                        {% if em.gmail_message_id %}
+                        <code class="text-[11px] bg-ok/10 text-ok px-1.5 py-0.5 rounded">{{ em.gmail_message_id|truncatechars:18 }}</code>
+                        {% else %}
+                        <span class="text-[12px] text-muted">SMTP</span>
+                        {% endif %}
+                    </td>
+                    <td class="cell px-5 text-[12.5px] text-muted whitespace-nowrap">{{ em.sent_at|date:"d M, g:i A" }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "components/_pagination.html" %}
+    {% else %}
+    {% include "components/_empty_state.html" with icon="fa-envelope" title="No emails synced yet" subtitle="Connect Google with Gmail scopes and click Sync Gmail to pull messages here." %}
+    {% endif %}
+</section>
+{% endblock %}

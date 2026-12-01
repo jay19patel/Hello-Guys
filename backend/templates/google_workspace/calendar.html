@@ -1,0 +1,109 @@
+{% extends "google_workspace/base.html" %}
+{% load humanize %}
+{% block page_title %}Calendar Events{% endblock %}
+
+{% block content %}
+<header class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+        <div class="flex items-center gap-2.5 flex-wrap">
+            <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight text-ink">Calendar &amp; Meet Sync</h1>
+            {% if google_connected %}
+            <span class="pill bg-ok/10 text-ok border border-ok/25"><i class="fa-brands fa-google text-[11px]"></i> {{ google_account.calendar_id|default:"primary" }}</span>
+            {% else %}
+            <span class="pill bg-subtle border border-line text-muted">Not connected</span>
+            {% endif %}
+        </div>
+        <p class="text-[13.5px] text-muted mt-0.5">Two-way Google Calendar events, Google Meet links, and sync status.</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+        {% if can_edit and google_connected %}
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="sync_calendar">
+            <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-arrows-rotate"></i> Sync Calendar</button>
+        </form>
+        {% elif is_admin and not google_connected %}
+        <a href="{% url 'google_workspace:auth' %}" class="btn btn-ghost btn-sm"><i class="fa-solid fa-key"></i> Connect Google</a>
+        {% endif %}
+    </div>
+</header>
+
+<form method="get" class="card p-3 flex flex-wrap items-center justify-between gap-3" role="search">
+    <div class="relative flex-1 min-w-[220px] max-w-md">
+        <i class="fa-solid fa-magnifying-glass text-muted text-[12.5px] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input type="search" name="q" value="{{ q }}" placeholder="Search event title, guest, customer…"
+               class="w-full h-9 pl-9 pr-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-accent transition-colors">
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+        <select name="sync" onchange="this.form.submit()" aria-label="Sync state"
+                class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink focus:outline-none focus:border-accent">
+            <option value="">All events</option>
+            <option value="synced" {% if sync_filter == 'synced' %}selected{% endif %}>Google synced</option>
+            <option value="error" {% if sync_filter == 'error' %}selected{% endif %}>Sync error</option>
+            <option value="local" {% if sync_filter == 'local' %}selected{% endif %}>Not synced</option>
+        </select>
+        <button type="submit" class="btn btn-ghost btn-sm h-9"><i class="fa-solid fa-filter text-[11px]"></i> Filter</button>
+        {% if q or sync_filter %}
+        <a href="{% url 'google_workspace:calendar' %}" class="btn btn-ghost btn-sm h-9">Clear</a>
+        {% endif %}
+    </div>
+</form>
+
+<section class="card overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
+        <h2 class="font-display text-[15.5px] font-semibold text-ink">Calendar Events</h2>
+        <span class="pill bg-subtle border border-line text-[12px]">{{ page_obj.paginator.count|intcomma }} total</span>
+    </div>
+    {% if meetings %}
+    <div class="overflow-x-auto">
+        <table class="w-full text-left text-[13.5px]">
+            <thead>
+                <tr class="table-head border-b border-line">
+                    <th>Event</th>
+                    <th>Time</th>
+                    <th>Guests</th>
+                    <th>Sync Status</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-line">
+                {% for m in meetings %}
+                <tr class="hover:bg-subtle/40 transition-colors">
+                    <td class="cell px-5 max-w-sm">
+                        <div class="font-semibold text-ink truncate">{{ m.title }}</div>
+                        {% if m.customer %}<div class="text-[12px] text-muted">{{ m.customer.name }}</div>{% endif %}
+                    </td>
+                    <td class="cell px-5 text-[12.5px] text-muted tabular-nums whitespace-nowrap">
+                        {{ m.start_at|date:"d M Y, g:i A" }}
+                    </td>
+                    <td class="cell px-5 text-[12.5px] text-muted">{{ m.attendees|length }} invited</td>
+                    <td class="cell px-5">
+                        {% if m.sync_error %}
+                        <span class="pill bg-bad/15 text-bad text-[11px]" title="{{ m.sync_error }}">Error</span>
+                        {% elif m.google_event_id %}
+                        <span class="pill bg-ok/15 text-ok text-[11px]">Synced</span>
+                        {% else %}
+                        <span class="pill bg-subtle border border-line text-muted text-[11px]">Local only</span>
+                        {% endif %}
+                    </td>
+                    <td class="cell px-5 text-right whitespace-nowrap">
+                        <div class="flex items-center justify-end gap-1.5">
+                            {% if m.meet_url %}
+                            <a href="{{ m.meet_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm"><i class="fa-solid fa-video"></i> Meet</a>
+                            {% endif %}
+                            {% if m.google_event_url %}
+                            <a href="{{ m.google_event_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">Calendar</a>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "components/_pagination.html" %}
+    {% else %}
+    {% include "components/_empty_state.html" with icon="fa-calendar-days" title="No calendar events found" subtitle="Connect Google Calendar and click Sync Calendar to view events here." %}
+    {% endif %}
+</section>
+{% endblock %}

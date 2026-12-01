@@ -49,15 +49,23 @@ class Command(BaseCommand):
             time.sleep(TICK_SECONDS)
 
     def tick(self, redis, fire_trigger, reconcile_knowledge) -> None:
+        from core.jobs import fail_stale_job_logs, prune_old_job_logs, record_job_run, touch_heartbeat
+
+        touch_heartbeat("hello_guy_scheduler", ttl_seconds=120)
         for trigger_id in due_scheduled_triggers():
             fire_trigger.send(trigger_id)
             logger.info("Scheduled trigger %s fired", trigger_id)
         try:
             from core.follow_ups import notify_due_follow_ups  # host app: team follow-ups that reached their due time
 
-            notify_due_follow_ups()
+            notified = notify_due_follow_ups()
+            if notified:
+                record_job_run("due_followups", "scheduler", lambda: notified, detail=f"{notified} follow-up(s) alerted")
         except Exception:  # must never stop reminders/triggers from firing
             logger.exception("Could not notify due follow-ups")
         fail_stale_runs()
+        if redis.set("core:jobs:prune-daily", "1", nx=True, ex=24 * 3600):
+            fail_stale_job_logs()
+            prune_old_job_logs(days=14)
         if redis.set(RECONCILE_KEY, "1", nx=True, ex=24 * 3600):  # first tick after deploy, then daily
             reconcile_knowledge.send()

@@ -12,7 +12,7 @@
 
 {% block sidebar_nav %}
 {% with url_name=request.resolver_match.url_name %}
-<div class="caps px-3 pt-1 pb-1">CRM</div>
+<div class="caps px-3 pt-1 pb-1">Sales &amp; Pipeline</div>
 <a href="{% url 'crm:overview' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'overview' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
     <i class="fa-solid fa-chart-simple w-4 text-center shrink-0"></i> Overview
 </a>
@@ -22,11 +22,13 @@
 <a href="{% url 'crm:opportunities' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'opportunities' or url_name == 'opportunity' or url_name == 'opportunity-create' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
     <i class="fa-solid fa-columns w-4 text-center shrink-0"></i> Opportunities
 </a>
-<a href="{% url 'crm:meetings' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'meetings' or url_name == 'meeting' or url_name == 'meeting-create' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
-    <i class="fa-solid fa-calendar-days w-4 text-center shrink-0"></i> Meetings
-</a>
+
+<div class="caps px-3 pt-4 pb-1">Communication &amp; Email</div>
 <a href="{% url 'crm:emails' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'emails' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
     <i class="fa-solid fa-envelope w-4 text-center shrink-0"></i> Emails
+</a>
+<a href="{% url 'crm:meetings' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'meetings' or url_name == 'meeting' or url_name == 'meeting-create' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+    <i class="fa-solid fa-calendar-days w-4 text-center shrink-0"></i> Meetings
 </a>
 <a href="{% url 'crm:inbox' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'inbox' or url_name == 'inbox-thread' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
     <i class="fa-solid fa-comments w-4 text-center shrink-0"></i> Live chat
@@ -52,3 +54,12 @@
 {% endblock %}
 
 {% block user_role_label %}{{ crm_role|default:"No role" }}{% endblock %}
+
+{% block quick_add_label %}CRM · Quick Add{% endblock %}
+{% block quick_add_items %}
+<a href="{% url 'crm:customer-create' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-user-plus w-4 text-accent"></i> New Customer</a>
+<a href="{% url 'crm:opportunity-create' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-filter w-4 text-ok"></i> New Opportunity</a>
+<a href="{% url 'crm:meeting-create' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-calendar-plus w-4 text-accent"></i> Schedule Meeting</a>
+<a href="{% url 'crm:emails' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-envelope w-4 text-muted"></i> CRM Emails</a>
+<a href="{% url 'crm:inbox' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-comments w-4 text-accent"></i> Live Chat</a>
+{% endblock %}

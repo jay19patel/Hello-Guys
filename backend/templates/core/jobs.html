@@ -1,0 +1,151 @@
+{% extends "core/base.html" %}
+{% load humanize %}
+{% block page_title %}Background Jobs{% endblock %}
+
+{% block content %}
+<header class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+        <div class="flex items-center gap-2.5 flex-wrap">
+            <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight text-ink">Background Jobs &amp; Queues</h1>
+            <span class="pill {% if queues_info.redis_ok %}bg-ok/10 text-ok border border-ok/25{% else %}bg-bad/10 text-bad border border-bad/25{% endif %}">
+                <i class="fa-solid fa-circle text-[7px]"></i>
+                Redis: {% if queues_info.redis_ok %}Connected · {{ queues_info.workers_online }} worker{{ queues_info.workers_online|pluralize }}{% else %}Offline{% endif %}
+            </span>
+        </div>
+        <p class="text-[13.5px] text-muted mt-0.5">Live Dramatiq Redis queues, actor execution logs, and failed webhook / RAG tasks.</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+        <a href="?{% if q %}q={{ q|urlencode }}&amp;{% endif %}{% if queue_filter %}queue={{ queue_filter|urlencode }}&amp;{% endif %}{% if status_filter %}status={{ status_filter|urlencode }}&amp;{% endif %}export=csv" class="btn btn-ghost btn-sm">
+            <i class="fa-solid fa-download"></i> Export CSV
+        </a>
+        {% if is_admin and failed_webhooks_count %}
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="retry-webhooks">
+            <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-rotate-right"></i> Retry {{ failed_webhooks_count }} Webhook{{ failed_webhooks_count|pluralize }}</button>
+        </form>
+        {% endif %}
+        {% if is_admin %}
+        <form method="post" onsubmit="return confirm('Delete job logs older than 7 days?')">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="clear-old">
+            <button type="submit" class="btn btn-ghost btn-sm"><i class="fa-solid fa-broom"></i> Prune Old</button>
+        </form>
+        {% endif %}
+    </div>
+</header>
+
+<!-- Live Redis Queues Strip -->
+<section class="grid grid-cols-2 lg:grid-cols-4 gap-4" aria-label="Queue depths">
+    {% for q_item in queues_info.queues %}
+    <a href="?queue={{ q_item.name|urlencode }}" class="card p-4 flex flex-col gap-1 lift {% if queue_filter == q_item.name %}ring-1 ring-accent/50{% endif %}">
+        <span class="caps truncate">{{ q_item.label }}</span>
+        <div class="flex items-baseline gap-2">
+            <span class="font-display text-[24px] font-bold tabular-nums text-ink">{{ q_item.pending }}</span>
+            <span class="text-[12px] text-muted">queued</span>
+        </div>
+        <div class="flex items-center gap-2 text-[11.5px] text-muted tabular-nums">
+            <span>{{ q_item.delayed }} delayed</span>
+            <span>·</span>
+            <span class="{% if q_item.failed %}text-bad font-semibold{% endif %}">{{ q_item.failed }} dead-letter</span>
+        </div>
+    </a>
+    {% endfor %}
+</section>
+
+{% if failed_webhooks_count or failed_docs_count or running_ai_count %}
+<section class="card p-4 flex flex-wrap items-center gap-3 text-[12.5px]">
+    <span class="caps mr-1">Cross-App Workers</span>
+    <span class="pill bg-subtle border border-line">AI Runs active/paused: <strong class="ml-1">{{ running_ai_count }}</strong></span>
+    {% if failed_webhooks_count %}<span class="pill bg-bad/10 text-bad border border-bad/20">Failed Meta Webhooks: <strong class="ml-1">{{ failed_webhooks_count }}</strong></span>{% endif %}
+    {% if failed_docs_count %}<span class="pill bg-warn/10 text-warn border border-warn/20">Failed RAG Docs: <strong class="ml-1">{{ failed_docs_count }}</strong></span>{% endif %}
+</section>
+{% endif %}
+
+<form method="get" class="card p-3 flex flex-wrap items-center justify-between gap-3" role="search">
+    <div class="relative flex-1 min-w-[220px] max-w-md">
+        <i class="fa-solid fa-magnifying-glass text-muted text-[12.5px] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input type="search" name="q" value="{{ q }}" placeholder="Search job name, detail, error, message ID…"
+               class="w-full h-9 pl-9 pr-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink placeholder:text-muted focus:outline-none focus:border-accent transition-colors">
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+        <select name="queue" onchange="this.form.submit()" aria-label="Queue"
+                class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink focus:outline-none focus:border-accent">
+            <option value="">All queues</option>
+            {% for qn in queue_choices %}
+            <option value="{{ qn }}" {% if queue_filter == qn %}selected{% endif %}>{{ qn }}</option>
+            {% endfor %}
+        </select>
+        <select name="status" onchange="this.form.submit()" aria-label="Status"
+                class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] text-ink focus:outline-none focus:border-accent">
+            <option value="">All statuses</option>
+            {% for val, label in status_choices %}
+            <option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-ghost btn-sm h-9"><i class="fa-solid fa-filter text-[11px]"></i> Filter</button>
+        {% if q or queue_filter or status_filter %}
+        <a href="{% url 'core:jobs' %}" class="btn btn-ghost btn-sm h-9">Clear</a>
+        {% endif %}
+    </div>
+</form>
+
+<section class="card overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
+        <h2 class="font-display text-[15.5px] font-semibold text-ink">Execution Log</h2>
+        <span class="pill bg-subtle border border-line text-[12px]">{{ page_obj.paginator.count|intcomma }} total</span>
+    </div>
+    {% if jobs_list %}
+    <div class="overflow-x-auto">
+        <table class="w-full text-left text-[13.5px]">
+            <thead>
+                <tr class="table-head border-b border-line">
+                    <th>Job</th>
+                    <th>Queue</th>
+                    <th>Status</th>
+                    <th>Duration</th>
+                    <th>Detail / Error</th>
+                    <th>Started</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-line">
+                {% for j in jobs_list %}
+                <tr class="hover:bg-subtle/40 transition-colors">
+                    <td class="cell px-5">
+                        <div class="font-semibold text-ink">{{ j.job_name }}</div>
+                        {% if j.message_id %}<code class="text-[11px] text-muted">{{ j.message_id|truncatechars:18 }}</code>{% endif %}
+                    </td>
+                    <td class="cell px-5"><span class="pill bg-subtle border border-line text-[11px]">{{ j.queue }}</span></td>
+                    <td class="cell px-5">
+                        {% if j.status == 'success' %}
+                        <span class="pill bg-ok/15 text-ok text-[11px]">Success</span>
+                        {% elif j.status == 'failed' %}
+                        <span class="pill bg-bad/15 text-bad text-[11px]">Failed{% if j.retries %} ({{ j.retries }}x){% endif %}</span>
+                        {% else %}
+                        <span class="pill bg-accent/15 text-accent text-[11px]">Running</span>
+                        {% endif %}
+                    </td>
+                    <td class="cell px-5 text-muted tabular-nums text-[12.5px]">
+                        {% if j.duration_ms != None %}{{ j.duration_ms }} ms{% else %}—{% endif %}
+                    </td>
+                    <td class="cell px-5 max-w-md">
+                        {% if j.error %}
+                        <p class="text-[12.5px] text-bad line-clamp-2">{{ j.error }}</p>
+                        {% elif j.detail %}
+                        <p class="text-[12.5px] text-muted line-clamp-2">{{ j.detail }}</p>
+                        {% else %}
+                        <span class="text-muted">—</span>
+                        {% endif %}
+                    </td>
+                    <td class="cell px-5 text-muted text-[12.5px] whitespace-nowrap">{{ j.started_at|naturaltime }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "components/_pagination.html" %}
+    {% else %}
+    {% include "components/_empty_state.html" with icon="fa-gears" title="No background job logs yet" subtitle="Dramatiq actor runs and manual/scheduled jobs will appear here automatically." %}
+    {% endif %}
+</section>
+{% endblock %}
