@@ -32,4 +32,6 @@ class OpsAnalystAssistant(StaffOnly, AIAssistant):
         "db_create",
         "db_aggregate",
         "list_follow_ups",
+        "save_brief",
+        "list_briefs",
     ]

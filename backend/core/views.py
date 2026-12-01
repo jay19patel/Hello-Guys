@@ -12,9 +12,9 @@ from django.views import View
 from django.views.generic import ListView, TemplateView
 
 from config.views import HubPortalView  # noqa: F401  (the single hub view, mounted at / by core.urls)
-from core import audit, follow_ups as global_followups, jobs as core_jobs, notifications as global_notifications
+from core import audit, briefs as core_briefs, follow_ups as global_followups, jobs as core_jobs, notifications as global_notifications
 from core.mixins import csv_response
-from core.models import AuditLog, FollowUp, FollowUpChannel, GlobalNotification, JobRunLog
+from core.models import AuditLog, Brief, BriefCategory, FollowUp, FollowUpChannel, GlobalNotification, JobRunLog
 from core.roles import ADMIN, AGENT, ROLES, VIEWER, RoleRequiredMixin, get_role, has_role, set_role, team
 from core.safety import int_or, json_body, redirect_next, safe_url
 
@@ -148,6 +148,7 @@ class CoreViewMixin(RoleRequiredMixin):
             status=JobRunLog.Status.FAILED,
             started_at__gte=now - timedelta(hours=24),
         ).count()
+        new_briefs = Brief.objects.filter(status=Brief.Status.NEW).count()
         return super().get_context_data(
             core_role=get_role(user),
             can_edit=has_role(user, AGENT),
@@ -155,6 +156,7 @@ class CoreViewMixin(RoleRequiredMixin):
             core_overdue_count=overdue_count,
             core_unread_count=global_notifications.unread_count(user),
             core_failed_jobs=failed_jobs,
+            core_new_briefs_count=new_briefs,
             **kwargs,
         )
 
@@ -179,7 +181,7 @@ class CoreOverviewView(CoreViewMixin, TemplateView):
         )
         recent_notifications = global_notifications.notifications_for(self.request.user, limit=6)
         queues_info = core_jobs.inspect_queues()
-        schedulers_count = 5 + Trigger.objects.filter(event=Trigger.Event.SCHEDULED).count()
+        schedulers_count = 6 + Trigger.objects.filter(event=Trigger.Event.SCHEDULED).count()
         return super().get_context_data(
             fu_stats=analytics["stats"],
             total_notifications=GlobalNotification.objects.filter(user=self.request.user).count(),
@@ -187,6 +189,7 @@ class CoreOverviewView(CoreViewMixin, TemplateView):
             recent_followups=recent_followups,
             recent_notifications=recent_notifications,
             recent_jobs=JobRunLog.objects.order_by("-started_at")[:6],
+            recent_briefs=Brief.objects.select_related("category").exclude(status=Brief.Status.ARCHIVED)[:5],
             queues_info=queues_info,
             schedulers_count=schedulers_count,
             google_account=GoogleAccount.get_solo(),
@@ -522,6 +525,8 @@ class QuickSearchAPIView(RoleRequiredMixin, View):
     _PAGES = [
         {"title": "Hub Portal", "sub": "Module launcher & daily summary", "url": "/", "icon": "fa-solid fa-shapes"},
         {"title": "Core Overview", "sub": "Follow-ups, notifications & platform tools", "url": "/core/", "icon": "fa-solid fa-cubes"},
+        {"title": "Briefs & Plans", "sub": "Meeting preps, customer briefs, daily plans & analyses", "url": "/core/briefs/", "icon": "fa-solid fa-file-lines"},
+        {"title": "Brief Categories", "sub": "Customize categories for workspace briefs", "url": "/core/briefs/categories/", "icon": "fa-solid fa-folder-open"},
         {"title": "Follow-ups", "sub": "Scheduled callbacks, reminders & trends", "url": "/follow-ups/", "icon": "fa-regular fa-clock"},
         {"title": "Overdue Follow-ups", "sub": "Action overdue follow-ups now", "url": "/follow-ups/?status=overdue", "icon": "fa-solid fa-triangle-exclamation"},
         {"title": "Notifications", "sub": "All platform alerts & activity", "url": "/core/notifications/", "icon": "fa-regular fa-bell"},
@@ -854,4 +859,278 @@ class AuditLogListView(CoreViewMixin, ListView):
             action_choices=AuditLog.objects.values_list("action", flat=True).distinct().order_by("action"),
             **kwargs,
         )
+
+
+class BriefListView(CoreViewMixin, ListView):
+    """Unified Briefs & Action Plans hub across manual, auto-hooked, scheduled, and AI briefs."""
+
+    template_name = "core/briefs.html"
+    context_object_name = "briefs_list"
+    paginate_by = 20
+
+    def get_queryset(self):
+        core_briefs.ensure_default_categories()
+        qs = Brief.objects.select_related("category").order_by("-is_pinned", "-brief_date", "-created_at")
+        q = self.request.GET.get("q", "").strip()
+        cat = self.request.GET.get("category", "").strip()
+        src = self.request.GET.get("source", "").strip()
+        scope = self.request.GET.get("app_scope", "").strip()
+        status = self.request.GET.get("status", "").strip()
+        if q:
+            qs = qs.filter(
+                Q(title__icontains=q)
+                | Q(summary__icontains=q)
+                | Q(target_label__icontains=q)
+                | Q(agent_id__icontains=q)
+                | Q(category__name__icontains=q)
+            )
+        if cat:
+            qs = qs.filter(category__slug=cat)
+        if src:
+            qs = qs.filter(source=src)
+        if scope:
+            qs = qs.filter(app_scope=scope)
+        if status:
+            qs = qs.filter(status=status)
+        else:
+            qs = qs.exclude(status=Brief.Status.ARCHIVED)
+        return qs
+
+    def get(self, request, *args, **kwargs):
+        if request.GET.get("export") == "csv":
+            rows = (
+                [
+                    r.brief_date.isoformat(),
+                    r.title,
+                    r.category_name,
+                    r.get_source_display(),
+                    r.app_scope,
+                    r.agent_id or "Manual/System",
+                    r.get_status_display(),
+                    r.summary,
+                ]
+                for r in self.get_queryset()[:2000].iterator(chunk_size=250)
+            )
+            return csv_response(
+                "workspace_briefs.csv",
+                ["Date", "Title", "Category", "Source", "App Scope", "Agent", "Status", "Summary"],
+                rows,
+            )
+        return super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        if not has_role(request.user, AGENT):
+            raise PermissionDenied("This needs the Agent or Admin role.")
+        action = request.POST.get("action", "create")
+        if action == "generate-daily":
+            row = core_briefs.create_daily_workspace_brief(
+                category_name="Daily Plan", user=request.user, notify_users=False
+            )
+            messages.success(request, f"Generated \"{row.title}\".")
+            return redirect("core:brief-detail", pk=row.pk)
+        if action == "generate-eod":
+            row = core_briefs.create_daily_workspace_brief(
+                category_name="EOD Recap", user=request.user, notify_users=False
+            )
+            messages.success(request, f"Generated \"{row.title}\".")
+            return redirect("core:brief-detail", pk=row.pk)
+
+        title = (request.POST.get("title") or "").strip()[:200]
+        if not title:
+            messages.error(request, "Brief title is required.")
+            return redirect("core:briefs")
+
+        new_cat_name = (request.POST.get("new_category") or "").strip()[:60]
+        cat_id = int_or(request.POST.get("category_id"), 0)
+        cat_arg = new_cat_name or (BriefCategory.objects.filter(pk=cat_id).first() if cat_id else None) or "General"
+
+        row = core_briefs.create_brief(
+            title=title,
+            category=cat_arg,
+            source=Brief.Source.MANUAL,
+            app_scope=request.POST.get("app_scope", "core"),
+            summary=request.POST.get("summary", ""),
+            key_points=request.POST.get("key_points_text", ""),
+            next_plan=request.POST.get("next_plan_text", ""),
+            notes=request.POST.get("notes", ""),
+            created_by=request.user,
+            notify_users=False,
+        )
+        messages.success(request, f"Saved brief \"{row.title}\".")
+        return redirect("core:brief-detail", pk=row.pk)
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(
+            q=self.request.GET.get("q", "").strip(),
+            category_filter=self.request.GET.get("category", "").strip(),
+            source_filter=self.request.GET.get("source", "").strip(),
+            scope_filter=self.request.GET.get("app_scope", "").strip(),
+            status_filter=self.request.GET.get("status", "").strip(),
+            categories=BriefCategory.objects.filter(is_active=True).order_by("name"),
+            source_choices=Brief.Source.choices,
+            status_choices=Brief.Status.choices,
+            scope_choices=core_briefs.APP_SCOPES,
+            **kwargs,
+        )
+
+
+class BriefCategoryListView(CoreViewMixin, ListView):
+    """Manage user-created and built-in Brief Categories."""
+
+    template_name = "core/brief_categories.html"
+    context_object_name = "categories_list"
+    paginate_by = 25
+
+    def get_queryset(self):
+        core_briefs.ensure_default_categories()
+        qs = BriefCategory.objects.annotate(usage_count=Count("briefs")).order_by("name")
+        q = self.request.GET.get("q", "").strip()
+        status = self.request.GET.get("status", "").strip()
+        if q:
+            qs = qs.filter(Q(name__icontains=q) | Q(slug__icontains=q))
+        if status == "active":
+            qs = qs.filter(is_active=True)
+        elif status == "inactive":
+            qs = qs.filter(is_active=False)
+        return qs
+
+    def post(self, request, *args, **kwargs):
+        if not has_role(request.user, AGENT):
+            raise PermissionDenied("This needs the Agent or Admin role.")
+        action = request.POST.get("action", "")
+        if action == "create":
+            name = (request.POST.get("name") or "").strip()[:60]
+            color = request.POST.get("color", "indigo")
+            icon = (request.POST.get("icon") or "fa-solid fa-file-lines").strip()[:50]
+            if not name:
+                messages.error(request, "Category name is required.")
+            else:
+                cat = core_briefs.get_or_create_category(name, icon=icon, color=color, user=request.user)
+                audit.log_event(
+                    request, app="core", action="brief_category_saved", target_label=cat.name, target_url="/core/briefs/categories/"
+                )
+                messages.success(request, f"Category \"{cat.name}\" ready.")
+        elif action == "toggle":
+            cat = get_object_or_404(BriefCategory, pk=int_or(request.POST.get("id"), 0))
+            cat.is_active = not cat.is_active
+            cat.save(update_fields=["is_active"])
+            messages.success(request, f"Category \"{cat.name}\" {'activated' if cat.is_active else 'deactivated'}.")
+        elif action == "delete":
+            if not has_role(request.user, ADMIN):
+                raise PermissionDenied("This needs the Admin role.")
+            cat = get_object_or_404(BriefCategory, pk=int_or(request.POST.get("id"), 0))
+            name = cat.name
+            cat.delete()
+            audit.log_event(
+                request, app="core", action="brief_category_deleted", target_label=name, target_url="/core/briefs/categories/"
+            )
+            messages.success(request, f"Deleted category \"{name}\".")
+        return redirect("core:brief-categories")
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(
+            q=self.request.GET.get("q", "").strip(),
+            status_filter=self.request.GET.get("status", "").strip(),
+            color_choices=BriefCategory.COLOR_CHOICES,
+            **kwargs,
+        )
+
+
+class BriefDetailView(CoreViewMixin, TemplateView):
+    """Detailed view of one Brief with live checklist toggle & 1-click Follow-up creation."""
+
+    template_name = "core/brief_detail.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.brief = get_object_or_404(Brief.objects.select_related("category"), pk=kwargs["pk"])
+        return super().dispatch(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        if not has_role(request.user, AGENT):
+            raise PermissionDenied("This needs the Agent or Admin role.")
+        action = request.POST.get("action", "")
+        obj = self.brief
+
+        if action == "toggle-step":
+            idx = int_or(request.POST.get("step_index"), -1)
+            try:
+                core_briefs.toggle_plan_step(obj, idx)
+            except IndexError:
+                messages.error(request, "Invalid checklist step.")
+        elif action == "convert-followup":
+            idx = int_or(request.POST.get("step_index"), -1)
+            try:
+                fu = core_briefs.convert_step_to_followup(obj, idx, user=request.user)
+                messages.success(request, f"Added to Follow-ups: \"{fu.title}\".")
+            except IndexError:
+                messages.error(request, "Invalid action step.")
+        elif action == "toggle-pin":
+            obj.is_pinned = not obj.is_pinned
+            obj.save(update_fields=["is_pinned", "updated_at"])
+            messages.success(request, "Pinned brief." if obj.is_pinned else "Unpinned brief.")
+        elif action == "set-status":
+            new_status = request.POST.get("status", "")
+            if new_status in Brief.Status.values:
+                obj.status = new_status
+                obj.save(update_fields=["status", "updated_at"])
+                messages.success(request, f"Marked as {obj.get_status_display()}.")
+        elif action == "delete":
+            if not has_role(request.user, ADMIN):
+                raise PermissionDenied("This needs the Admin role.")
+            title = obj.title
+            obj.delete()
+            audit.log_event(request, app="core", action="brief_deleted", target_label=title, target_url="/core/briefs/")
+            messages.success(request, f"Deleted brief \"{title}\".")
+            return redirect("core:briefs")
+
+        return redirect("core:brief-detail", pk=obj.pk)
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(
+            brief=self.brief,
+            status_choices=Brief.Status.choices,
+            **kwargs,
+        )
+
+
+class BriefGenerateView(RoleRequiredMixin, View):
+    """Contextual 1-click brief generator for a Meeting, Customer, Opportunity, Project, or Workspace."""
+
+    role = AGENT
+    http_method_names = ["post"]
+
+    def post(self, request):
+        model_key = (request.POST.get("model") or "").strip().lower()
+        object_id = (request.POST.get("object_id") or "").strip()
+        if model_key and object_id:
+            try:
+                target = core_briefs.resolve_target(model_key, object_id)
+            except Exception:
+                messages.error(request, "Could not find target record to generate brief.")
+                return redirect_next(request, "core:briefs")
+            if model_key == "crm.meeting":
+                row = core_briefs.create_meeting_prep(target, user=request.user, source=Brief.Source.MANUAL)
+            elif model_key == "pms.project":
+                row = core_briefs.create_project_brief(target, user=request.user, source=Brief.Source.MANUAL)
+            elif model_key == "crm.customer":
+                row = core_briefs.create_customer_brief(target, user=request.user, source=Brief.Source.MANUAL)
+            elif model_key == "crm.opportunity":
+                row = core_briefs.create_opportunity_brief(target, user=request.user, source=Brief.Source.MANUAL)
+            else:
+                row = core_briefs.create_brief(
+                    title=f"Brief · {target}",
+                    category="General",
+                    source=Brief.Source.MANUAL,
+                    app_scope=target._meta.app_label,
+                    target=target,
+                    created_by=request.user,
+                    notify_users=False,
+                )
+            messages.success(request, f"Brief ready: \"{row.title}\".")
+            return redirect("core:brief-detail", pk=row.pk)
+
+        category_name = (request.POST.get("category") or "Daily Plan").strip()
+        row = core_briefs.create_daily_workspace_brief(category_name=category_name, user=request.user, notify_users=False)
+        messages.success(request, f"Generated \"{row.title}\".")
+        return redirect("core:brief-detail", pk=row.pk)
 

@@ -104,6 +104,39 @@
                 <span class="mt-2 font-display text-[14px] font-semibold text-ink group-hover:text-accent transition-colors">Core</span>
             </a>
 
+            <!-- Google Workspace -->
+            <a href="{{ google_module.url }}" class="group flex flex-col items-center text-center focus:outline-none">
+                <div class="relative inline-flex items-center justify-center p-2 text-4xl text-rose-600 dark:text-rose-400 transition-transform duration-150 group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-accent">
+                    <i class="fa-brands fa-google"></i>
+                    {% if google_module.is_connected %}
+                    <span class="absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-full bg-ok ring-2 ring-bg" title="Connected"></span>
+                    {% endif %}
+                </div>
+                <span class="mt-2 font-display text-[14px] font-semibold text-ink group-hover:text-rose-600 dark:group-hover:text-rose-400 transition-colors">Google Workspace</span>
+            </a>
+
+            <!-- Hello Guy AI -->
+            <a href="{{ ai_module.url }}" class="group flex flex-col items-center text-center focus:outline-none">
+                <div class="relative inline-flex items-center justify-center p-2 text-4xl text-fuchsia-600 dark:text-fuchsia-400 transition-transform duration-150 group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-accent">
+                    <i class="fa-solid fa-wand-magic-sparkles"></i>
+                    {% if ai_module.active_runs %}
+                    <span class="absolute -top-1 -right-2 min-w-[20px] h-[20px] px-1 rounded-full bg-ok text-white text-[10.5px] font-bold flex items-center justify-center">{{ ai_module.active_runs }}</span>
+                    {% endif %}
+                </div>
+                <span class="mt-2 font-display text-[14px] font-semibold text-ink group-hover:text-fuchsia-600 dark:group-hover:text-fuchsia-400 transition-colors">Hello Guy AI</span>
+            </a>
+
+            <!-- Meta Connector -->
+            <a href="{{ meta_module.url }}" class="group flex flex-col items-center text-center focus:outline-none">
+                <div class="relative inline-flex items-center justify-center p-2 text-4xl text-blue-600 dark:text-blue-400 transition-transform duration-150 group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-accent">
+                    <i class="fa-brands fa-meta"></i>
+                    {% if meta_module.pending_approvals %}
+                    <span class="absolute -top-1 -right-2 min-w-[20px] h-[20px] px-1 rounded-full bg-warn text-white text-[10.5px] font-bold flex items-center justify-center">{{ meta_module.pending_approvals }}</span>
+                    {% endif %}
+                </div>
+                <span class="mt-2 font-display text-[14px] font-semibold text-ink group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">Meta Connector</span>
+            </a>
+
             <!-- CRM -->
             <a href="{{ crm_module.url }}" class="group flex flex-col items-center text-center focus:outline-none">
                 <div class="relative inline-flex items-center justify-center p-2 text-4xl text-emerald-600 dark:text-emerald-400 transition-transform duration-150 group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-accent">
@@ -131,39 +164,6 @@
                     <i class="fa-solid fa-diagram-project"></i>
                 </div>
                 <span class="mt-2 font-display text-[14px] font-semibold text-ink group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">Projects</span>
-            </a>
-
-            <!-- Meta Connector -->
-            <a href="{{ meta_module.url }}" class="group flex flex-col items-center text-center focus:outline-none">
-                <div class="relative inline-flex items-center justify-center p-2 text-4xl text-blue-600 dark:text-blue-400 transition-transform duration-150 group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-accent">
-                    <i class="fa-brands fa-meta"></i>
-                    {% if meta_module.pending_approvals %}
-                    <span class="absolute -top-1 -right-2 min-w-[20px] h-[20px] px-1 rounded-full bg-warn text-white text-[10.5px] font-bold flex items-center justify-center">{{ meta_module.pending_approvals }}</span>
-                    {% endif %}
-                </div>
-                <span class="mt-2 font-display text-[14px] font-semibold text-ink group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">Meta Connector</span>
-            </a>
-
-            <!-- Hello Guy AI -->
-            <a href="{{ ai_module.url }}" class="group flex flex-col items-center text-center focus:outline-none">
-                <div class="relative inline-flex items-center justify-center p-2 text-4xl text-fuchsia-600 dark:text-fuchsia-400 transition-transform duration-150 group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-accent">
-                    <i class="fa-solid fa-wand-magic-sparkles"></i>
-                    {% if ai_module.active_runs %}
-                    <span class="absolute -top-1 -right-2 min-w-[20px] h-[20px] px-1 rounded-full bg-ok text-white text-[10.5px] font-bold flex items-center justify-center">{{ ai_module.active_runs }}</span>
-                    {% endif %}
-                </div>
-                <span class="mt-2 font-display text-[14px] font-semibold text-ink group-hover:text-fuchsia-600 dark:group-hover:text-fuchsia-400 transition-colors">Hello Guy AI</span>
-            </a>
-
-            <!-- Google Workspace -->
-            <a href="{{ google_module.url }}" class="group flex flex-col items-center text-center focus:outline-none">
-                <div class="relative inline-flex items-center justify-center p-2 text-4xl text-rose-600 dark:text-rose-400 transition-transform duration-150 group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-accent">
-                    <i class="fa-brands fa-google"></i>
-                    {% if google_module.is_connected %}
-                    <span class="absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-full bg-ok ring-2 ring-bg" title="Connected"></span>
-                    {% endif %}
-                </div>
-                <span class="mt-2 font-display text-[14px] font-semibold text-ink group-hover:text-rose-600 dark:group-hover:text-rose-400 transition-colors">Google Workspace</span>
             </a>
 
             <!-- Django Admin -->

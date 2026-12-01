@@ -38,4 +38,6 @@ class SalesAssistant(StaffOnly, AIAssistant):
         "create_follow_up",
         "list_follow_ups",
         "send_global_notification",
+        "save_brief",
+        "list_briefs",
     ]

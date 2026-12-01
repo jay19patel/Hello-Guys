@@ -1,5 +1,5 @@
 {% extends "crm/base.html" %}
-{% load humanize tz %}
+{% load humanize tz core_briefs %}
 {% block title %}{{ meeting.title }} · Meetings · CRM{% endblock %}
 
 {% block content %}
@@ -356,6 +356,8 @@
 
     <!-- Right Sidebar -->
     <aside class="flex flex-col gap-6">
+        {% briefs_card meeting button_label="Generate Meeting Prep Brief" %}
+
         <!-- Info & Google Sync Metadata -->
         <section class="card p-5 text-[13.5px] flex flex-col gap-2.5">
             <h2 class="caps">Meeting Info</h2>

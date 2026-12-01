@@ -3,7 +3,8 @@
 
 {% block sidebar_brand %}
 <a href="{% url 'core:overview' %}" class="flex items-center gap-2.5">
-    <span class="w-8 h-8 rounded-xl bg-accent text-on-accent flex items-center justify-center shadow-soft"><i class="fa-solid fa-cubes"></i></span>
+    <span class="w-8 h-8 rounded-xl bg-accent text-on-accent flex items-center justify-center shadow-soft"><i
+            class="fa-solid fa-cubes"></i></span>
     <span class="font-display font-bold text-[15px] text-ink">Core</span>
 </a>
 {% endblock %}
@@ -13,39 +14,55 @@
 {% block sidebar_nav %}
 {% with url_name=request.resolver_match.url_name %}
 <div class="caps px-3 pt-1 pb-1">Core</div>
-<a href="{% url 'core:overview' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'overview' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+<a href="{% url 'core:overview' %}"
+    class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'overview' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
     <i class="fa-solid fa-chart-simple w-4 text-center shrink-0"></i> Overview
 </a>
-<a href="{% url 'core:follow-ups' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'follow-ups' or url_name == 'reminders' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+<a href="{% url 'core:briefs' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'briefs' or url_name == 'brief-detail' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+    <i class="fa-solid fa-file-lines w-4 text-center shrink-0"></i> Briefs &amp; Plans
+    {% if core_new_briefs_count %}<span class="ml-auto pill bg-accent/10 text-accent">{{ core_new_briefs_count }}</span>{% endif %}
+</a>
+<a href="{% url 'core:brief-categories' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'brief-categories' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+    <i class="fa-solid fa-folder-open w-4 text-center shrink-0"></i> Brief Categories
+</a>
+<a href="{% url 'core:follow-ups' %}"
+    class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'follow-ups' or url_name == 'reminders' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
     <i class="fa-regular fa-clock w-4 text-center shrink-0"></i> Follow-ups
     {% if core_overdue_count %}<span class="ml-auto pill bg-bad/10 text-bad">{{ core_overdue_count }}</span>{% endif %}
 </a>
-<a href="{% url 'core:notifications-page' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'notifications-page' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+<a href="{% url 'core:notifications-page' %}"
+    class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'notifications-page' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
     <i class="fa-regular fa-bell w-4 text-center shrink-0"></i> Notifications
-    {% if core_unread_count %}<span class="ml-auto pill bg-accent/10 text-accent">{{ core_unread_count }}</span>{% endif %}
+    {% if core_unread_count %}<span class="ml-auto pill bg-accent/10 text-accent">{{ core_unread_count }}</span>{%endif %}
 </a>
-<a href="{% url 'core:channels' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'channels' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+<a href="{% url 'core:channels' %}"
+    class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'channels' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
     <i class="fa-solid fa-bolt w-4 text-center shrink-0"></i> Follow-up Channels
 </a>
 
 <div class="caps px-3 pt-4 pb-1">Jobs &amp; Operations</div>
-<a href="{% url 'core:jobs' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'jobs' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+<a href="{% url 'core:jobs' %}"
+    class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'jobs' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
     <i class="fa-solid fa-gears w-4 text-center shrink-0"></i> Background Jobs
     {% if core_failed_jobs %}<span class="ml-auto pill bg-bad/10 text-bad">{{ core_failed_jobs }}</span>{% endif %}
 </a>
-<a href="{% url 'core:schedulers' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'schedulers' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+<a href="{% url 'core:schedulers' %}"
+    class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'schedulers' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
     <i class="fa-solid fa-calendar-check w-4 text-center shrink-0"></i> Schedulers &amp; Cron
 </a>
-<a href="{% url 'core:health' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'health' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+<a href="{% url 'core:health' %}"
+    class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'health' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
     <i class="fa-solid fa-heart-pulse w-4 text-center shrink-0"></i> System Health
 </a>
 
 {% if is_admin %}
 <div class="caps px-3 pt-4 pb-1">Governance</div>
-<a href="{% url 'core:users' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'users' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+<a href="{% url 'core:users' %}"
+    class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'users' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
     <i class="fa-solid fa-users-gear w-4 text-center shrink-0"></i> Team &amp; Roles
 </a>
-<a href="{% url 'core:audit' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'audit' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+<a href="{% url 'core:audit' %}"
+    class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'audit' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
     <i class="fa-solid fa-shield-halved w-4 text-center shrink-0"></i> Audit Log
 </a>
 {% endif %}
@@ -56,7 +73,8 @@
 {% if is_admin %}
 <div class="border-t border-line/70 px-3 py-2.5 flex flex-col gap-0.5 text-[13.5px]">
     <div class="caps px-3 pb-1">System</div>
-    <a href="/admin/core/" class="flex items-center gap-3 h-9 px-3 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors">
+    <a href="/admin/core/"
+        class="flex items-center gap-3 h-9 px-3 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors">
         <i class="fa-solid fa-database w-4 text-center shrink-0"></i> Django Admin
     </a>
 </div>
@@ -67,10 +85,13 @@
 
 {% block quick_add_label %}Core · Quick Add{% endblock %}
 {% block quick_add_items %}
+<a href="{% url 'core:briefs' %}?new=1" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-file-lines w-4 text-accent"></i> New Brief / Plan</a>
+<a href="{% url 'core:brief-categories' %}?new=1" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-folder-plus w-4 text-ok"></i> New Brief Category</a>
 <a href="{% url 'core:follow-ups' %}?new=1" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-regular fa-clock w-4 text-warn"></i> New Follow-up</a>
 <a href="{% url 'core:channels' %}?new=1" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-bolt w-4 text-accent"></i> New Channel</a>
 <a href="{% url 'core:schedulers' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-calendar-check w-4 text-ok"></i> Schedulers &amp; Jobs</a>
 {% if is_admin %}
-<a href="{% url 'core:users' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-users-gear w-4 text-muted"></i> Team &amp; Roles</a>
+<a href="{% url 'core:users' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i
+        class="fa-solid fa-users-gear w-4 text-muted"></i> Team &amp; Roles</a>
 {% endif %}
 {% endblock %}

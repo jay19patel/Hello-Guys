@@ -178,3 +178,192 @@ def test_module_specific_quick_add(client, django_user_model):
     assert "Gmail &amp; Emails" in google_html
 
 
+@pytest.mark.django_db
+def test_workspace_briefs_custom_categories_auto_hooks_and_ai_tools(client, django_user_model, monkeypatch):
+    from datetime import timedelta
+
+    from django.contrib.contenttypes.models import ContentType
+    from django.utils import timezone
+
+    from core import ai_tools, briefs as core_briefs
+    from core.models import Brief, BriefCategory, FollowUp
+    from crm.models import Customer, Meeting, Opportunity
+    from hello_guy_ai import ToolError
+    from hello_guy_ai.models import Message, Run, Thread
+    from hello_guy_ai.services.triggers import _archive_scheduled_run_brief
+    from pms.models import Project
+
+    admin = django_user_model.objects.create_superuser("briefadmin", "brief@example.com", "pw")
+    viewer = django_user_model.objects.create_user("briefviewer", "bv@example.com", "pw")
+    roles.set_role(admin, roles.ADMIN)
+    roles.set_role(viewer, roles.VIEWER)
+
+    # Creating a Customer automatically creates a Customer Onboarding brief;
+    # Scheduling a Meeting automatically creates a Meeting Prep brief.
+    cust = Customer.objects.create(name="Rohan Mehta", email="rohan@example.com", company="Acme Labs")
+    assert Brief.objects.filter(target_object_id=str(cust.pk), category__name="Customer Onboarding").exists()
+
+    opp = Opportunity.objects.create(customer=cust, title="AI CRM Rollout", estimated_value=150000)
+    mtg = Meeting.objects.create(
+        title="5 PM Product Demo",
+        description="- Review AI Chat flow\n- Finalize commercial quote",
+        customer=cust,
+        opportunity=opp,
+        start_at=timezone.now() + timedelta(hours=2),
+        end_at=timezone.now() + timedelta(hours=3),
+    )
+    mtg_ct = ContentType.objects.get_for_model(Meeting)
+    auto_prep = Brief.objects.get(target_content_type=mtg_ct, target_object_id=str(mtg.pk), source=Brief.Source.AUTO)
+    assert auto_prep.category_name == "Meeting Prep"
+    assert any("Review AI Chat flow" in s["step"] for s in auto_prep.next_plan)
+
+    proj = Project.objects.create(name="Acme Portal Build", owner=admin, customer=cust)
+
+    # Viewer can read but cannot create/mutate briefs or custom categories
+    client.force_login(viewer)
+    assert client.get(reverse("core:briefs")).status_code == 200
+    assert client.get(reverse("core:brief-categories")).status_code == 200
+    assert (
+        client.post(reverse("core:brief-generate"), {"model": "crm.meeting", "object_id": str(mtg.pk)}).status_code
+        == 403
+    )
+
+    # Custom user-defined BriefCategory + manual Brief via UI
+    client.force_login(admin)
+    assert (
+        client.post(
+            reverse("core:brief-categories"),
+            {"action": "create", "name": "Investor Update", "color": "violet"},
+        ).status_code
+        == 302
+    )
+    assert BriefCategory.objects.filter(name="Investor Update").exists()
+
+    manual_res = client.post(
+        reverse("core:briefs"),
+        {
+            "action": "create",
+            "title": "Q1 Runway Review",
+            "new_category": "Board Deck",
+            "app_scope": "core",
+            "summary": "Cash runway healthy at 18 months",
+            "key_points_text": "- Burn steady\n- Cloud spend down 12%",
+            "next_plan_text": "- Share deck with advisors\n- Confirm Q2 hiring plan",
+        },
+    )
+    assert manual_res.status_code == 302
+    board_brief = Brief.objects.get(title="Q1 Runway Review")
+    assert board_brief.category_name == "Board Deck"
+    assert board_brief.source == Brief.Source.MANUAL
+
+    # Universal 1-call helper create_brief usable anywhere
+    quick = core_briefs.create_brief(
+        "Launch Readiness Checklist",
+        category="Release Ops",
+        target=proj,
+        key_points=["Staging verified"],
+        next_plan=["Switch DNS", "Verify SSL"],
+    )
+    assert quick.category_name == "Release Ops"
+    assert quick.target_object == proj
+
+    # Meeting detail page renders Briefs card & 1-click manual generation works
+    assert "Generate Meeting Prep Brief" in client.get(reverse("crm:meeting", args=[mtg.pk])).content.decode()
+    res = client.post(reverse("core:brief-generate"), {"model": "crm.meeting", "object_id": str(mtg.pk)})
+    assert res.status_code == 302
+    prep = Brief.objects.filter(target_content_type=mtg_ct, target_object_id=str(mtg.pk), source=Brief.Source.MANUAL).first()
+    assert prep is not None
+    assert "Review AI Chat flow" in client.get(reverse("core:brief-detail", args=[prep.pk])).content.decode()
+
+    # Toggle agenda checklist item + promote step into real Core FollowUp
+    assert (
+        client.post(reverse("core:brief-detail", args=[prep.pk]), {"action": "toggle-step", "step_index": "0"}).status_code
+        == 302
+    )
+    prep.refresh_from_db()
+    assert prep.next_plan[0]["done"] is True
+
+    assert (
+        client.post(
+            reverse("core:brief-detail", args=[prep.pk]), {"action": "convert-followup", "step_index": "1"}
+        ).status_code
+        == 302
+    )
+    prep.refresh_from_db()
+    fu_id = prep.next_plan[1]["followup_id"]
+    assert fu_id and FollowUp.objects.filter(pk=fu_id, entity_type="core.brief").exists()
+    assert prep.status == Brief.Status.ACTIONED
+
+    # Generate Daily Brief + CSV export + Scheduler job registration
+    sched_msg = jobs.run_scheduled_job("daily_brief", request_or_user=admin)
+    assert "brief" in sched_msg.lower()
+    assert any(r["key"] == "daily_brief" for r in jobs.scheduled_jobs_status())
+    assert client.get(reverse("core:briefs"), {"export": "csv"})["Content-Type"].startswith("text/csv")
+
+    # AI Assistant tools: save_brief & list_briefs (staff guard + persistence)
+    save_fn = getattr(ai_tools.save_brief, "__wrapped__", ai_tools.save_brief)
+    list_fn = getattr(ai_tools.list_briefs, "__wrapped__", ai_tools.list_briefs)
+
+    monkeypatch.setattr(ai_tools, "current_context", lambda: SimpleNamespace(user=viewer, agent_id="", thread_id="", run_id=""))
+    with pytest.raises(ToolError):
+        save_fn(title="Blocked")
+
+    monkeypatch.setattr(
+        ai_tools,
+        "current_context",
+        lambda: SimpleNamespace(user=admin, agent_id="sales_assistant", thread_id="t-1", run_id="r-1"),
+    )
+    saved = save_fn(
+        title="9 AM Pipeline Strategy",
+        summary="2 deals ready to close this week",
+        key_points=["Acme deal waiting final sign-off"],
+        next_plan=["Send revised SOW today"],
+        category="Custom AI Note",
+        app_scope="crm",
+        target_model="crm.opportunity",
+        target_id=str(opp.pk),
+    )
+    assert saved["steps_saved"] == 1
+    assert saved["category"] == "Custom AI Note"
+    assert any(item["title"] == "9 AM Pipeline Strategy" for item in list_fn(app_scope="crm"))
+
+    # Scheduled trigger output fallback auto-archives final message into Brief
+    trig = Trigger.objects.create(
+        name="9 AM Exec Digest",
+        agent_id="ops_analyst",
+        event=Trigger.Event.SCHEDULED,
+        cron="0 9 * * *",
+        prompt_template="Summarize",
+        run_as=admin,
+    )
+    thread = Thread.objects.create(name="Cron run", assistant_id="ops_analyst", created_by=admin)
+    run = Run.objects.create(thread=thread, trigger=trig, status=Run.Status.SUCCEEDED, source="trigger")
+    Message.objects.create(thread=thread, run=run, role="assistant", content="Morning focus:\n- Close Acme deal\n- Unblock PMS sprint")
+    _archive_scheduled_run_brief(trig, run)
+    archived = Brief.objects.get(run_id=str(run.pk))
+    assert archived.source == Brief.Source.SCHEDULED
+    assert "Close Acme deal" in archived.notes
+
+    # Verify hello_guy_scheduler tick() runs cleanly without NameErrors
+    from hello_guy_ai.management.commands.hello_guy_scheduler import Command as SchedulerCommand
+
+    seen_keys = set()
+
+    class FakeRedis:
+        def set(self, k, v, nx=False, ex=None):
+            if nx and k in seen_keys:
+                return False
+            seen_keys.add(k)
+            return True
+
+        def get(self, k):
+            return None
+
+    class DummyActor:
+        def send(self, *a, **kw):
+            return None
+
+    SchedulerCommand().tick(FakeRedis(), DummyActor(), DummyActor())
+
+
+

@@ -1,0 +1,43 @@
+{% if target_key %}
+<section class="card p-5 text-[13.5px] flex flex-col gap-3">
+    <div class="flex items-center justify-between gap-2">
+        <h2 class="caps flex items-center gap-1.5"><i class="fa-solid fa-file-lines text-accent"></i> Briefs &amp; Plans</h2>
+        <a href="{% url 'core:briefs' %}" class="text-[12px] text-accent hover:underline font-medium">All →</a>
+    </div>
+
+    {% if briefs %}
+    <ul class="divide-y divide-line">
+        {% for br in briefs %}
+        <li class="py-2.5 first:pt-0 last:pb-0">
+            <a href="{% url 'core:brief-detail' br.pk %}" class="font-semibold text-ink hover:text-accent block truncate">{{ br.title }}</a>
+            {% if br.summary %}
+            <p class="text-[12px] text-muted mt-0.5 line-clamp-2">{{ br.summary }}</p>
+            {% endif %}
+            <div class="flex items-center gap-1.5 mt-1 text-[11px] text-muted flex-wrap">
+                <span>{{ br.brief_date|date:"d M" }}</span>
+                <span>·</span>
+                <span>{{ br.category_name }}</span>
+                {% if br.pending_steps_count %}
+                <span>·</span>
+                <span class="text-accent font-medium">{{ br.pending_steps_count }} step{{ br.pending_steps_count|pluralize }}</span>
+                {% endif %}
+            </div>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-[12.5px] text-muted">No briefs saved yet. Generate talking points, risks, and a next plan below.</p>
+    {% endif %}
+
+    {% if can_edit %}
+    <form method="post" action="{% url 'core:brief-generate' %}" class="pt-1">
+        {% csrf_token %}
+        <input type="hidden" name="model" value="{{ target_key }}">
+        <input type="hidden" name="object_id" value="{{ object_id }}">
+        <button type="submit" class="btn btn-ghost btn-sm w-full justify-center">
+            <i class="fa-solid fa-wand-magic-sparkles text-accent"></i> {{ button_label }}
+        </button>
+    </form>
+    {% endif %}
+</section>
+{% endif %}

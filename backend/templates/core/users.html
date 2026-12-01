@@ -113,8 +113,9 @@
         {% endif %}
     </section>
 
-    <div x-show="showNew" x-transition.opacity x-cloak class="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4" role="dialog" aria-modal="true">
-        <div @click.outside="showNew = false" class="card w-full max-w-lg p-6 shadow-2xl">
+    <template x-teleport="body">
+        <div x-show="showNew" x-transition.opacity x-cloak class="fixed inset-0 z-[60] bg-black/45 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true">
+            <div @click.outside="showNew = false" class="card w-full max-w-lg p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div class="flex items-center justify-between mb-4 pb-3 border-b border-line">
                 <h2 class="font-display font-semibold text-[17px]">Add Team Member</h2>
                 <button type="button" @click="showNew = false" class="btn btn-ghost btn-sm px-2 text-muted"><i class="fa-solid fa-xmark"></i></button>
@@ -155,7 +156,8 @@
                     <button type="submit" class="btn btn-primary"><i class="fa-solid fa-user-plus"></i> Create Member</button>
                 </div>
             </form>
+            </div>
         </div>
-    </div>
+    </template>
 </div>
 {% endblock %}

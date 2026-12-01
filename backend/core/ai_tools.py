@@ -6,8 +6,8 @@ from typing import Any, Literal
 from django.db.models import Q
 from django.utils import timezone
 
-from core import follow_ups, notifications
-from core.models import FollowUp, FollowUpChannel
+from core import briefs as core_briefs, follow_ups, notifications
+from core.models import Brief, FollowUp, FollowUpChannel
 from crm.services import default_staff_assignee
 from hello_guy_ai import ToolError, current_context, tool
 from hello_guy_ai.services.scheduling import plan, resolve_requested_slot, zone
@@ -180,3 +180,104 @@ def send_global_notification(
         return {"sent": len(created), "scope": "all_staff"}
     n = notifications.notify(user=user, title=title, body=body, category=category, level=level)
     return {"notification_id": n.pk, "scope": "user"}
+
+
+@tool
+def save_brief(
+    title: str,
+    summary: str = "",
+    key_points: list[str] | None = None,
+    next_plan: list[str] | None = None,
+    notes: str = "",
+    category: str = "General",
+    app_scope: Literal["cross_module", "core", "crm", "pms", "cms", "meta_connector", "google_workspace", "hello_guy_ai"] = "cross_module",
+    target_model: str = "",
+    target_id: str = "",
+    opportunity_reference: str = "",
+    notify_team: bool = True,
+) -> dict:
+    """Save a structured brief, meeting prep guide, insight summary, or action plan
+    to `Core -> Briefs & Plans` (`/core/briefs/`). Pass any category name (e.g. 'Meeting Prep',
+    'Daily Plan', 'Project Brief', or any custom category — created automatically if new),
+    key points in `key_points`, action steps/agenda topics in `next_plan`, and optionally
+    link a record via `opportunity_reference` or (`target_model`, `target_id` e.g. 'crm.meeting', '5')."""
+    ctx = current_context()
+    user = ctx.user
+    if not getattr(user, "is_staff", False):
+        raise ToolError("Only staff users can save internal workspace briefs.")
+
+    target_obj = None
+    if (target_model or "").strip() and (target_id or "").strip():
+        try:
+            target_obj = core_briefs.resolve_target(target_model, target_id)
+        except Exception as exc:
+            raise ToolError(f"Could not resolve target record: {exc}") from None
+    elif (opportunity_reference or "").strip():
+        _, target_obj = _resolve_crm_target(ctx, opportunity_reference)
+
+    row = core_briefs.create_brief(
+        title=title,
+        category=category or "General",
+        source=Brief.Source.AI_TOOL,
+        app_scope=app_scope,
+        agent_id=getattr(ctx, "agent_id", "") or "",
+        thread_id=str(getattr(ctx, "thread_id", "") or ""),
+        run_id=str(getattr(ctx, "run_id", "") or ""),
+        target=target_obj,
+        summary=summary,
+        key_points=key_points or [],
+        next_plan=next_plan or [],
+        notes=notes,
+        created_by=user,
+        notify_users=notify_team,
+    )
+    return {
+        "brief_id": row.pk,
+        "title": row.title,
+        "category": row.category_name,
+        "url": f"/core/briefs/{row.pk}/",
+        "steps_saved": len(row.next_plan),
+    }
+
+
+@tool
+def list_briefs(
+    category: str = "",
+    app_scope: str = "",
+    target_model: str = "",
+    target_id: str = "",
+    limit: int = 10,
+) -> list[dict]:
+    """List saved workspace briefs, meeting prep guides, and action plans from `/core/briefs/`."""
+    user = current_context().user
+    if not getattr(user, "is_staff", False):
+        raise ToolError("Only staff users can read internal briefs.")
+
+    qs = Brief.objects.select_related("category").exclude(status=Brief.Status.ARCHIVED)
+    if (category or "").strip():
+        qs = qs.filter(category__name__icontains=category.strip())
+    if (app_scope or "").strip():
+        qs = qs.filter(app_scope=app_scope.strip())
+    if (target_model or "").strip() and (target_id or "").strip():
+        try:
+            obj = core_briefs.resolve_target(target_model, target_id)
+            rows = list(core_briefs.briefs_for(obj, limit=max(1, min(int(limit), 25))))
+        except Exception:
+            rows = []
+    else:
+        rows = list(qs[: max(1, min(int(limit), 25))])
+
+    return [
+        {
+            "id": r.pk,
+            "title": r.title,
+            "category": r.category_name,
+            "app_scope": r.app_scope,
+            "summary": r.summary,
+            "status": r.status,
+            "brief_date": r.brief_date.isoformat(),
+            "pending_steps": r.pending_steps_count,
+            "url": f"/core/briefs/{r.pk}/",
+        }
+        for r in rows
+    ]

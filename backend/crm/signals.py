@@ -1,10 +1,16 @@
-"""Live-chat alerts: hello_guy_ai says a chat needs a person; the CRM tells its team."""
+"""Live-chat alerts and automatic CRM brief generation hooks."""
 
+import logging
+
+from django.db.models.signals import post_save
 from django.dispatch import receiver
 from django.urls import reverse
 
-from meta_connector.roles import notify_team
+from crm.models import Customer, Meeting
 from hello_guy_ai.services.chat import human_requested, live_message_received
+from meta_connector.roles import notify_team
+
+logger = logging.getLogger(__name__)
 
 
 @receiver(human_requested, dispatch_uid="crm_human_requested")
@@ -28,3 +34,31 @@ def visitor_replied(sender, thread, message, **kwargs):
         )
     else:
         notify_team(f"New message from {thread.name or 'visitor'}", message.content[:300], url)
+
+
+@receiver(post_save, sender=Meeting, dispatch_uid="crm_meeting_auto_brief")
+def create_brief_on_meeting_schedule(sender, instance, created=False, raw=False, **kwargs):
+    """Automatically generate a Meeting Prep brief whenever a new CRM meeting is scheduled."""
+    if not created or raw:
+        return
+    try:
+        from core.briefs import create_meeting_prep
+        from core.models import Brief
+
+        create_meeting_prep(instance, user=instance.organizer, source=Brief.Source.AUTO, notify_users=False)
+    except Exception:
+        logger.exception("Could not auto-create Meeting Prep brief for meeting #%s", instance.pk)
+
+
+@receiver(post_save, sender=Customer, dispatch_uid="crm_customer_auto_brief")
+def create_brief_on_customer_create(sender, instance, created=False, raw=False, **kwargs):
+    """Automatically generate a Customer Onboarding brief whenever a CRM customer is created."""
+    if not created or raw:
+        return
+    try:
+        from core.briefs import create_customer_brief
+        from core.models import Brief
+
+        create_customer_brief(instance, user=instance.owner, source=Brief.Source.AUTO, notify_users=False)
+    except Exception:
+        logger.exception("Could not auto-create Customer Onboarding brief for customer #%s", instance.pk)

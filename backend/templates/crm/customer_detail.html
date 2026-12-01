@@ -1,17 +1,21 @@
 {% extends "crm/base.html" %}
+{% load core_briefs %}
 {% block title %}{{ customer.name }} · CRM{% endblock %}
 {% block content %}
 <header class="flex flex-wrap items-start justify-between gap-3">
     <div class="flex items-start gap-3">
-        <a href="{% url 'crm:customers' %}" class="btn btn-ghost btn-sm mt-1" aria-label="Back to customers"><i class="fa-solid fa-arrow-left"></i></a>
+        <a href="{% url 'crm:customers' %}" class="btn btn-ghost btn-sm mt-1" aria-label="Back to customers"><i
+                class="fa-solid fa-arrow-left"></i></a>
         <div>
             <h1 class="font-display text-[24px] leading-[30px] font-bold tracking-tight">{{ customer.name }}</h1>
-            <p class="text-muted text-[13px] mt-1">{% if customer.company %}{{ customer.company }} · {% endif %}customer since {{ customer.created_at|date:"d M Y" }} · {{ customer.get_source_display }}</p>
+            <p class="text-muted text-[13px] mt-1">{% if customer.company %}{{ customer.company }} · {% endif %}customer
+                since {{ customer.created_at|date:"d M Y" }} · {{ customer.get_source_display }}</p>
         </div>
     </div>
     {% if can_edit %}
     <div class="flex flex-wrap gap-2">
-        <a href="{% url 'crm:opportunity-create' %}?customer={{ customer.pk }}" class="btn btn-primary"><i class="fa-solid fa-plus"></i> Add opportunity</a>
+        <a href="{% url 'crm:opportunity-create' %}?customer={{ customer.pk }}" class="btn btn-primary"><i
+                class="fa-solid fa-plus"></i> Add opportunity</a>
     </div>
     {% endif %}
 </header>
@@ -19,20 +23,39 @@
 <div class="grid lg:grid-cols-3 gap-6">
     <div class="lg:col-span-2 flex flex-col gap-6">
         <section class="card overflow-hidden">
-            <h2 class="font-display font-semibold px-5 pt-5 text-[16px]">Opportunities <span class="text-muted font-normal text-[13.5px]">· what they are interested in</span></h2>
+            <h2 class="font-display font-semibold px-5 pt-5 text-[16px]">Opportunities <span
+                    class="text-muted font-normal text-[13.5px]">· what they are interested in</span></h2>
             <div class="overflow-x-auto mt-3">
                 <table class="w-full text-left">
-                    <thead><tr class="table-head border-y border-line"><th>Title</th><th>Service</th><th>Status</th><th>Added</th></tr></thead>
+                    <thead>
+                        <tr class="table-head border-y border-line">
+                            <th>Title</th>
+                            <th>Service</th>
+                            <th>Status</th>
+                            <th>Added</th>
+                        </tr>
+                    </thead>
                     <tbody class="divide-y divide-line">
                         {% for opp in opportunities %}
                         <tr class="hover:bg-subtle/60 transition-colors">
-                            <td class="cell px-5"><a href="{% url 'crm:opportunity' opp.pk %}" class="font-semibold hover:text-accent transition-colors">{{ opp.title }}</a><div class="text-[12px] text-muted">{{ opp.get_source_display }}{% if opp.form_type %} · {{ opp.form_type }}{% endif %}</div></td>
-                            <td class="cell px-5 text-[13px]"><div class="flex flex-wrap gap-1">{% for svc in opp.service_list %}<span class="pill bg-accent/10 text-accent">{{ svc }}</span>{% empty %}<span class="text-muted">—</span>{% endfor %}</div></td>
+                            <td class="cell px-5"><a href="{% url 'crm:opportunity' opp.pk %}"
+                                    class="font-semibold hover:text-accent transition-colors">{{ opp.title }}</a>
+                                <div class="text-[12px] text-muted">{{ opp.get_source_display }}{% if opp.form_type %} · {{ opp.form_type }}{% endif %}</div>
+                            </td>
+                            <td class="cell px-5 text-[13px]">
+                                <div class="flex flex-wrap gap-1">{% for svc in opp.service_list %}<span
+                                        class="pill bg-accent/10 text-accent">{{ svc }}</span>{% empty %}<span
+                                        class="text-muted">—</span>{% endfor %}</div>
+                            </td>
                             <td class="cell px-5">{% include "crm/_status.html" %}</td>
-                            <td class="cell px-5 text-[13px] text-muted whitespace-nowrap">{{ opp.created_at|date:"d M Y" }}</td>
+                            <td class="cell px-5 text-[13px] text-muted whitespace-nowrap">{{opp.created_at|date:"d M Y" }}</td>
                         </tr>
                         {% empty %}
-                        <tr><td colspan="4" class="px-5 py-8 text-center text-muted text-[13.5px]">Nothing yet.{% if can_edit %} <a href="{% url 'crm:opportunity-create' %}?customer={{ customer.pk }}" class="text-accent font-medium hover:underline">Add what they are interested in</a>.{% endif %}</td></tr>
+                        <tr>
+                            <td colspan="4" class="px-5 py-8 text-center text-muted text-[13.5px]">Nothing yet.{%if can_edit %} <a href="{% url 'crm:opportunity-create' %}?customer={{ customer.pk }}"
+                                    class="text-accent font-medium hover:underline">Add what they are interested
+                                    in</a>.{% endif %}</td>
+                        </tr>
                         {% endfor %}
                     </tbody>
                 </table>
@@ -41,8 +64,10 @@
 
         <section class="card p-5">
             <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 class="font-display font-semibold text-[16px] flex items-center gap-2"><i class="fa-solid fa-calendar-days text-accent"></i> Meetings</h2>
-                {% if can_edit %}<a href="{% url 'crm:meeting-create' %}?customer={{ customer.pk }}" class="btn btn-ghost btn-sm"><i class="fa-solid fa-plus"></i> Schedule Meeting</a>{% endif %}
+                <h2 class="font-display font-semibold text-[16px] flex items-center gap-2"><i
+                        class="fa-solid fa-calendar-days text-accent"></i> Meetings</h2>
+                {% if can_edit %}<a href="{% url 'crm:meeting-create' %}?customer={{ customer.pk }}"
+                    class="btn btn-ghost btn-sm"><i class="fa-solid fa-plus"></i> Schedule Meeting</a>{% endif %}
             </div>
             {% if meetings %}
             <ul class="mt-3 divide-y divide-line">
@@ -50,19 +75,22 @@
                 <li class="py-3 flex flex-wrap items-center justify-between gap-3">
                     <div class="min-w-0">
                         <div class="flex items-center gap-2 flex-wrap">
-                            <a href="{% url 'crm:meeting' m.pk %}" class="font-semibold text-ink hover:text-accent">{{ m.title }}</a>
-                            <span class="pill {% if m.status == 'done' %}bg-ok/10 text-ok{% elif m.status == 'cancelled' %}bg-bad/10 text-bad{% else %}bg-accent/10 text-accent{% endif %}">{{ m.get_status_display }}</span>
-                            {% if m.pending_proposals %}<span class="pill bg-warn/15 text-warn">{{ m.pending_proposals|length }} proposed</span>{% endif %}
+                            <a href="{% url 'crm:meeting' m.pk %}" class="font-semibold text-ink hover:text-accent">{{m.title }}</a>
+                            <span
+                                class="pill {% if m.status == 'done' %}bg-ok/10 text-ok{% elif m.status == 'cancelled' %}bg-bad/10 text-bad{% else %}bg-accent/10 text-accent{% endif %}">{{m.get_status_display }}</span>
+                            {% if m.pending_proposals %}<span class="pill bg-warn/15 text-warn">{{m.pending_proposals|length }} proposed</span>{% endif %}
                         </div>
                         <p class="text-[12.5px] text-muted mt-0.5 tabular-nums">
                             {{ m.start_at|date:"D, d M Y · g:i A" }} – {{ m.end_at|date:"g:i A" }}
                             {% with rsvp=m.rsvp_summary %}
-                            {% if rsvp.total %} · {{ rsvp.accepted }} Yes, {{ rsvp.tentative }} Maybe, {{ rsvp.declined }} No{% endif %}
+                            {% if rsvp.total %} · {{ rsvp.accepted }} Yes, {{ rsvp.tentative }} Maybe, {{rsvp.declined }} No{% endif %}
                             {% endwith %}
                         </p>
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
-                        {% if m.meet_url and m.status == 'scheduled' %}<a href="{{ m.meet_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm"><i class="fa-solid fa-video"></i> Join</a>{% endif %}
+                        {% if m.meet_url and m.status == 'scheduled' %}<a href="{{ m.meet_url }}" target="_blank"
+                            rel="noopener noreferrer" class="btn btn-primary btn-sm"><i class="fa-solid fa-video"></i>
+                            Join</a>{% endif %}
                         <a href="{% url 'crm:meeting' m.pk %}" class="btn btn-ghost btn-sm">Open</a>
                     </div>
                 </li>
@@ -75,88 +103,118 @@
 
         <section class="card p-5">
             <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 class="font-display font-semibold text-[16px] flex items-center gap-2"><i class="fa-brands fa-google-drive text-accent"></i> Google Drive</h2>
-                {% if customer.drive_folder_url %}<a href="{{ customer.drive_folder_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm"><i class="fa-solid fa-folder-open"></i> Open folder</a>{% endif %}
+                <h2 class="font-display font-semibold text-[16px] flex items-center gap-2"><i
+                        class="fa-brands fa-google-drive text-accent"></i> Google Drive</h2>
+                {% if customer.drive_folder_url %}<a href="{{ customer.drive_folder_url }}" target="_blank"
+                    rel="noopener noreferrer" class="btn btn-ghost btn-sm"><i class="fa-solid fa-folder-open"></i> Open
+                    folder</a>{% endif %}
             </div>
             {% if not google_connected %}
-            <p class="mt-3 text-[13.5px] text-muted">Google is not connected.{% if is_admin %} <a href="{% url 'google_workspace:auth' %}" class="text-accent font-medium hover:underline">Connect it in Google Auth</a> to keep this customer's Google Docs, Sheets and files in one shared Drive folder.{% endif %}</p>
+            <p class="mt-3 text-[13.5px] text-muted">Google is not connected.{% if is_admin %} <a
+                    href="{% url 'google_workspace:auth' %}" class="text-accent font-medium hover:underline">Connect it
+                    in Google Auth</a> to keep this customer's Google Docs, Sheets and files in one shared Drive
+                folder.{% endif %}</p>
             {% else %}
-                {% if can_edit %}
-                {% if not customer.drive_folder_id %}
-                <form method="post" class="mt-3">{% csrf_token %}<input type="hidden" name="action" value="drive-folder"><button class="btn btn-ghost"><i class="fa-solid fa-folder-plus"></i> Create customer folder</button></form>
-                {% endif %}
-                <div class="mt-4 grid sm:grid-cols-2 gap-4">
-                    <form method="post" class="flex flex-col gap-2">{% csrf_token %}
-                        <input type="hidden" name="action" value="drive-create">
-                        <span class="caps">New Google Doc, Sheet or folder</span>
-                        <div class="flex gap-2">
-                            <div class="field w-40"><label for="{{ drive_form.kind.id_for_label }}" class="sr-only">Type</label>{{ drive_form.kind }}</div>
-                            <div class="field flex-1"><label for="{{ drive_form.name.id_for_label }}" class="sr-only">Name</label><input type="text" name="name" id="{{ drive_form.name.id_for_label }}" maxlength="200" required placeholder="Name, e.g. Proposal v1"></div>
-                        </div>
-                        <button class="btn btn-ghost btn-sm self-start"><i class="fa-solid fa-plus"></i> Create</button>
-                    </form>
-                    <form method="post" enctype="multipart/form-data" class="flex flex-col gap-2">{% csrf_token %}
-                        <input type="hidden" name="action" value="drive-upload">
-                        <span class="caps">Upload a file (max 25 MB)</span>
-                        <div class="field"><label for="{{ upload_form.file.id_for_label }}" class="sr-only">File</label>{{ upload_form.file }}</div>
-                        <button class="btn btn-ghost btn-sm self-start"><i class="fa-solid fa-upload"></i> Upload</button>
-                    </form>
-                </div>
-                {% endif %}
-                <ul class="mt-5 divide-y divide-line">
-                    {% for f in files %}
-                    <li class="py-3 flex flex-col gap-2">
-                        <div class="flex items-center justify-between gap-3">
-                            <a href="{{ f.url }}" target="_blank" rel="noopener noreferrer" class="flex items-center gap-2 min-w-0 hover:text-accent font-medium">
-                                <i class="fa-solid {% if f.kind == 'spreadsheet' %}fa-table text-ok{% elif f.kind == 'document' %}fa-file-lines text-accent{% elif f.kind == 'folder' %}fa-folder{% else %}fa-file{% endif %} w-4"></i>
-                                <span class="truncate">{{ f.name }}</span>
-                            </a>
-                            <span class="flex items-center gap-2 shrink-0">
-                                <span class="text-[12px] text-muted">{{ f.get_kind_display }} · {{ f.created_at|date:"d M" }}</span>
-                                {% if is_admin %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="drive-delete"><input type="hidden" name="file" value="{{ f.pk }}"><button class="btn btn-ghost btn-sm text-bad" aria-label="Delete {{ f.name }}" onclick="return confirm('Move \'{{ f.name|escapejs }}\' to Google Drive trash?')"><i class="fa-solid fa-trash"></i></button></form>{% endif %}
-                            </span>
-                        </div>
-                        {% if f.shared_with %}<p class="text-[12px] text-muted">Shared with: {% for s in f.shared_with %}{{ s.email }} ({{ s.role }}){% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
-                        {% if can_edit %}
-                        <form method="post" class="flex flex-wrap gap-2 items-center">{% csrf_token %}
-                            <input type="hidden" name="action" value="share"><input type="hidden" name="target" value="{{ f.pk }}">
-                            <div class="field flex-1 min-w-[180px]"><label class="sr-only" for="share-email-{{ f.pk }}">Email</label><input type="email" id="share-email-{{ f.pk }}" name="email" required placeholder="Share with email"></div>
-                            <div class="field"><label class="sr-only" for="share-role-{{ f.pk }}">Access</label><select id="share-role-{{ f.pk }}" name="role">{% for value, label in share_form.fields.role.choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></div>
-                            <button class="btn btn-ghost btn-sm"><i class="fa-solid fa-share-nodes"></i> Share</button>
-                        </form>
-                        {% endif %}
-                    </li>
-                    {% empty %}
-                    <li class="py-4 text-[13.5px] text-muted">No files yet.</li>
-                    {% endfor %}
-                </ul>
-                {% if can_edit and customer.drive_folder_id %}
-                <form method="post" class="mt-4 pt-4 border-t border-line flex flex-wrap gap-2 items-center">{% csrf_token %}
-                    <input type="hidden" name="action" value="share"><input type="hidden" name="target" value="folder">
-                    <span class="caps w-full">Share the whole folder</span>
-                    <div class="field flex-1 min-w-[180px]"><label class="sr-only" for="share-folder-email">Email</label><input type="email" id="share-folder-email" name="email" required placeholder="customer@example.com" value="{{ customer.email }}"></div>
-                    <div class="field"><label class="sr-only" for="share-folder-role">Access</label><select id="share-folder-role" name="role">{% for value, label in share_form.fields.role.choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></div>
-                    <button class="btn btn-ghost btn-sm"><i class="fa-solid fa-share-nodes"></i> Share folder</button>
+            {% if can_edit %}
+            {% if not customer.drive_folder_id %}
+            <form method="post" class="mt-3">{% csrf_token %}<input type="hidden" name="action"
+                    value="drive-folder"><button class="btn btn-ghost"><i class="fa-solid fa-folder-plus"></i> Create
+                    customer folder</button></form>
+            {% endif %}
+            <div class="mt-4 grid sm:grid-cols-2 gap-4">
+                <form method="post" class="flex flex-col gap-2">{% csrf_token %}
+                    <input type="hidden" name="action" value="drive-create">
+                    <span class="caps">New Google Doc, Sheet or folder</span>
+                    <div class="flex gap-2">
+                        <div class="field w-40"><label for="{{ drive_form.kind.id_for_label }}"
+                                class="sr-only">Type</label>{{ drive_form.kind }}</div>
+                        <div class="field flex-1"><label for="{{ drive_form.name.id_for_label }}"
+                                class="sr-only">Name</label><input type="text" name="name"
+                                id="{{ drive_form.name.id_for_label }}" maxlength="200" required
+                                placeholder="Name, e.g. Proposal v1"></div>
+                    </div>
+                    <button class="btn btn-ghost btn-sm self-start"><i class="fa-solid fa-plus"></i> Create</button>
                 </form>
-                {% endif %}
+                <form method="post" enctype="multipart/form-data" class="flex flex-col gap-2">{% csrf_token %}
+                    <input type="hidden" name="action" value="drive-upload">
+                    <span class="caps">Upload a file (max 25 MB)</span>
+                    <div class="field"><label for="{{ upload_form.file.id_for_label }}" class="sr-only">File</label>{{upload_form.file }}</div>
+                    <button class="btn btn-ghost btn-sm self-start"><i class="fa-solid fa-upload"></i> Upload</button>
+                </form>
+            </div>
+            {% endif %}
+            <ul class="mt-5 divide-y divide-line">
+                {% for f in files %}
+                <li class="py-3 flex flex-col gap-2">
+                    <div class="flex items-center justify-between gap-3">
+                        <a href="{{ f.url }}" target="_blank" rel="noopener noreferrer"
+                            class="flex items-center gap-2 min-w-0 hover:text-accent font-medium">
+                            <i
+                                class="fa-solid {% if f.kind == 'spreadsheet' %}fa-table text-ok{% elif f.kind == 'document' %}fa-file-lines text-accent{% elif f.kind == 'folder' %}fa-folder{% else %}fa-file{% endif %} w-4"></i>
+                            <span class="truncate">{{ f.name }}</span>
+                        </a>
+                        <span class="flex items-center gap-2 shrink-0">
+                            <span class="text-[12px] text-muted">{{ f.get_kind_display }} · {{f.created_at|date:"d M" }}</span>
+                            {% if is_admin %}<form method="post">{% csrf_token %}<input type="hidden" name="action"
+                                    value="drive-delete"><input type="hidden" name="file" value="{{ f.pk }}"><button
+                                    class="btn btn-ghost btn-sm text-bad" aria-label="Delete {{ f.name }}"
+                                    onclick="return confirm('Move \'{{ f.name|escapejs }}\' to Google Drive trash?')"><i
+                                        class="fa-solid fa-trash"></i></button></form>{% endif %}
+                        </span>
+                    </div>
+                    {% if f.shared_with %}<p class="text-[12px] text-muted">Shared with: {% for s in f.shared_with %}{{s.email }} ({{ s.role }}){% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+                    {% if can_edit %}
+                    <form method="post" class="flex flex-wrap gap-2 items-center">{% csrf_token %}
+                        <input type="hidden" name="action" value="share"><input type="hidden" name="target"
+                            value="{{ f.pk }}">
+                        <div class="field flex-1 min-w-[180px]"><label class="sr-only"
+                                for="share-email-{{ f.pk }}">Email</label><input type="email"
+                                id="share-email-{{ f.pk }}" name="email" required placeholder="Share with email"></div>
+                        <div class="field"><label class="sr-only" for="share-role-{{ f.pk }}">Access</label><select
+                                id="share-role-{{ f.pk }}" name="role">{%for value, label in share_form.fields.role.choices %}<option value="{{ value }}">{{ label }}</option>{%endfor %}</select></div>
+                        <button class="btn btn-ghost btn-sm"><i class="fa-solid fa-share-nodes"></i> Share</button>
+                    </form>
+                    {% endif %}
+                </li>
+                {% empty %}
+                <li class="py-4 text-[13.5px] text-muted">No files yet.</li>
+                {% endfor %}
+            </ul>
+            {% if can_edit and customer.drive_folder_id %}
+            <form method="post" class="mt-4 pt-4 border-t border-line flex flex-wrap gap-2 items-center">{%csrf_token %}
+                <input type="hidden" name="action" value="share"><input type="hidden" name="target" value="folder">
+                <span class="caps w-full">Share the whole folder</span>
+                <div class="field flex-1 min-w-[180px]"><label class="sr-only"
+                        for="share-folder-email">Email</label><input type="email" id="share-folder-email" name="email"
+                        required placeholder="customer@example.com" value="{{ customer.email }}"></div>
+                <div class="field"><label class="sr-only" for="share-folder-role">Access</label><select
+                        id="share-folder-role" name="role">{% for value, label in share_form.fields.role.choices %}
+                        <option value="{{ value }}">{{ label }}</option>{% endfor %}
+                    </select></div>
+                <button class="btn btn-ghost btn-sm"><i class="fa-solid fa-share-nodes"></i> Share folder</button>
+            </form>
+            {% endif %}
             {% endif %}
         </section>
 
         <section class="card p-5">
             <h2 class="font-display font-semibold text-[16px]">Unified Omnichannel Messages</h2>
-            <p class="text-[12.5px] text-muted mt-0.5">Latest messages across all linked WhatsApp &amp; Instagram identities.</p>
+            <p class="text-[12.5px] text-muted mt-0.5">Latest messages across all linked WhatsApp &amp; Instagram
+                identities.</p>
             {% if channel_messages %}
             <ul class="mt-4 divide-y divide-line max-h-80 overflow-y-auto">
                 {% for msg in channel_messages %}
                 <li class="py-2.5 flex items-start gap-3 text-[13.5px]">
-                    <span class="w-7 h-7 rounded-lg bg-subtle border border-line flex items-center justify-center shrink-0 mt-0.5">
-                        <i class="{{ msg.platform_account.platform_icon }} {{ msg.platform_account.platform_color_class }} text-xs"></i>
+                    <span
+                        class="w-7 h-7 rounded-lg bg-subtle border border-line flex items-center justify-center shrink-0 mt-0.5">
+                        <i
+                            class="{{ msg.platform_account.platform_icon }} {{ msg.platform_account.platform_color_class }} text-xs"></i>
                     </span>
                     <div class="min-w-0 flex-1">
                         <div class="flex items-center justify-between gap-2">
                             <span class="font-semibold text-[12.5px]">
                                 {% if msg.direction == 'incoming' %}{{ customer.name }}{% else %}Team / AI{% endif %}
-                                <span class="text-muted font-normal">via {{ msg.platform_account.get_platform_display }}</span>
+                                <span class="text-muted font-normal">via {{msg.platform_account.get_platform_display }}</span>
                             </span>
                             <span class="text-[11.5px] text-muted">{{ msg.created_at|date:"d M, g:i A" }}</span>
                         </div>
@@ -185,14 +243,20 @@
             }
         }">
             <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 class="font-display font-semibold text-[16px] flex items-center gap-2"><i class="fa-solid fa-envelope text-accent"></i> Emails</h2>
+                <h2 class="font-display font-semibold text-[16px] flex items-center gap-2"><i
+                        class="fa-solid fa-envelope text-accent"></i> Emails</h2>
                 <div class="flex flex-wrap items-center gap-2">
                     {% if can_edit and google_connected %}
-                    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="sync-emails"><button class="btn btn-ghost btn-sm"><i class="fa-solid fa-arrows-rotate"></i> Sync Gmail</button></form>
+                    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="sync-emails"><button
+                            class="btn btn-ghost btn-sm"><i class="fa-solid fa-arrows-rotate"></i> Sync Gmail</button>
+                    </form>
                     {% elif can_edit %}
-                    <a href="{% url 'google_workspace:auth' %}" class="btn btn-ghost btn-sm text-muted" title="Connect Gmail in Google Auth to sync incoming replies"><i class="fa-solid fa-plug"></i> Connect Gmail</a>
+                    <a href="{% url 'google_workspace:auth' %}" class="btn btn-ghost btn-sm text-muted"
+                        title="Connect Gmail in Google Auth to sync incoming replies"><i class="fa-solid fa-plug"></i>
+                        Connect Gmail</a>
                     {% endif %}
-                    <button type="button" onclick="window.location.reload()" class="btn btn-ghost btn-sm" title="Refresh emails"><i class="fa-solid fa-rotate"></i> Refresh</button>
+                    <button type="button" onclick="window.location.reload()" class="btn btn-ghost btn-sm"
+                        title="Refresh emails"><i class="fa-solid fa-rotate"></i> Refresh</button>
                     {% if can_edit and customer.email %}
                     <button type="button" @click="composeOpen = !composeOpen" class="btn btn-primary btn-sm">
                         <i class="fa-solid" :class="composeOpen ? 'fa-xmark' : 'fa-plus'"></i>
@@ -203,14 +267,19 @@
             </div>
             {% if can_edit and customer.email %}
             <div x-show="composeOpen" x-cloak x-transition>
-                <form x-ref="emailForm" method="post" class="mt-3 rounded-xl border border-line bg-subtle/30 p-3.5 flex flex-col gap-2.5">{% csrf_token %}
+                <form x-ref="emailForm" method="post"
+                    class="mt-3 rounded-xl border border-line bg-subtle/30 p-3.5 flex flex-col gap-2.5">{% csrf_token %}
                     <input type="hidden" name="action" value="send-email">
                     <div class="grid sm:grid-cols-2 gap-2.5">
-                        <div class="field flex flex-col gap-1"><label for="{{ email_form.to_email.id_for_label }}" class="caps">To</label>{{ email_form.to_email }}</div>
-                        <div class="field flex flex-col gap-1"><label for="{{ email_form.subject.id_for_label }}" class="caps">Subject</label>{{ email_form.subject }}</div>
+                        <div class="field flex flex-col gap-1"><label for="{{ email_form.to_email.id_for_label }}"
+                                class="caps">To</label>{{ email_form.to_email }}</div>
+                        <div class="field flex flex-col gap-1"><label for="{{ email_form.subject.id_for_label }}"
+                                class="caps">Subject</label>{{ email_form.subject }}</div>
                     </div>
-                    <div class="field flex flex-col gap-1"><label for="{{ email_form.body.id_for_label }}" class="sr-only">Body</label>{{ email_form.body }}</div>
-                    <div class="flex justify-end"><button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-paper-plane"></i> Send Email</button></div>
+                    <div class="field flex flex-col gap-1"><label for="{{ email_form.body.id_for_label }}"
+                            class="sr-only">Body</label>{{ email_form.body }}</div>
+                    <div class="flex justify-end"><button type="submit" class="btn btn-primary btn-sm"><i
+                                class="fa-solid fa-paper-plane"></i> Send Email</button></div>
                 </form>
             </div>
             {% endif %}
@@ -219,13 +288,14 @@
 
         {% if pms_projects %}
         <section class="card p-5">
-            <h2 class="font-display font-semibold text-[16px] flex items-center gap-2"><i class="fa-solid fa-diagram-project text-accent"></i> Delivery Projects</h2>
+            <h2 class="font-display font-semibold text-[16px] flex items-center gap-2"><i
+                    class="fa-solid fa-diagram-project text-accent"></i> Delivery Projects</h2>
             <ul class="mt-3 divide-y divide-line">
                 {% for proj in pms_projects %}
                 <li class="py-2.5 flex items-center justify-between gap-3">
                     <div>
-                        <a href="{% url 'pms:project' proj.pk %}" class="font-semibold text-ink hover:text-accent">{{ proj.name }}</a>
-                        <p class="text-[12px] text-muted">{{ proj.get_status_display }}{% if proj.due_date %} · Due {{ proj.due_date|date:"d M Y" }}{% endif %}</p>
+                        <a href="{% url 'pms:project' proj.pk %}" class="font-semibold text-ink hover:text-accent">{{proj.name }}</a>
+                        <p class="text-[12px] text-muted">{{ proj.get_status_display }}{% if proj.due_date %} · Due {{proj.due_date|date:"d M Y" }}{% endif %}</p>
                     </div>
                     <a href="{% url 'pms:project' proj.pk %}" class="btn btn-ghost btn-sm">Open →</a>
                 </li>
@@ -237,7 +307,7 @@
         <section class="card p-5">
             <div class="flex items-center justify-between">
                 <h2 class="font-display font-semibold text-[16px]">Activity Timeline</h2>
-                <span class="text-[12px] text-muted">{{ activities|length }} event{{ activities|length|pluralize }}</span>
+                <span class="text-[12px] text-muted">{{ activities|length }} event{{activities|length|pluralize }}</span>
             </div>
             <div class="mt-4">{% include "crm/_activities.html" %}</div>
         </section>
@@ -257,29 +327,44 @@
     <aside class="flex flex-col gap-6">
         <section class="card p-5 text-[13.5px] flex flex-col gap-2.5">
             <h2 class="caps">Contact</h2>
-            {% if customer.email %}<a href="mailto:{{ customer.email }}" class="hover:text-accent break-all flex items-center gap-2"><i class="fa-solid fa-envelope w-4 text-muted"></i> {{ customer.email }}</a>{% endif %}
-            {% if customer.phone %}<span class="flex items-center gap-2"><i class="fa-solid fa-phone w-4 text-muted"></i> {{ customer.phone }}</span>{% endif %}
-            {% if customer.instagram_username %}<a href="https://instagram.com/{{ customer.instagram_username|urlencode }}" target="_blank" rel="noopener noreferrer" class="hover:text-accent flex items-center gap-2"><i class="fa-brands fa-instagram w-4 text-muted"></i> @{{ customer.instagram_username }}</a>{% endif %}
-            {% if customer.website %}<a href="{{ customer.website }}" target="_blank" rel="noopener noreferrer" class="hover:text-accent break-all flex items-center gap-2"><i class="fa-solid fa-globe w-4 text-muted"></i> {{ customer.website }}</a>{% endif %}
-            <span class="text-muted">Owner: {% include "crm/_user.html" with u=customer.owner empty="unassigned" %}</span>
-            {% if customer.notes %}<p class="mt-2 pt-2 border-t border-line whitespace-pre-line text-muted">{{ customer.notes }}</p>{% endif %}
+            {% if customer.email %}<a href="mailto:{{ customer.email }}"
+                class="hover:text-accent break-all flex items-center gap-2"><i
+                    class="fa-solid fa-envelope w-4 text-muted"></i> {{ customer.email }}</a>{% endif %}
+            {% if customer.phone %}<span class="flex items-center gap-2"><i
+                    class="fa-solid fa-phone w-4 text-muted"></i> {{ customer.phone }}</span>{% endif %}
+            {% if customer.instagram_username %}<a
+                href="https://instagram.com/{{ customer.instagram_username|urlencode }}" target="_blank"
+                rel="noopener noreferrer" class="hover:text-accent flex items-center gap-2"><i
+                    class="fa-brands fa-instagram w-4 text-muted"></i> @{{ customer.instagram_username }}</a>{% endif %}
+            {% if customer.website %}<a href="{{ customer.website }}" target="_blank" rel="noopener noreferrer"
+                class="hover:text-accent break-all flex items-center gap-2"><i
+                    class="fa-solid fa-globe w-4 text-muted"></i> {{ customer.website }}</a>{% endif %}
+            <span class="text-muted">Owner: {%include "crm/_user.html" with u=customer.owner empty="unassigned" %}</span>
+            {% if customer.notes %}<p class="mt-2 pt-2 border-t border-line whitespace-pre-line text-muted">{{customer.notes }}</p>{% endif %}
         </section>
+
+        {% briefs_card customer button_label="Generate Customer Brief" %}
+
+        {% briefs_card customer button_label="Generate Customer Brief" %}
 
         <section class="card p-5 text-[13.5px]">
             <h2 class="caps">Inbox identities</h2>
             <ul class="mt-2.5 flex flex-col gap-2">
                 {% for c in contacts %}
-                <li><a href="{% url 'dashboard-contact' c.pk %}" class="hover:text-accent flex items-center gap-2 font-medium">
-                    <i class="fa-brands {% if c.platform_account.platform == 'whatsapp' %}fa-whatsapp text-wa{% elif c.platform_account.platform == 'instagram' %}fa-instagram text-ig{% else %}fa-facebook-messenger{% endif %} w-4"></i>
-                    {{ c.name|default:c.username|default:c.phone|default:c.platform_user_id }}
-                </a></li>
+                <li><a href="{% url 'dashboard-contact' c.pk %}"
+                        class="hover:text-accent flex items-center gap-2 font-medium">
+                        <i
+                            class="fa-brands {% if c.platform_account.platform == 'whatsapp' %}fa-whatsapp text-wa{% elif c.platform_account.platform == 'instagram' %}fa-instagram text-ig{% else %}fa-facebook-messenger{% endif %} w-4"></i>
+                        {{ c.name|default:c.username|default:c.phone|default:c.platform_user_id }}
+                    </a></li>
                 {% empty %}<li class="text-muted">None linked.</li>{% endfor %}
             </ul>
             {% if can_edit and contacts %}
             <form method="post" class="mt-4 pt-4 border-t border-line flex flex-col gap-2.5">{% csrf_token %}
                 <input type="hidden" name="action" value="message">
-                <div class="field"><label for="{{ message_form.contact.id_for_label }}" class="text-[13px] font-semibold">Send a message</label>{{ message_form.contact }}</div>
-                <div class="field"><label for="{{ message_form.text.id_for_label }}" class="sr-only">Message</label>{{ message_form.text }}</div>
+                <div class="field"><label for="{{ message_form.contact.id_for_label }}"
+                        class="text-[13px] font-semibold">Send a message</label>{{ message_form.contact }}</div>
+                <div class="field"><label for="{{ message_form.text.id_for_label }}" class="sr-only">Message</label>{{message_form.text }}</div>
                 <button class="btn btn-primary btn-sm self-start"><i class="fa-solid fa-paper-plane"></i> Send</button>
             </form>
             {% endif %}
@@ -294,34 +379,45 @@
                 {% for fu in follow_ups %}
                 <li class="flex items-center justify-between gap-2 py-1 border-b border-line/60 last:border-0">
                     <div class="min-w-0">
-                        <p class="font-medium truncate {% if fu.status == 'done' %}line-through text-muted{% endif %}">{{ fu.note|default:fu.get_channel_display }}</p>
-                        <p class="text-[11.5px] {% if fu.is_overdue %}text-bad font-semibold{% else %}text-muted{% endif %}">{{ fu.due_at|date:"d M, g:i A" }} · {{ fu.get_status_display }}</p>
+                        <p class="font-medium truncate {% if fu.status == 'done' %}line-through text-muted{% endif %}">
+                            {{ fu.note|default:fu.get_channel_display }}</p>
+                        <p
+                            class="text-[11.5px] {% if fu.is_overdue %}text-bad font-semibold{% else %}text-muted{% endif %}">
+                            {{ fu.due_at|date:"d M, g:i A" }} · {{ fu.get_status_display }}</p>
                     </div>
                     {% if can_edit and fu.status == 'pending' %}
                     <form method="post" action="{% url 'crm:follow-up-action' fu.pk %}">
                         {% csrf_token %}
                         <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                        <button type="submit" name="action" value="done" class="btn btn-ghost btn-sm px-2 text-ok" title="Mark done" aria-label="Mark follow-up done"><i class="fa-solid fa-check"></i></button>
+                        <button type="submit" name="action" value="done" class="btn btn-ghost btn-sm px-2 text-ok"
+                            title="Mark done" aria-label="Mark follow-up done"><i
+                                class="fa-solid fa-check"></i></button>
                     </form>
                     {% endif %}
                 </li>
                 {% empty %}<li class="text-muted">None scheduled.</li>{% endfor %}
             </ul>
             {% if can_edit %}
-            <form method="post" action="{% url 'crm:follow-up-create' %}" class="mt-3 pt-3 border-t border-line flex flex-col gap-2">
+            <form method="post" action="{% url 'crm:follow-up-create' %}"
+                class="mt-3 pt-3 border-t border-line flex flex-col gap-2">
                 {% csrf_token %}
                 <input type="hidden" name="customer_id" value="{{ customer.pk }}">
                 <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                <div class="field"><input type="datetime-local" name="due_at" required class="!py-1.5 !text-[12.5px]"></div>
-                <div class="field"><input type="text" name="note" placeholder="Follow-up note…" class="!py-1.5 !text-[12.5px]"></div>
-                <button type="submit" class="btn btn-ghost btn-sm self-start"><i class="fa-regular fa-clock"></i> Schedule</button>
+                <div class="field"><input type="datetime-local" name="due_at" required class="!py-1.5 !text-[12.5px]">
+                </div>
+                <div class="field"><input type="text" name="note" placeholder="Follow-up note…"
+                        class="!py-1.5 !text-[12.5px]"></div>
+                <button type="submit" class="btn btn-ghost btn-sm self-start"><i class="fa-regular fa-clock"></i>
+                    Schedule</button>
             </form>
             {% endif %}
         </section>
 
         {% if is_admin %}
-        <form method="post" onsubmit="return confirm('Delete this customer and their notes? Google files stay in Drive.')">{% csrf_token %}
-            <input type="hidden" name="action" value="delete"><button class="btn btn-ghost text-bad w-full"><i class="fa-solid fa-trash"></i> Delete customer</button>
+        <form method="post"
+            onsubmit="return confirm('Delete this customer and their notes? Google files stay in Drive.')">{%csrf_token %}
+            <input type="hidden" name="action" value="delete"><button class="btn btn-ghost text-bad w-full"><i
+                    class="fa-solid fa-trash"></i> Delete customer</button>
         </form>
         {% endif %}
     </aside>

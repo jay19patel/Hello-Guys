@@ -153,7 +153,45 @@ def fire(trigger_id: int, object_pk: str | None = None, snapshot: dict | None = 
         )
         AgentRunner(run).execute()
     run.refresh_from_db()
+    if run.status == "succeeded" and trigger.event == Trigger.Event.SCHEDULED:
+        _archive_scheduled_run_brief(trigger, run)
     return run
+
+
+def _archive_scheduled_run_brief(trigger: Trigger, run: Any) -> None:
+    """Persist scheduled trigger output to Core Briefs unless the agent already called save_brief."""
+    try:
+        from core.briefs import create_brief
+        from core.models import Brief
+        from hello_guy_ai.models import Message
+
+        if Brief.objects.filter(run_id=str(run.pk)).exists():
+            return
+        msg = (
+            Message.objects.filter(thread_id=run.thread_id, run_id=run.pk, role="assistant")
+            .exclude(content="")
+            .order_by("-created_at")
+            .first()
+        )
+        if msg is None or not (msg.content or "").strip():
+            return
+        text = msg.content.strip()
+        first_line = next((line.lstrip("#-* ").strip() for line in text.splitlines() if line.strip()), "")
+        create_brief(
+            title=trigger.name,
+            category="Daily Plan",
+            source=Brief.Source.SCHEDULED,
+            app_scope="cross_module",
+            agent_id=trigger.agent_id,
+            trigger_name=trigger.name,
+            thread_id=str(run.thread_id),
+            run_id=str(run.pk),
+            summary=first_line[:240],
+            notes=text,
+            notify_users=True,
+        )
+    except Exception:
+        logger.exception("Failed archiving scheduled trigger %s run %s into Brief", trigger.pk, run.pk)
 
 
 def due_scheduled_triggers(now: datetime | None = None) -> list[int]:

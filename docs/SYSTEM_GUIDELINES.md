@@ -61,7 +61,7 @@ cd .. && sh run-ubuntu.sh          # flags: --web-only | --sync | --skip-redis
 | App | Route Prefix | Responsibility | App Shell Template |
 | :--- | :--- | :--- | :--- |
 | `config` | `/` | `HubPortalView` (app launcher), root URLconf, environment settings | `templates/portal.html` |
-| `core` | `/core/`, `/search/`, `/notifications/`, `/follow-ups/`, `/reminders/` | Platform infrastructure: RBAC, crypto, audit logs, notifications, follow-ups, CSV streaming, background job monitoring, scheduler registry, health checks, user role management | `core/base.html` |
+| `core` | `/core/`, `/search/`, `/notifications/`, `/follow-ups/`, `/reminders/` | Platform infrastructure: RBAC, crypto, audit logs, workspace briefs & plans, notifications, follow-ups, CSV streaming, background job monitoring, scheduler registry, health checks, user role management | `core/base.html` |
 | `crm` | `/crm/` | Customers, opportunities/deals, CRM-linked emails, meetings | `crm/base.html` |
 | `cms` | `/cms/`, `/api/cms/` | Website blogs, projects, sections (studio UI + headless API) | `cms/base.html` |
 | `pms` | `/pms/` | Internal projects, tasks, milestones, logged hours | `pms/base.html` |
@@ -148,13 +148,27 @@ Before writing any helper, mixin, decorator, or model, check whether `core` alre
   - `log_event(request_or_user=None, *, app="core", action, target_label, target_url="", metadata=None) -> AuditLog | None`
 - Call `log_event(...)` on meaningful create/update/delete, credential connection, role change, bulk action, or manual job trigger.
 
-### 3.7 Safe Streaming CSV Exports (`core.mixins`)
+### 3.7 Workspace Briefs & Action Plans (`core.briefs` & `core.models.Brief` / `BriefCategory`)
+
+- Models: `core.models.Brief`, `core.models.BriefCategory` (UI at `/core/briefs/`, `/core/briefs/categories/`, `/core/briefs/<id>/`, `POST /core/briefs/generate/` -> `core:brief-generate`).
+- Customizable Categories: Users can create/manage any category via UI or `get_or_create_category(name)` (defaults seeded via `ensure_default_categories()`, never hardcoded-only).
+- Universal 1-call creator (`core.briefs`):
+  - `create_brief(title, *, category="General", source="manual", app_scope="core", target=None, summary="", key_points=None, next_plan=None, notes="", metrics=None, notify_users=False, ...)`
+  - `briefs_for(obj, limit=5)`, `toggle_plan_step(brief, index)`, `convert_step_to_followup(brief, index, *, user)`
+  - Domain helpers: `create_meeting_prep`, `create_customer_brief`, `create_opportunity_brief`, `create_project_brief`, `create_daily_workspace_brief`, `prune_old_briefs(days=90)`
+  - Auto-hooks: `crm/signals.py` automatically creates a Meeting Prep brief on new `crm.Meeting` and a Customer Onboarding brief on new `crm.Customer`.
+- Template tag & partial (`core/templatetags/core_briefs.py`):
+  - `{% load core_briefs %}` -> `{% briefs_card obj button_label="Generate Brief" %}` (`templates/components/_briefs_card.html`).
+- AI Tools (`core.ai_tools`):
+  - `@tool save_brief(...)` and `@tool list_briefs(...)` (mounted on staff assistants `SalesAssistant`, `OpsAnalystAssistant`, `HelloGuyAssistant`; scheduled triggers auto-archive final output in `hello_guy_ai/services/triggers.py` if `save_brief` was not explicitly called).
+
+### 3.8 Safe Streaming CSV Exports (`core.mixins`)
 
 - `safe_csv_cell(value) -> str` — neutralizes spreadsheet formula injection (`=`, `+`, `-`, `@`, etc.)
 - `csv_response(filename, headers, rows) -> StreamingHttpResponse` — streams rows without loading entire datasets into RAM.
 - Always use `csv_response(...)` for CSV downloads; pair with `.iterator()` on querysets.
 
-### 3.8 Background Jobs, Schedulers & Health (`core.jobs`)
+### 3.9 Background Jobs, Schedulers & Health (`core.jobs`)
 
 - Model: `core.models.JobRunLog` (UI at `/core/jobs/`, `/core/schedulers/`, `/core/health/`)
 - Queue list: `KNOWN_QUEUES` (`hello_guy_ai_chat`, `hello_guy_ai_triggers`, `hello_guy_ai_ingest`, `meta_webhooks`)

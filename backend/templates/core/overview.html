@@ -22,12 +22,12 @@
 <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
     <a href="{% url 'core:follow-ups' %}?status=pending" class="card p-4 flex flex-col gap-1 lift">
         <span class="caps">Pending Follow-ups</span>
-        <div class="font-display text-[26px] leading-[32px] font-bold tabular-nums text-ink">{{ fu_stats.pending|intcomma }}</div>
+        <div class="font-display text-[26px] leading-[32px] font-bold tabular-nums text-ink">{{fu_stats.pending|intcomma }}</div>
         <span class="text-[12px] text-muted">{{ fu_stats.overdue }} overdue · {{ fu_stats.today }} today</span>
     </a>
     <a href="{% url 'core:notifications-page' %}?state=unread" class="card p-4 flex flex-col gap-1 lift">
         <span class="caps">Unread Notifications</span>
-        <div class="font-display text-[26px] leading-[32px] font-bold tabular-nums text-accent">{{ core_unread_count|intcomma }}</div>
+        <div class="font-display text-[26px] leading-[32px] font-bold tabular-nums text-accent">{{core_unread_count|intcomma }}</div>
         <span class="text-[12px] text-muted">{{ total_notifications|intcomma }} total</span>
     </a>
     <a href="{% url 'core:jobs' %}"
@@ -42,7 +42,7 @@
     </a>
     <a href="{% url 'core:schedulers' %}" class="card p-4 flex flex-col gap-1 lift">
         <span class="caps">Schedulers &amp; Cron</span>
-        <div class="font-display text-[26px] leading-[32px] font-bold tabular-nums text-ink">{{ schedulers_count|intcomma }}</div>
+        <div class="font-display text-[26px] leading-[32px] font-bold tabular-nums text-ink">{{schedulers_count|intcomma }}</div>
         <span class="text-[12px] text-muted">{{ channels_count }} active channel{{ channels_count|pluralize }}</span>
     </a>
 </section>
@@ -75,8 +75,7 @@
             {% endfor %}
         </ul>
         {% else %}
-        {% include "components/_empty_state.html" with icon="fa-clock" title="No pending follow-ups" subtitle="All
-        follow-ups are caught up." %}
+        {%include "components/_empty_state.html" with icon="fa-clock" title="No pending follow-ups" subtitle="All follow-ups are caught up." %}
         {% endif %}
     </div>
 
@@ -94,7 +93,7 @@
                         <span class="font-semibold text-[13.5px] text-ink truncate">{{ j.job_name }}</span>
                         <span class="pill bg-subtle border border-line text-[10.5px]">{{ j.queue }}</span>
                     </div>
-                    <p class="text-[12px] text-muted mt-0.5 truncate">{{ j.error|default:j.detail|default:j.started_at|naturaltime }}</p>
+                    <p class="text-[12px] text-muted mt-0.5 truncate">{{j.error|default:j.detail|default:j.started_at|naturaltime }}</p>
                 </div>
                 <span
                     class="pill text-[11px] shrink-0 {% if j.status == 'success' %}bg-ok/15 text-ok{% elif j.status == 'failed' %}bg-bad/15 text-bad{% else %}bg-accent/15 text-accent{% endif %}">
@@ -104,9 +103,36 @@
             {% endfor %}
         </ul>
         {% else %}
-        {% include "components/_empty_state.html" with icon="fa-gears" title="No job runs recorded yet"
-        subtitle="Background Dramatiq actors and scheduled jobs appear here as they run." %}
+        {%include "components/_empty_state.html" with icon="fa-gears" title="No job runs recorded yet" subtitle="Background Dramatiq actors and scheduled jobs appear here as they run." %}
         {% endif %}
     </div>
+</section>
+
+<section class="card overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
+        <h2 class="font-display text-[15.5px] font-semibold text-ink flex items-center gap-2"><i class="fa-solid fa-file-lines text-accent"></i> Latest Briefs &amp; Plans</h2>
+        <a href="{% url 'core:briefs' %}" class="text-[12.5px] font-medium text-accent hover:underline">View all →</a>
+    </div>
+    {% if recent_briefs %}
+    <ul class="divide-y divide-line">
+        {% for br in recent_briefs %}
+        <li class="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-subtle/40 transition-colors">
+            <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <a href="{% url 'core:brief-detail' br.pk %}" class="font-semibold text-[13.5px] text-ink hover:text-accent truncate">{{ br.title }}</a>
+                    <span class="pill border text-[10.5px] {% if br.category %}{{ br.category.badge_css }}{% else %}bg-subtle text-muted border-line{% endif %}">{{ br.category_name }}</span>
+                    <span class="pill bg-subtle border border-line text-[10.5px]">{{ br.app_scope }}</span>
+                </div>
+                {% if br.summary %}
+                <p class="text-[12px] text-muted mt-0.5 truncate">{{ br.summary }}</p>
+                {% endif %}
+            </div>
+            <span class="text-[12px] text-muted whitespace-nowrap tabular-nums">{{ br.brief_date|date:"d M" }}</span>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    {% include "components/_empty_state.html" with icon="fa-file-lines" title="No briefs saved yet" subtitle="Meeting preps, customer briefs, manual plans, and scheduled summaries appear here." %}
+    {% endif %}
 </section>
 {% endblock %}

@@ -11,6 +11,7 @@ import time
 import uuid
 
 from django.core.management.base import BaseCommand
+from django.utils import timezone
 
 from hello_guy_ai.core.events import get_redis
 from hello_guy_ai.services.chat import fail_stale_runs
@@ -64,8 +65,21 @@ class Command(BaseCommand):
         except Exception:  # must never stop reminders/triggers from firing
             logger.exception("Could not notify due follow-ups")
         fail_stale_runs()
+        local_now = timezone.localtime()
+        if local_now.hour >= 9:
+            brief_key = f"core:briefs:daily:{local_now.date().isoformat()}"
+            if redis.set(brief_key, "1", nx=True, ex=36 * 3600):
+                try:
+                    from core.briefs import create_daily_workspace_brief
+
+                    record_job_run("daily_brief", "scheduler", lambda: create_daily_workspace_brief(notify_users=True))
+                except Exception:
+                    logger.exception("Could not generate daily workspace brief")
         if redis.set("core:jobs:prune-daily", "1", nx=True, ex=24 * 3600):
+            from core.briefs import prune_old_briefs
+
             fail_stale_job_logs()
             prune_old_job_logs(days=14)
+            prune_old_briefs(days=90)
         if redis.set(RECONCILE_KEY, "1", nx=True, ex=24 * 3600):  # first tick after deploy, then daily
             reconcile_knowledge.send()

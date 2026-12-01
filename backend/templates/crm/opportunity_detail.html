@@ -1,5 +1,5 @@
 {% extends "crm/base.html" %}
-{% load humanize %}
+{% load humanize core_briefs %}
 {% block title %}{{ opportunity.title }} · CRM{% endblock %}
 {% block content %}
 {% with opp=opportunity customer=opportunity.customer %}
@@ -248,6 +248,8 @@
             <span class="text-muted">Owner: {% include "crm/_user.html" with u=opp.assigned_to empty="unassigned" %}</span>
             {% if opp.next_follow_up %}<span class="text-muted">Follow up: {{ opp.next_follow_up|date:"D d M, g:i A" }}</span>{% endif %}
         </section>
+
+        {% briefs_card opp button_label="Generate Deal Brief" %}
 
         {% if transcript %}
         <section class="card p-5">

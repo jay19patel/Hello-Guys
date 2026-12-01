@@ -1,0 +1,165 @@
+{% extends "core/base.html" %}
+{% load humanize %}
+{% block page_title %}{{ brief.title }}{% endblock %}
+
+{% block content %}
+<header class="flex flex-wrap items-start justify-between gap-4">
+    <div class="flex items-start gap-3">
+        <a href="{% url 'core:briefs' %}" class="btn btn-ghost btn-sm mt-1" aria-label="Back to briefs"><i class="fa-solid fa-arrow-left"></i></a>
+        <div>
+            <div class="flex items-center gap-2 flex-wrap">
+                <h1 class="font-display text-[24px] leading-[30px] font-bold tracking-tight text-ink">{{ brief.title }}</h1>
+                <span class="pill border text-[11.5px] {% if brief.category %}{{ brief.category.badge_css }}{% else %}bg-subtle text-muted border-line{% endif %}">
+                    {{ brief.category_name }}
+                </span>
+                <span class="pill text-[11.5px] {% if brief.status == 'actioned' %}bg-ok/15 text-ok{% elif brief.status == 'new' %}bg-warn/15 text-warn{% elif brief.status == 'archived' %}bg-subtle text-muted{% else %}bg-accent/10 text-accent{% endif %}">
+                    {{ brief.get_status_display }}
+                </span>
+            </div>
+            <p class="text-[13px] text-muted mt-1 flex flex-wrap items-center gap-2">
+                <span>{{ brief.brief_date|date:"D, d M Y" }}</span>
+                <span>·</span>
+                <span>{{ brief.get_source_display }}</span>
+                {% if brief.agent_id %}<span>· Agent: <strong class="text-ink">{{ brief.agent_id }}</strong></span>{% endif %}
+                {% if brief.trigger_name %}<span>· Trigger: {{ brief.trigger_name }}</span>{% endif %}
+                <span>· Module: <strong class="text-ink">{{ brief.app_scope }}</strong></span>
+            </p>
+        </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+        {% if brief.safe_target_url %}
+        <a href="{{ brief.safe_target_url }}" class="btn btn-primary btn-sm"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open {{ brief.target_label|default:"Record" }}</a>
+        {% endif %}
+        {% if brief.thread_id %}
+        <a href="{% url 'hello_guy_ai_thread_detail' brief.thread_id %}" class="btn btn-ghost btn-sm"><i class="fa-solid fa-robot text-accent"></i> Open AI Thread</a>
+        {% endif %}
+        {% if can_edit %}
+        <form method="post" class="inline">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="toggle-pin">
+            <button type="submit" class="btn btn-ghost btn-sm">
+                <i class="fa-solid fa-thumbtack {% if brief.is_pinned %}text-warn{% endif %}"></i> {% if brief.is_pinned %}Unpin{% else %}Pin{% endif %}
+            </button>
+        </form>
+        {% endif %}
+        {% if is_admin %}
+        <form method="post" class="inline" onsubmit="return confirm('Delete this brief?')">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="delete">
+            <button type="submit" class="btn btn-ghost btn-sm text-bad"><i class="fa-solid fa-trash"></i></button>
+        </form>
+        {% endif %}
+    </div>
+</header>
+
+{% if brief.metrics %}
+<section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+    {% for k, val in brief.metrics.items %}
+    <div class="card p-3.5 flex flex-col gap-0.5">
+        <span class="caps text-[10.5px]">{{ k|cut:"_"|capfirst }}</span>
+        <span class="font-display text-[20px] font-bold tabular-nums text-ink">{{ val }}</span>
+    </div>
+    {% endfor %}
+</section>
+{% endif %}
+
+<div class="grid lg:grid-cols-3 gap-6 items-start">
+    <div class="lg:col-span-2 flex flex-col gap-6">
+        {% if brief.summary %}
+        <section class="card p-5 border-accent/25 bg-accent/5">
+            <h2 class="caps text-accent mb-1.5">Summary</h2>
+            <p class="text-[14.5px] font-medium text-ink leading-relaxed">{{ brief.summary }}</p>
+        </section>
+        {% endif %}
+
+        {% if brief.key_points %}
+        <section class="card p-5 flex flex-col gap-3">
+            <h2 class="font-display font-semibold text-[16px] flex items-center gap-2"><i class="fa-solid fa-magnifying-glass-chart text-accent"></i> Key Points &amp; Context</h2>
+            <ul class="flex flex-col gap-2.5 text-[14px]">
+                {% for point in brief.key_points %}
+                <li class="flex items-start gap-2.5">
+                    <span class="w-5 h-5 rounded-full bg-accent/12 text-accent flex items-center justify-center text-[11px] font-bold shrink-0 mt-0.5">{{ forloop.counter }}</span>
+                    <span class="text-ink leading-relaxed">{{ point }}</span>
+                </li>
+                {% endfor %}
+            </ul>
+        </section>
+        {% endif %}
+
+        {% if brief.notes %}
+        <section class="card p-5 flex flex-col gap-2.5">
+            <h2 class="font-display font-semibold text-[16px] flex items-center gap-2"><i class="fa-regular fa-file-lines text-muted"></i> Detailed Notes</h2>
+            <div class="text-[13.5px] text-ink/95 whitespace-pre-line leading-relaxed">{{ brief.notes }}</div>
+        </section>
+        {% endif %}
+    </div>
+
+    <aside class="flex flex-col gap-5">
+        <section class="card p-5 flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-2">
+                <h2 class="font-display font-semibold text-[16px] flex items-center gap-2"><i class="fa-solid fa-list-check text-ok"></i> Action Plan &amp; Topics</h2>
+                {% if brief.next_plan %}
+                <span class="pill bg-subtle border border-line text-[11px]">{{ brief.pending_steps_count }} left</span>
+                {% endif %}
+            </div>
+
+            {% if brief.next_plan %}
+            <ul class="divide-y divide-line">
+                {% for item in brief.next_plan %}
+                <li class="py-3 first:pt-0 last:pb-0 flex flex-col gap-2">
+                    <div class="flex items-start gap-2.5">
+                        {% if can_edit %}
+                        <form method="post" class="shrink-0 mt-0.5">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="toggle-step">
+                            <input type="hidden" name="step_index" value="{{ forloop.counter0 }}">
+                            <button type="submit" aria-label="Toggle step completion"
+                                    class="w-5 h-5 rounded-md border flex items-center justify-center text-[11px] transition-colors {% if item.done %}bg-ok border-ok text-white{% else %}border-line bg-subtle/50 hover:border-accent text-transparent{% endif %}">
+                                <i class="fa-solid fa-check"></i>
+                            </button>
+                        </form>
+                        {% endif %}
+                        <div class="min-w-0 flex-1">
+                            <p class="text-[13.5px] {% if item.done %}line-through text-muted{% else %}text-ink font-medium{% endif %}">{{ item.step }}</p>
+                            <div class="flex items-center gap-2 mt-1 flex-wrap">
+                                {% if item.priority == 'urgent' or item.priority == 'high' %}
+                                <span class="pill text-[10px] {% if item.priority == 'urgent' %}bg-bad/15 text-bad{% else %}bg-warn/15 text-warn{% endif %}">{{ item.priority|capfirst }}</span>
+                                {% endif %}
+                                {% if item.followup_id %}
+                                <a href="{% url 'core:follow-ups' %}" class="text-[11.5px] text-ok font-medium hover:underline"><i class="fa-regular fa-clock mr-0.5"></i> Follow-up #{{ item.followup_id }}</a>
+                                {% elif can_edit %}
+                                <form method="post" class="inline">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="convert-followup">
+                                    <input type="hidden" name="step_index" value="{{ forloop.counter0 }}">
+                                    <button type="submit" class="text-[11.5px] text-accent font-medium hover:underline">+ Add Follow-up</button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="text-[13px] text-muted">No action steps listed for this brief.</p>
+            {% endif %}
+        </section>
+
+        {% if can_edit %}
+        <section class="card p-5 flex flex-col gap-2.5 text-[13px]">
+            <h2 class="caps">Review Status</h2>
+            <form method="post" class="flex flex-wrap gap-1.5">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="set-status">
+                {% for val, label in status_choices %}
+                <button type="submit" name="status" value="{{ val }}"
+                        class="btn btn-sm {% if brief.status == val %}btn-primary{% else %}btn-ghost{% endif %}">{{ label }}</button>
+                {% endfor %}
+            </form>
+        </section>
+        {% endif %}
+    </aside>
+</div>
+{% endblock %}

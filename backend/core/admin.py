@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from core.models import AuditLog, FollowUp, FollowUpChannel, GlobalNotification, JobRunLog
+from core.models import AuditLog, Brief, BriefCategory, FollowUp, FollowUpChannel, GlobalNotification, JobRunLog
 
 
 @admin.register(GlobalNotification)
@@ -40,3 +40,19 @@ class AuditLogAdmin(admin.ModelAdmin):
     list_filter = ("app", "action", "created_at")
     search_fields = ("target_label", "action", "actor__username")
     readonly_fields = ("created_at",)
+
+
+@admin.register(BriefCategory)
+class BriefCategoryAdmin(admin.ModelAdmin):
+    list_display = ("name", "slug", "icon", "color", "is_active")
+    list_filter = ("color", "is_active")
+    search_fields = ("name", "slug")
+    prepopulated_fields = {"slug": ("name",)}
+
+
+@admin.register(Brief)
+class BriefAdmin(admin.ModelAdmin):
+    list_display = ("title", "category", "source", "app_scope", "brief_date", "status", "is_pinned")
+    list_filter = ("category", "source", "app_scope", "status", "is_pinned", "brief_date")
+    search_fields = ("title", "summary", "notes", "agent_id", "target_label")
+    readonly_fields = ("created_at", "updated_at")

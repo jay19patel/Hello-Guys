@@ -232,7 +232,7 @@ def scheduled_jobs_status() -> list[dict[str, Any]]:
     now = timezone.now()
     rows: list[dict[str, Any]] = []
 
-    tracked_names = ("due_followups", "google_sync", "gmail_sync", "reconcile_knowledge")
+    tracked_names = ("due_followups", "daily_brief", "google_sync", "gmail_sync", "reconcile_knowledge")
     last_runs = dict(
         JobRunLog.objects.filter(job_name__in=tracked_names)
         .values_list("job_name")
@@ -249,6 +249,20 @@ def scheduled_jobs_status() -> list[dict[str, Any]]:
         "active": leader_active or bool(sched_hb and now - sched_hb < timedelta(minutes=2)),
         "last_run": sched_hb or last_runs.get("due_followups"),
         "summary": f"{FollowUp.objects.filter(status=FollowUp.Status.PENDING, due_at__lte=now, notified_at__isnull=True).count()} due awaiting alert",
+        "can_run": True,
+    })
+
+    from core.models import Brief
+
+    today_brief_cnt = Brief.objects.filter(brief_date=timezone.localdate(now)).count()
+    rows.append({
+        "key": "daily_brief",
+        "name": "Daily Workspace Brief & Plan",
+        "schedule": "Daily 09:00 AM IST (hello_guy_scheduler)",
+        "category": "Core",
+        "active": leader_active,
+        "last_run": last_runs.get("daily_brief"),
+        "summary": f"{today_brief_cnt} brief(s) generated today",
         "can_run": True,
     })
 
@@ -330,6 +344,11 @@ def run_scheduled_job(key: str, *, request_or_user=None) -> str:
 
         count = record_job_run("due_followups", "scheduler", notify_due_follow_ups)
         msg = f"Checked due follow-ups ({count} notified)."
+    elif key in ("daily_brief", "daily_ai_brief"):
+        from core.briefs import create_daily_workspace_brief
+
+        brief = record_job_run("daily_brief", "scheduler", lambda: create_daily_workspace_brief(user=None, notify_users=True))
+        msg = f"Generated daily workspace brief #{brief.pk}."
     elif key == "google_sync":
         from google_workspace import services as google
 

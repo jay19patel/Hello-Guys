@@ -1,4 +1,6 @@
 from django.conf import settings
+from django.contrib.contenttypes.fields import GenericForeignKey
+from django.contrib.contenttypes.models import ContentType
 from django.db import models
 from django.utils import timezone
 
@@ -212,3 +214,141 @@ class AuditLog(models.Model):
     @property
     def safe_target_url(self) -> str:
         return safe_url(self.target_url)
+
+
+class BriefCategory(models.Model):
+    """Customizable workspace brief/report category (defaults + user-created anytime)."""
+
+    COLOR_CHOICES = [
+        ("indigo", "Indigo"),
+        ("emerald", "Emerald"),
+        ("amber", "Amber"),
+        ("rose", "Rose"),
+        ("blue", "Blue"),
+        ("violet", "Violet"),
+        ("slate", "Slate"),
+    ]
+
+    COLOR_CSS = {
+        "indigo": "bg-indigo-500/12 text-indigo-600 dark:text-indigo-400 border-indigo-500/25",
+        "emerald": "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 border-emerald-500/25",
+        "amber": "bg-amber-500/12 text-amber-600 dark:text-amber-400 border-amber-500/25",
+        "rose": "bg-rose-500/12 text-rose-600 dark:text-rose-400 border-rose-500/25",
+        "blue": "bg-blue-500/12 text-blue-600 dark:text-blue-400 border-blue-500/25",
+        "violet": "bg-violet-500/12 text-violet-600 dark:text-violet-400 border-violet-500/25",
+        "slate": "bg-subtle text-muted border-line",
+    }
+
+    name = models.CharField(max_length=60, unique=True)
+    slug = models.SlugField(max_length=70, unique=True)
+    icon = models.CharField(max_length=50, default="fa-solid fa-file-lines")
+    color = models.CharField(max_length=20, choices=COLOR_CHOICES, default="indigo")
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="brief_categories",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("name",)
+        verbose_name_plural = "Brief categories"
+
+    def __str__(self) -> str:
+        return self.name
+
+    @property
+    def badge_css(self) -> str:
+        return self.COLOR_CSS.get(self.color, self.COLOR_CSS["slate"])
+
+
+class Brief(models.Model):
+    """Unified workspace briefs, meeting prep notes, onboarding plans, and AI/manual analyses."""
+
+    class Source(models.TextChoices):
+        MANUAL = "manual", "Manual / UI"
+        AUTO = "auto", "Auto-Generated"
+        SCHEDULED = "scheduled", "Scheduled Cron / Trigger"
+        AI_TOOL = "ai_tool", "AI Assistant"
+        EVENT = "event", "Event Trigger"
+
+    class Status(models.TextChoices):
+        NEW = "new", "New"
+        REVIEWED = "reviewed", "Reviewed"
+        ACTIONED = "actioned", "Actioned"
+        ARCHIVED = "archived", "Archived"
+
+    title = models.CharField(max_length=200)
+    category = models.ForeignKey(
+        BriefCategory,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="briefs",
+    )
+    source = models.CharField(max_length=20, choices=Source.choices, default=Source.MANUAL, db_index=True)
+    app_scope = models.CharField(max_length=40, default="core", db_index=True)
+
+    agent_id = models.CharField(max_length=64, blank=True, db_index=True)
+    trigger_name = models.CharField(max_length=120, blank=True)
+    thread_id = models.CharField(max_length=64, blank=True)
+    run_id = models.CharField(max_length=64, blank=True, db_index=True)
+
+    target_content_type = models.ForeignKey(ContentType, on_delete=models.SET_NULL, null=True, blank=True)
+    target_object_id = models.CharField(max_length=64, blank=True, db_index=True)
+    target_object = GenericForeignKey("target_content_type", "target_object_id")
+    target_label = models.CharField(max_length=200, blank=True)
+    target_url = models.CharField(max_length=500, blank=True)
+
+    summary = models.TextField(blank=True)
+    key_points = models.JSONField(default=list, blank=True)
+    next_plan = models.JSONField(default=list, blank=True)
+    notes = models.TextField(blank=True)
+    metrics = models.JSONField(default=dict, blank=True)
+
+    brief_date = models.DateField(default=timezone.localdate, db_index=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.NEW, db_index=True)
+    is_pinned = models.BooleanField(default=False)
+    for_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="workspace_briefs",
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_briefs",
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-is_pinned", "-brief_date", "-created_at")
+        indexes = [
+            models.Index(fields=["app_scope", "-created_at"], name="core_brief_app_idx"),
+            models.Index(fields=["brief_date", "-created_at"], name="core_brief_date_idx"),
+            models.Index(fields=["target_content_type", "target_object_id"], name="core_brief_target_idx"),
+        ]
+
+    def __str__(self) -> str:
+        cat = self.category.name if self.category_id else "General"
+        return f"[{cat}] {self.title}"
+
+    @property
+    def category_name(self) -> str:
+        return self.category.name if self.category_id else "General"
+
+    @property
+    def safe_target_url(self) -> str:
+        return safe_url(self.target_url)
+
+    @property
+    def pending_steps_count(self) -> int:
+        return sum(1 for item in (self.next_plan or []) if isinstance(item, dict) and not item.get("done"))
