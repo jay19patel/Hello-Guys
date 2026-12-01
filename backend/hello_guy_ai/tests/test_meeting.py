@@ -45,7 +45,10 @@ def test_keyword_router_picks_optimal_specialist(django_user_model) -> None:
         assert [t["id"] for t in targets_site] == ["site_analyst"]
 
         targets_ops, _ = meeting.route_query(staff, "Pending reminders aur tasks ka status batao")
-        assert [t["id"] for t in targets_ops] == ["ops_analyst"]
+        assert [t["id"] for t in targets_ops] == ["project_planner", "ops_analyst"]
+
+        targets_pm, _ = meeting.route_query(staff, "Patel Pharma project me kya issue hai? overdue kya hai?")
+        assert [t["id"] for t in targets_pm] == ["project_planner"]
 
         targets_all, _ = meeting.route_query(staff, "Give me today's full briefing")
         assert len(targets_all) >= 2

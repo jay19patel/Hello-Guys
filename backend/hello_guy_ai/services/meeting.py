@@ -32,9 +32,19 @@ AGENT_PROFILES: dict[str, dict[str, str]] = {
         "accent": "#0ea5e9",
     },
     "ops_analyst": {
-        "role": "Ops & Project Analyst",
+        "role": "Ops Analyst",
         "voice": "en-IN-PrabhatNeural",
         "accent": "#10b981",
+    },
+    "solution_estimator": {
+        "role": "Solution Architect & Estimator",
+        "voice": "en-IN-PrabhatNeural",
+        "accent": "#e11d48",
+    },
+    "project_planner": {
+        "role": "Project Manager",
+        "voice": "en-GB-RyanNeural",
+        "accent": "#d97706",
     },
     "content_writer": {
         "role": "Content Strategist",
@@ -56,7 +66,9 @@ _KEYWORD_RULES: list[tuple[str, re.Pattern[str]]] = [
     ("sales_assistant", re.compile(r"\b(lead\w*|opportunit\w*|crm|client\w*|customer\w*|deal\w*|sales|inquir\w*|follow[- ]?up\w*|meeting\w*|email\w*|mail\w*)\b", re.I)),
     ("site_analyst", re.compile(r"\b(site\w*|website\w*|blog\w*|views|traffic|seo|faq\w*|content|popular|portfolio)\b", re.I)),
     ("content_writer", re.compile(r"\b(write\s+(a\s+)?(blog|article|post|case\s+study)|blog\s+draft|article\s+draft|post\s+idea|case\s+study)\b", re.I)),
-    ("ops_analyst", re.compile(r"\b(pms|task\w*|project\w*|sprint\w*|overdue|reminder\w*|notification\w*|ops|operation\w*|database|analytics)\b", re.I)),
+    ("solution_estimator", re.compile(r"\b(estimat\w*|quot(e|ation)\w*|proposal\w*|pricing|brd|frd|sow|requirement\w*|scope)\b", re.I)),
+    ("project_planner", re.compile(r"\b(pms|project\w*|milestone\w*|task\w*|sprint\w*|overdue|deadline\w*|kickoff|issue\w*|blocker\w*|delivery)\b", re.I)),
+    ("ops_analyst", re.compile(r"\b(reminder\w*|notification\w*|ops|operation\w*|database|analytics|metric\w*)\b", re.I)),
     ("general_assistant", re.compile(r"\b(hi|hello|hey|how\s+are\s+you|kaise\s+ho|kem\s+cho|date|time|today|tarikh|samay|weather|joke|who\s+are\s+you)\b", re.I)),
 ]
 
@@ -87,7 +99,7 @@ def list_meeting_agents(user: Any) -> list[dict[str, str]]:
 def _keyword_route(message: str, available_ids: list[str], *, fallback_to_default: bool = True) -> tuple[list[str], str]:
     """Deterministic fast router (<1ms) before falling back to LLM classification."""
     if _BRIEFING_RE.search(message):
-        briefing_ids = [aid for aid in ("sales_assistant", "site_analyst", "ops_analyst") if aid in available_ids]
+        briefing_ids = [aid for aid in ("sales_assistant", "project_planner", "site_analyst", "ops_analyst") if aid in available_ids]
         return (briefing_ids or available_ids, "Full team briefing requested")
 
     matched: list[str] = []

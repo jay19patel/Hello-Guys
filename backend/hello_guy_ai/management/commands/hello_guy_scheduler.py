@@ -23,6 +23,7 @@ LOCK_KEY = "hello_guy_ai:scheduler:leader"
 RECONCILE_KEY = "hello_guy_ai:scheduler:knowledge-reconcile"
 LOCK_TTL = 90
 TICK_SECONDS = 15  # a reminder fires at most this late
+PREP_LEAD_MINUTES = 60  # pre-meeting report this long before each meeting
 # Renew only if we still own the lock (atomic compare-and-expire).
 RENEW = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('expire', KEYS[1], ARGV[2]) else return 0 end"
 
@@ -73,8 +74,17 @@ class Command(BaseCommand):
                     from core.briefs import create_daily_workspace_brief
 
                     record_job_run("daily_brief", "scheduler", lambda: create_daily_workspace_brief(notify_users=True))
+                    self.project_briefs()
                 except Exception:
                     logger.exception("Could not generate daily workspace brief")
+        if local_now.hour >= 19 and redis.set(f"core:briefs:eod:{local_now.date().isoformat()}", "1", nx=True, ex=36 * 3600):
+            try:
+                from core.briefs import create_daily_workspace_brief
+
+                record_job_run("daily_brief", "scheduler", lambda: create_daily_workspace_brief(category_name="EOD Recap", notify_users=True))
+            except Exception:
+                logger.exception("Could not generate EOD recap")
+        self.meeting_prep(redis)
         if redis.set("core:jobs:prune-daily", "1", nx=True, ex=24 * 3600):
             from core.briefs import prune_old_briefs
 
@@ -83,3 +93,31 @@ class Command(BaseCommand):
             prune_old_briefs(days=90)
         if redis.set(RECONCILE_KEY, "1", nx=True, ex=24 * 3600):  # first tick after deploy, then daily
             reconcile_knowledge.send()
+
+    def meeting_prep(self, redis) -> None:
+        """Rebuild each meeting's prep brief ~1 hour before it starts: the one made at booking time is stale by then."""
+        from datetime import timedelta
+
+        from core.briefs import create_meeting_prep
+        from core.models import Brief
+        from crm.models import Meeting
+
+        now = timezone.now()
+        soon = Meeting.objects.filter(status=Meeting.Status.SCHEDULED, start_at__gt=now, start_at__lte=now + timedelta(minutes=PREP_LEAD_MINUTES))
+        for mtg in soon.select_related("customer", "opportunity", "organizer"):
+            if redis.set(f"core:briefs:meeting-prep:{mtg.pk}:{mtg.start_at.isoformat()}", "1", nx=True, ex=24 * 3600):
+                try:
+                    create_meeting_prep(mtg, user=mtg.organizer, source=Brief.Source.SCHEDULED, notify_users=True)
+                except Exception:
+                    logger.exception("Could not build prep brief for meeting #%s", mtg.pk)
+
+    def project_briefs(self) -> None:
+        from core.briefs import create_project_brief
+        from core.models import Brief
+        from pms.models import Project
+
+        for project in Project.objects.filter(status=Project.Status.ACTIVE):
+            try:
+                create_project_brief(project, source=Brief.Source.SCHEDULED)
+            except Exception:
+                logger.exception("Could not build daily brief for project #%s", project.pk)

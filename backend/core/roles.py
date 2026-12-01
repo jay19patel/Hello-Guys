@@ -1,8 +1,9 @@
 """Platform-wide role-based access control stored as Django groups:
   Viewer - read-only access across workspaces (except Admin settings).
-  Agent  - Viewer + create/update records, reply to contacts, manage follow-ups.
+  Agent  - Viewer + create/update records, reply to contacts, manage follow-ups, use the AI agents.
   Admin  - Full access: system settings, credentials, team/roles, deletions, Django Admin.
 Superusers are always Admin. Users without a role are denied dashboard access.
+The groups' model permissions (checked by the AI tools) are kept in sync by sync_role_permissions().
 """
 
 import logging
@@ -18,6 +19,17 @@ logger = logging.getLogger(__name__)
 ADMIN, AGENT, VIEWER = "Admin", "Agent", "Viewer"
 ROLES = (ADMIN, AGENT, VIEWER)
 LEVEL = {VIEWER: 1, AGENT: 2, ADMIN: 3}
+ROLE_HELP = {
+    ADMIN: "Everything: settings, credentials, team & roles, deleting, Django Admin.",
+    AGENT: "Works on customers, deals, meetings, projects, follow-ups and inbox; uses the AI agents. No delete, no settings.",
+    VIEWER: "Read only across CRM, projects and inbox. No AI agents.",
+}
+# Apps the team works in. Credentials/config models stay Admin-only.
+WORK_APPS = ("crm", "pms", "core", "cms", "meta_connector", "google_workspace")
+ADMIN_ONLY_MODELS = {
+    "meta_connector.metaconfig", "meta_connector.platformaccount", "meta_connector.webhooklog",
+    "google_workspace.googleaccount", "core.jobrunlog", "core.auditlog", "cms.sitesettings",
+}
 
 
 def get_role(user):
@@ -60,14 +72,32 @@ class HasRole(BasePermission):
 
 
 def set_role(user, role: str) -> None:
-    """Assign a platform role (Admins also receive staff + superuser flags)."""
+    """Assign a platform role. Admin = superuser; Agent = staff (the team: AI agents, alerts, assignments)."""
     from django.contrib.auth.models import Group
 
     user.groups.remove(*Group.objects.filter(name__in=ROLES))
     user.groups.add(Group.objects.get_or_create(name=role)[0])
-    user.is_staff = user.is_superuser = role == ADMIN
+    user.is_superuser = role == ADMIN
+    user.is_staff = role in (ADMIN, AGENT)
     user.save(update_fields=["is_staff", "is_superuser"])
     user.__dict__.pop("_dashboard_role", None)
+    user.__dict__.pop("_perm_cache", None)
+    user.__dict__.pop("_group_perm_cache", None)
+
+
+def sync_role_permissions(**kwargs) -> None:
+    """Agent: view/add/change on WORK_APPS (no delete); Viewer: view. Runs after every migrate (idempotent)."""
+    from django.contrib.auth.models import Group, Permission
+
+    perms = Permission.objects.filter(content_type__app_label__in=WORK_APPS).select_related("content_type")
+    perms = [p for p in perms if f"{p.content_type.app_label}.{p.content_type.model}" not in ADMIN_ONLY_MODELS]
+    wanted = {
+        AGENT: [p for p in perms if p.codename.split("_", 1)[0] in ("view", "add", "change")],
+        VIEWER: [p for p in perms if p.codename.startswith("view_")],
+    }
+    for role, role_perms in wanted.items():
+        Group.objects.get_or_create(name=role)[0].permissions.set(role_perms)
+    Group.objects.get_or_create(name=ADMIN)
 
 
 def team():

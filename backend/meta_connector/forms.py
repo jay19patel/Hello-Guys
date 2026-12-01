@@ -8,13 +8,21 @@ class MetaConfigForm(forms.ModelForm):
         required=False,
         widget=forms.PasswordInput(render_value=False),
         label="App Secret",
-        help_text="Leave blank to keep the current secret.",
+        help_text="Meta app → App settings → Basic → App secret (click Show). Leave blank to keep the saved one.",
     )
     clear_app_secret = forms.BooleanField(required=False, label="Remove saved App Secret")
 
     class Meta:
         model = MetaConfig
         fields = ['app_name', 'verify_token', 'graph_api_version', 'webhook_log_retention_days']
+        labels = {'app_name': "App name", 'verify_token': "Webhook verify token", 'graph_api_version': "Graph API version",
+                  'webhook_log_retention_days': "Keep webhook logs (days)"}
+        help_texts = {
+            'app_name': "Only for your reference.",
+            'verify_token': "Any secret word. Paste the same value in Meta → Webhooks → Verify token.",
+            'graph_api_version': "e.g. v22.0. Change only when Meta retires the current version.",
+            'webhook_log_retention_days': "Raw webhook logs older than this are deleted. Failed ones are kept 90 days.",
+        }
 
     def save(self, commit=True):
         instance = super().save(commit=False)
@@ -31,14 +39,33 @@ class PlatformAccountForm(forms.ModelForm):
     raw_access_token = forms.CharField(
         required=False,
         widget=forms.PasswordInput(render_value=False),
-        label="Access Token",
-        help_text="Page, System User or User token. A User token is turned into a permanent Page token. "
-                  "Stored encrypted; leave blank to keep the current one.",
+        label="Access token",
+        help_text="Paste a System User, Page or User token. A User token is changed into a Page token that never "
+                  "expires. Stored encrypted; leave blank to keep the current one.",
     )
 
     class Meta:
         model = PlatformAccount
         fields = ['platform', 'display_name', 'phone_number_id', 'instagram_id', 'verify_token', 'is_active', 'ai_auto_reply', 'ai_require_approval']
+        widgets = {'platform': forms.RadioSelect}
+        labels = {
+            'display_name': "Name in this dashboard",
+            'phone_number_id': "Phone Number ID",
+            'instagram_id': "Account / Page ID",
+            'verify_token': "Custom verify token",
+            'is_active': "Active",
+            'ai_auto_reply': "AI replies to new messages",
+            'ai_require_approval': "Ask a person to approve each AI reply",
+        }
+        help_texts = {
+            'display_name': "Only your team sees this, e.g. \"Sales WhatsApp\".",
+            'phone_number_id': "A long number like 1234567890123 — not the phone number itself.",
+            'instagram_id': "A long number. Instagram: the Instagram Business Account ID. Facebook: the Page ID.",
+            'verify_token': "Leave blank to use the app-wide token shown on the right.",
+            'is_active': "Off: messages are not sent or received for this account.",
+            'ai_auto_reply': "The website AI assistant answers DMs, collects name, email and mobile, and creates CRM leads.",
+            'ai_require_approval': "Replies wait in the Approval Queue until someone approves them.",
+        }
 
     def clean(self):
         data = super().clean()
@@ -77,25 +104,3 @@ class AutoDMRuleForm(forms.ModelForm):
         model = AutoDMRule
         fields = ['is_enabled', 'message', 'keywords', 'public_reply']
         widgets = {'message': forms.Textarea(attrs={'rows': 3})}
-
-
-class TeamMemberForm(forms.Form):
-    """Admin adds a dashboard user with a role (Settings → Team)."""
-    from meta_connector.roles import ROLES as _ROLES
-    username = forms.CharField(max_length=150)
-    first_name = forms.CharField(max_length=150, required=False, label="Name")
-    password = forms.CharField(widget=forms.PasswordInput, min_length=8, help_text="At least 8 characters. Share it privately.")
-    role = forms.ChoiceField(choices=[(r, r) for r in _ROLES], initial='Agent',
-                             help_text="Admin: everything · Agent: reply & auto-DM, no delete/settings · Viewer: read only")
-
-    def clean_username(self):
-        from django.contrib.auth.models import User
-        name = self.cleaned_data['username'].strip()
-        if User.objects.filter(username__iexact=name).exists():
-            raise forms.ValidationError("This username is taken.")
-        return name
-
-    def clean_password(self):
-        from django.contrib.auth.password_validation import validate_password
-        validate_password(self.cleaned_data['password'])
-        return self.cleaned_data['password']

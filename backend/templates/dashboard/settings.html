@@ -4,7 +4,7 @@
 {% block content %}
 <header class="flex flex-col gap-1">
     <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight">Settings</h1>
-    <p class="text-muted">Meta app, webhook and connected accounts. Everything here is stored in the database.</p>
+    <p class="text-muted">Your Meta app, its webhook and the accounts connected to it. Team &amp; roles are in <a href="{% url 'core:users' %}" class="text-accent hover:underline">Core → Users</a>.</p>
 </header>
 
 <!-- Webhook -->
@@ -29,23 +29,22 @@
 
 <!-- Meta App -->
 <section class="grid lg:grid-cols-[240px_1fr] gap-4 lg:gap-10 border-t border-line pt-[var(--section-gap)]" aria-labelledby="app-title">
-    <div class="flex flex-col gap-2">
+    <div class="flex flex-col gap-1">
         <h2 id="app-title" class="font-display text-[16px] font-semibold">Meta app</h2>
-        <p class="text-[13.5px] text-muted">The App Secret lets the server reject webhooks that didn't come from Meta.</p>
-        {% if config.app_secret %}
-            <span class="pill bg-ok/10 text-ok self-start"><i class="fa-solid fa-shield-halved"></i> Signatures verified</span>
-        {% else %}
-            <span class="pill bg-warn/10 text-warn self-start"><i class="fa-solid fa-triangle-exclamation"></i> No App Secret — signatures NOT verified</span>
-        {% endif %}
+        <p class="text-[13.5px] text-muted">One app for all accounts. The App Secret lets the server reject fake webhooks.</p>
     </div>
-    <form method="post" class="card p-5 grid sm:grid-cols-2 gap-5">
-        {% csrf_token %}
-        <input type="hidden" name="action" value="config">
-        {% include "components/_fields.html" with form=config_form %}
-        <div class="sm:col-span-2 flex justify-end border-t border-line pt-4">
-            <button class="btn btn-primary">Save app settings</button>
+    <div class="card px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
+        <div class="flex-1 min-w-0 flex flex-col gap-1">
+            <span class="font-semibold truncate">{{ config.app_name }}</span>
+            <span class="text-[12.5px] text-muted">Graph API {{ config.graph_api_version }} · webhook logs kept {{ config.webhook_log_retention_days }} days</span>
         </div>
-    </form>
+        {% if config.app_secret %}
+        <span class="pill bg-ok/10 text-ok self-start sm:self-auto"><i class="fa-solid fa-shield-halved"></i> Signatures verified</span>
+        {% else %}
+        <span class="pill bg-warn/10 text-warn self-start sm:self-auto"><i class="fa-solid fa-triangle-exclamation"></i> No App Secret</span>
+        {% endif %}
+        <a href="{% url 'dashboard-meta-app' %}" class="btn btn-ghost btn-sm self-start sm:self-auto"><i class="fa-solid fa-sliders"></i> Edit Meta app</a>
+    </div>
 </section>
 
 <!-- Accounts -->
@@ -53,7 +52,7 @@
     <div class="flex flex-col gap-2">
         <h2 id="accounts-title" class="font-display text-[16px] font-semibold">Connected accounts</h2>
         <p class="text-[13.5px] text-muted">WhatsApp numbers and Instagram accounts. Tokens are checked with Meta every 12 hours.</p>
-        <a href="{% url 'dashboard-settings' %}#account-form" class="btn btn-ghost btn-sm self-start"><i class="fa-solid fa-plus"></i> Add account</a>
+        <a href="{% url 'dashboard-account-new' %}" class="btn btn-primary btn-sm self-start"><i class="fa-solid fa-plus"></i> Connect account</a>
     </div>
 
     <div class="card overflow-hidden">
@@ -61,7 +60,7 @@
         <ul class="divide-y divide-line">
             {% for acc in accounts %}
             {% with h=acc.token_health %}
-            <li class="flex flex-col md:flex-row md:items-center gap-3 md:gap-4 px-5 py-4 {% if edit_account.pk == acc.pk %}bg-accent/5{% endif %}">
+            <li class="flex flex-col md:flex-row md:items-center gap-3 md:gap-4 px-5 py-4">
                 <div class="flex items-center gap-3 flex-1 min-w-0">
                     <span class="w-9 h-9 shrink-0 rounded-xl flex items-center justify-center
                         {% if acc.platform == 'whatsapp' %}bg-wa/10 text-wa{% elif acc.platform == 'instagram' %}bg-ig/10 text-ig{% else %}bg-subtle text-muted{% endif %}">
@@ -101,100 +100,16 @@
                         <button class="btn btn-ghost btn-sm" title="Ask Meta if this token is still valid" aria-label="Check token for {{ acc.display_name }}"><i class="fa-solid fa-rotate"></i></button>
                     </form>
                     {% endif %}
-                    <a href="?edit={{ acc.pk }}#account-form" class="btn btn-ghost btn-sm">Edit</a>
+                    <a href="{% url 'dashboard-account-edit' acc.pk %}" class="btn btn-ghost btn-sm">Edit</a>
                 </div>
             </li>
             {% endwith %}
             {% endfor %}
         </ul>
         {% else %}
-        {% include "components/_empty_state.html" with icon="fa-plug" title="No accounts yet" subtitle="Add your WhatsApp number or Instagram account below." %}
+        {% include "components/_empty_state.html" with icon="fa-plug" title="No accounts yet" subtitle="Connect your WhatsApp number, Instagram account or Facebook Page." %}
         {% endif %}
     </div>
 </section>
 
-<!-- Add / edit account -->
-<section id="account-form" class="grid lg:grid-cols-[240px_1fr] gap-4 lg:gap-10 border-t border-line pt-[var(--section-gap)] scroll-mt-20" aria-labelledby="account-form-title">
-    <div class="flex flex-col gap-1">
-        <h2 id="account-form-title" class="font-display text-[16px] font-semibold">{% if edit_account %}Edit “{{ edit_account.display_name }}”{% else %}Add account{% endif %}</h2>
-        <p class="text-[13.5px] text-muted">Paste a Page, System User or User token. A User token is turned into a Page token that never expires.</p>
-    </div>
-    <div class="flex flex-col gap-3">
-        <form method="post" class="card p-5 grid sm:grid-cols-2 gap-5">
-            {% csrf_token %}
-            <input type="hidden" name="action" value="account">
-            {% if edit_account %}<input type="hidden" name="account_id" value="{{ edit_account.pk }}">{% endif %}
-            {% include "components/_fields.html" with form=account_form %}
-            <div class="sm:col-span-2 flex items-center justify-between gap-3 border-t border-line pt-4">
-                {% if edit_account %}<a href="{% url 'dashboard-settings' %}" class="btn btn-ghost">Cancel</a>{% else %}<span></span>{% endif %}
-                <button class="btn btn-primary">Save account</button>
-            </div>
-        </form>
-        {% if edit_account %}
-        <form method="post" class="flex justify-end" onsubmit="return confirm('Delete this account? Accounts with message history are deactivated instead.');">
-            {% csrf_token %}
-            <input type="hidden" name="action" value="delete">
-            <input type="hidden" name="account_id" value="{{ edit_account.pk }}">
-            <button class="btn btn-ghost btn-sm text-bad hover:bg-bad/10"><i class="fa-regular fa-trash-can"></i> Delete account</button>
-        </form>
-        {% endif %}
-    </div>
-</section>
-
-<!-- Team -->
-<section id="team" class="grid lg:grid-cols-[240px_1fr] gap-4 lg:gap-10 border-t border-line pt-[var(--section-gap)] scroll-mt-20" aria-labelledby="team-title">
-    <div class="flex flex-col gap-2">
-        <h2 id="team-title" class="font-display text-[16px] font-semibold">Team</h2>
-        <p class="text-[13.5px] text-muted">Who can use this dashboard, and what they can do.</p>
-        <dl class="text-[12.5px] flex flex-col gap-1.5 pt-1">
-            <div><dt class="inline font-semibold text-ink">Admin</dt> <dd class="inline text-muted">— everything, incl. Settings, tokens, deleting and Django Admin.</dd></div>
-            <div><dt class="inline font-semibold text-ink">Agent</dt> <dd class="inline text-muted">— reply to contacts and set auto-DM messages. No delete, no Settings.</dd></div>
-            <div><dt class="inline font-semibold text-ink">Viewer</dt> <dd class="inline text-muted">— read only.</dd></div>
-        </dl>
-    </div>
-    <div class="flex flex-col gap-4">
-        <ul class="card divide-y divide-line">
-            {% for member, role in team %}
-            <li class="flex flex-col sm:flex-row sm:items-center gap-3 px-5 py-3 {% if not member.is_active %}opacity-60{% endif %}">
-                <div class="flex items-center gap-3 flex-1 min-w-0">
-                    <span class="w-9 h-9 shrink-0 rounded-full bg-subtle border border-line flex items-center justify-center font-semibold text-[13px]">{{ member.username|slice:":2"|upper }}</span>
-                    <span class="flex flex-col min-w-0">
-                        <span class="font-semibold truncate">{{ member.get_full_name|default:member.username }}{% if member == request.user %} <span class="text-muted font-normal">(you)</span>{% endif %}</span>
-                        <span class="text-[12.5px] text-muted truncate">@{{ member.username }} · {% if member.last_login %}last seen {{ member.last_login|timesince }} ago{% else %}never signed in{% endif %}{% if not member.is_active %} · <b>access removed</b>{% endif %}</span>
-                    </span>
-                </div>
-                {% if member == request.user %}
-                <span class="pill bg-accent/10 text-accent self-start sm:self-auto">{{ role }}</span>
-                {% else %}
-                <div class="flex items-center gap-2 shrink-0">
-                    <form method="post" class="field flex items-center gap-2">{% csrf_token %}
-                        <input type="hidden" name="action" value="set_role"><input type="hidden" name="user_id" value="{{ member.pk }}">
-                        <label class="sr-only" for="role-{{ member.pk }}">Role for {{ member.username }}</label>
-                        <select id="role-{{ member.pk }}" name="role" class="!w-32 !py-1.5">
-                            {% if not role %}<option value="" selected disabled>No role</option>{% endif %}
-                            {% for r in roles %}<option value="{{ r }}" {% if r == role %}selected{% endif %}>{{ r }}</option>{% endfor %}
-                        </select>
-                        <button class="btn btn-ghost btn-sm" aria-label="Save role for {{ member.username }}">Save</button>
-                    </form>
-                    <form method="post" {% if member.is_active %}onsubmit="return confirm('Remove dashboard access for {{ member.username|escapejs }}? They will be signed out and can be restored later.');"{% endif %}>{% csrf_token %}
-                        <input type="hidden" name="action" value="toggle_active"><input type="hidden" name="user_id" value="{{ member.pk }}">
-                        <button class="btn btn-ghost btn-sm {% if member.is_active %}hover:text-bad{% endif %}">{% if member.is_active %}Remove access{% else %}Restore access{% endif %}</button>
-                    </form>
-                </div>
-                {% endif %}
-            </li>
-            {% endfor %}
-        </ul>
-
-        <form method="post" class="card p-5 grid sm:grid-cols-2 gap-5">
-            {% csrf_token %}
-            <input type="hidden" name="action" value="add_member">
-            <h3 class="sm:col-span-2 font-display font-semibold text-[15px]">Add team member</h3>
-            {% include "components/_fields.html" with form=team_form %}
-            <div class="sm:col-span-2 flex justify-end border-t border-line pt-4">
-                <button class="btn btn-primary"><i class="fa-solid fa-user-plus"></i> Add member</button>
-            </div>
-        </form>
-    </div>
-</section>
 {% endblock %}

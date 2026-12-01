@@ -12,7 +12,7 @@ from litellm.types.utils import Usage
 from hello_guy_ai import checks
 from hello_guy_ai.core.prompt import TOOL_DATA_NOTE, PromptBuilder
 from hello_guy_ai.core.runtime import ToolContext, tool_context
-from hello_guy_ai.models import Message, Notification, Run, Thread
+from hello_guy_ai.models import Message, Run, Thread
 from hello_guy_ai.services import chat
 from hello_guy_ai.services.agents import llm_settings, resolve_agent
 from hello_guy_ai.services.memory import bind_update_memory
@@ -168,9 +168,9 @@ def test_health(client):
 
 
 def test_admin_header_keeps_branding_and_shows_unread(client, staff):
-    from hello_guy_ai.services.reminders import notify
+    from core.notifications import notify
 
-    notify(staff, "Reminder", "x")
+    notify(staff, "Reminder", body="x")
     client.force_login(staff)
     html = client.get("/admin/").content.decode()
     assert 'href="/chat/?notifications=1">AI Chat (1 new)</a>' in html
@@ -194,15 +194,11 @@ def test_prune_deletes_only_old_finished_data(user, settings):
     busy = Thread.objects.create(created_by=user, assistant_id="demo")
     Run.objects.create(thread=busy, status=Run.Status.PAUSED)
     Thread.objects.filter(pk__in=[stale.pk, busy.pk]).update(updated_at=old)
-    Notification.objects.create(user=user, title="old read", is_read=True)
-    Notification.objects.filter(title="old read").update(created_at=old)
-    Notification.objects.create(user=user, title="unread")
 
     call_command("hello_guy_prune")  # RETENTION_DAYS = 0: does nothing
     assert Thread.objects.count() == 3
     call_command("hello_guy_prune", days=90)
     assert set(Thread.objects.values_list("pk", flat=True)) == {keep.pk, busy.pk}
-    assert list(Notification.objects.values_list("title", flat=True)) == ["unread"]
 
 
 def test_tool_context_carries_timezone(user):
@@ -210,4 +206,4 @@ def test_tool_context_carries_timezone(user):
 
     with tool_context(ToolContext(user=user, agent_key="x", timezone="Asia/Kolkata")):
         out = json.loads(registered_tools()["get_current_datetime"].call({}))
-    assert out["timezone"] == "Asia/Kolkata" and out["now"].endswith("+05:30")
+    assert out["timezone"] == "Asia/Kolkata" and out["iso"].endswith("+05:30")

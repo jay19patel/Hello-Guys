@@ -1,14 +1,12 @@
 from django.contrib import messages
-from django.contrib.auth.models import User
-from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views import View
 
 from core.safety import redirect_next
-from meta_connector.forms import MetaConfigForm, PlatformAccountForm, TeamMemberForm
+from meta_connector.forms import MetaConfigForm, PlatformAccountForm
 from meta_connector.models import MetaConfig, PlatformAccount
-from meta_connector.roles import ADMIN, ROLES, RoleRequiredMixin, get_role, set_role
+from meta_connector.roles import ADMIN, RoleRequiredMixin
 from meta_connector.services.maintenance import retry_webhooks
 from meta_connector.services.token_service import TokenService
 
@@ -30,51 +28,69 @@ class WebhookActionsView(RoleRequiredMixin, View):
 
 
 class SettingsView(RoleRequiredMixin, View):
-    """Dashboard > Settings: Meta app config, platform accounts and the team, all stored in the DB."""
+    """Dashboard > Settings: an overview of the Meta app, webhook and accounts. Each one is edited on its own page;
+    team & roles live in Core > Users."""
     role = edit_role = ADMIN
 
-    def setup(self, request, *args, **kwargs):
-        super().setup(request, *args, **kwargs)
-        edit_id = request.GET.get('edit') or request.POST.get('account_id')
-        if edit_id and not edit_id.isdigit():
-            raise Http404("Unknown account.")
-        self.edit_account = get_object_or_404(PlatformAccount, pk=edit_id) if edit_id else None
-
-    def get(self, request, config_form=None, account_form=None, team_form=None):
-        config = MetaConfig.get_solo()
+    def get(self, request):
+        if (edit_id := request.GET.get('edit', '')).isdigit():  # old "?edit=<id>#account-form" links
+            return redirect('dashboard-account-edit', pk=int(edit_id))
         TokenService.refresh_stale()
         return render(request, 'dashboard/settings.html', {
             'token_alerts': TokenService.alerts(),
-            'team': [(u, get_role(u)) for u in User.objects.order_by('-is_active', 'username').prefetch_related('groups')],
-            'team_form': team_form or TeamMemberForm(),
-            'roles': ROLES,
-            'config': config,
-            'config_form': config_form or MetaConfigForm(instance=config),
-            'account_form': account_form or PlatformAccountForm(instance=self.edit_account),
-            'edit_account': self.edit_account,
+            'config': MetaConfig.get_solo(),
             'accounts': PlatformAccount.objects.all(),
             'webhook_url': request.build_absolute_uri(reverse('meta_connector:meta-webhook')),
         })
 
     def post(self, request):
-        action, account = request.POST.get('action'), self.edit_account
-        if action == 'config':
-            form = MetaConfigForm(request.POST, instance=MetaConfig.get_solo())
-            if not form.is_valid():
-                return self.get(request, config_form=form)
-            form.save()
-            messages.success(request, "Meta app settings saved.")
-        elif action == 'account':
-            form = PlatformAccountForm(request.POST, instance=account)
-            if not form.is_valid():
-                return self.get(request, account_form=form)
-            saved = form.save()
-            messages.success(request, f"Account '{saved.display_name}' saved. {form.token_note}".strip())
-        elif action == 'check_token' and account:
+        account_id = request.POST.get('account_id', '')
+        account = get_object_or_404(PlatformAccount, pk=account_id) if account_id.isdigit() else None
+        if request.POST.get('action') == 'check_token' and account:
             TokenService.refresh(account)
             level = messages.success if account.token_health == 'ok' else messages.warning
             level(request, f"Token for '{account.display_name}' checked: {account.token_health.upper()}. {account.token_error}".strip())
-        elif action == 'delete' and account:
+        return redirect('dashboard-settings')
+
+
+class MetaAppView(RoleRequiredMixin, View):
+    """The Meta app itself: App Secret (webhook signatures), verify token, Graph API version."""
+    role = edit_role = ADMIN
+
+    def get(self, request, form=None):
+        config = MetaConfig.get_solo()
+        return render(request, 'dashboard/meta_app.html', {
+            'config': config,
+            'form': form or MetaConfigForm(instance=config),
+            'webhook_url': request.build_absolute_uri(reverse('meta_connector:meta-webhook')),
+        })
+
+    def post(self, request):
+        form = MetaConfigForm(request.POST, instance=MetaConfig.get_solo())
+        if not form.is_valid():
+            return self.get(request, form=form)
+        form.save()
+        messages.success(request, "Meta app settings saved.")
+        return redirect('dashboard-settings')
+
+
+class AccountFormView(RoleRequiredMixin, View):
+    """Add or edit one WhatsApp / Instagram / Facebook account on its own page."""
+    role = edit_role = ADMIN
+
+    def get(self, request, pk=None, form=None):
+        account = get_object_or_404(PlatformAccount, pk=pk) if pk else None
+        initial = {'platform': request.GET['platform']} if request.GET.get('platform') in dict(PlatformAccount.PLATFORM_CHOICES) else None
+        return render(request, 'dashboard/account_form.html', {
+            'form': form or PlatformAccountForm(instance=account, initial=initial),
+            'account': account,
+            'webhook_url': request.build_absolute_uri(reverse('meta_connector:meta-webhook')),
+            'verify_token': MetaConfig.get_solo().verify_token,
+        })
+
+    def post(self, request, pk=None):
+        account = get_object_or_404(PlatformAccount, pk=pk) if pk else None
+        if request.POST.get('action') == 'delete' and account:
             if account.messages.exists() or account.contacts.exists():
                 # Keep message history: deactivate instead of cascading deletes.
                 account.is_active = False
@@ -83,26 +99,10 @@ class SettingsView(RoleRequiredMixin, View):
             else:
                 account.delete()
                 messages.success(request, "Account deleted.")
-        elif action == 'add_member':
-            form = TeamMemberForm(request.POST)
-            if not form.is_valid():
-                return self.get(request, team_form=form)
-            d = form.cleaned_data
-            user = User.objects.create_user(d['username'], password=d['password'], first_name=d['first_name'])
-            set_role(user, d['role'])
-            messages.success(request, f"Added {user.username} as {d['role']}.")
-            return redirect(reverse('dashboard-settings') + '#team')
-        elif action in ('set_role', 'toggle_active'):
-            user_id = request.POST.get('user_id', '')
-            member = get_object_or_404(User, pk=user_id if user_id.isdigit() else 0)
-            if member == request.user:
-                messages.warning(request, "You can't change your own role or access. Ask another admin.")
-            elif action == 'set_role' and request.POST.get('role') in ROLES:
-                set_role(member, request.POST['role'])
-                messages.success(request, f"{member.username} is now {request.POST['role']}.")
-            elif action == 'toggle_active':
-                member.is_active = not member.is_active
-                member.save(update_fields=['is_active'])
-                messages.success(request, f"{member.username} can {'now' if member.is_active else 'no longer'} sign in.")
-            return redirect(reverse('dashboard-settings') + '#team')
+            return redirect('dashboard-settings')
+        form = PlatformAccountForm(request.POST, instance=account)
+        if not form.is_valid():
+            return self.get(request, pk=pk, form=form)
+        saved = form.save()
+        messages.success(request, f"Account '{saved.display_name}' saved. {form.token_note}".strip())
         return redirect('dashboard-settings')

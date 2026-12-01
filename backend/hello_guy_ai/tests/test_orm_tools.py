@@ -37,7 +37,8 @@ def test_write_tools_require_confirmation():
     }
 
 
-def test_allowlist_and_permissions(user, settings):
+def test_allowlist_and_permissions(django_user_model, settings):
+    user = django_user_model.objects.create_user("noperm")  # no role: a Viewer may read the work apps
     assert call(user, "db_list_models") == []  # no view perm
     assert "permission to view" in call(user, "db_read", model="demo_crm.lead")
     user = grant(user, "view")

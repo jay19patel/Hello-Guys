@@ -10,7 +10,8 @@ from django.core.management import call_command
 from crm import services
 from crm.models import Activity, Customer, Opportunity, Service
 from hello_guy_ai.core.runtime import ToolContext, registered_tools, tool_context
-from hello_guy_ai.models import Message, Notification
+from core.models import GlobalNotification as Notification
+from hello_guy_ai.models import Message
 from hello_guy_ai.services import chat
 from meta_connector.models import Contact, PlatformAccount
 from meta_connector.roles import AGENT, set_role
@@ -45,7 +46,7 @@ def test_website_form_creates_customer_and_opportunity_and_alerts_the_team(clien
     assert (opp.title, opp.details, opp.source, opp.status) == ("New site", "Need an app", "website_form", "new")
     assert opp.form_type == "Project Inquiry Modal"
     assert (opp.customer.name, opp.customer.email, opp.customer.source) == ("Asha", "a@x.com", "website_form")
-    assert Notification.objects.get(user=agent).title == "New opportunity: Asha"
+    assert Notification.objects.filter(user=agent, title="New opportunity: Asha").exists()
 
 
 @pytest.mark.parametrize("payload", [
@@ -82,7 +83,7 @@ def test_same_person_on_another_channel_is_the_same_customer():
 def test_ai_opportunity_from_a_whatsapp_chat_links_contact_thread_and_service(bot):
     service = Service.objects.create(name="AI Chatbots")
     account = PlatformAccount.objects.create(platform="whatsapp", display_name="WA", phone_number_id="P1")
-    contact = Contact.objects.create(platform_account=account, platform_user_id="9199", name="Ravi")
+    contact = Contact.objects.create(platform_account=account, platform_user_id="9199", name="Ravi", phone="+919812345678")
     thread = chat.external_thread(bot, "website_assistant", f"whatsapp:{account.pk}:9199", "dm")
     run = chat.start_agent_run(bot, "website_assistant", "hi")
     with tool_context(ToolContext(user=bot, agent_key="website_assistant", run_id=run.pk, thread_id=thread.pk)):
@@ -91,6 +92,7 @@ def test_ai_opportunity_from_a_whatsapp_chat_links_contact_thread_and_service(bo
     opp = Opportunity.objects.get(reference=out["reference"])
     assert (opp.source, opp.thread, opp.service) == ("whatsapp", thread, service)
     assert list(opp.customer.contacts.all()) == [contact] and opp.customer.source == "whatsapp"
+    assert opp.customer.phone == "+919812345678"  # taken from the WhatsApp chat
 
 
 def test_failed_create_inquiry_can_be_retried_but_a_saved_one_cannot(bot):
@@ -98,11 +100,11 @@ def test_failed_create_inquiry_can_be_retried_but_a_saved_one_cannot(bot):
     run = chat.start_agent_run(bot, "website_assistant", "hi")
     tool = registered_tools()["create_inquiry"]
     with tool_context(ToolContext(user=bot, agent_key="website_assistant", run_id=run.pk, thread_id=thread.pk)):
-        first = tool.call({"name": "Asha", "email": "nope", "message": "Need a site"})
+        first = tool.call({"name": "Asha", "email": "nope", "phone": "+919812345678", "message": "Need a site"})
         Message.objects.create(thread=thread, run=run, role="tool", name="create_inquiry", content=first)
-        second = tool.call({"name": "Asha", "email": "asha@x.com", "message": "Need a site"})
+        second = tool.call({"name": "Asha", "email": "asha@x.com", "phone": "+919812345678", "message": "Need a site"})
         Message.objects.create(thread=thread, run=run, role="tool", name="create_inquiry", content=second)
-        third = tool.call({"name": "Asha", "email": "asha@x.com", "message": "Need a site"})
+        third = tool.call({"name": "Asha", "email": "asha@x.com", "phone": "+919812345678", "message": "Need a site"})
     assert first.startswith("Error:") and "reference" in second and third.startswith("Error: An inquiry was already submitted")
     assert Opportunity.objects.count() == 1
 

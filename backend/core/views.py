@@ -15,8 +15,9 @@ from config.views import HubPortalView  # noqa: F401  (the single hub view, moun
 from core import audit, briefs as core_briefs, follow_ups as global_followups, jobs as core_jobs, notifications as global_notifications
 from core.mixins import csv_response
 from core.models import AuditLog, Brief, BriefCategory, FollowUp, FollowUpChannel, GlobalNotification, JobRunLog
-from core.roles import ADMIN, AGENT, ROLES, VIEWER, RoleRequiredMixin, get_role, has_role, set_role, team
+from core.roles import ADMIN, AGENT, ROLE_HELP, ROLES, VIEWER, RoleRequiredMixin, get_role, has_role, set_role, team
 from core.safety import int_or, json_body, redirect_next, safe_url
+from hello_guy_ai.conf import ai_settings
 
 
 def _wants_json(request) -> bool:
@@ -764,47 +765,75 @@ class TeamRoleListView(CoreViewMixin, ListView):
         return qs
 
     def post(self, request, *args, **kwargs):
+        from django.contrib.auth.password_validation import validate_password
+        from django.core.exceptions import ValidationError
+        from django.core.validators import validate_email
+
         User = get_user_model()
         action = request.POST.get("action", "")
-        if action == "create-user":
-            username = (request.POST.get("username") or "").strip()
-            password = request.POST.get("password") or ""
-            email = (request.POST.get("email") or "").strip()
-            first_name = (request.POST.get("first_name") or "").strip()
-            last_name = (request.POST.get("last_name") or "").strip()
-            role = request.POST.get("role", VIEWER)
-            if not username or len(password) < 8:
-                messages.error(request, "Username and a password (min 8 chars) are required.")
-            elif User.objects.filter(username=username).exists():
-                messages.error(request, f"Username \"{username}\" already exists.")
-            elif role not in ROLES:
-                messages.error(request, "Pick a valid role.")
-            else:
+        email = (request.POST.get("email") or "").strip()
+        first_name = (request.POST.get("first_name") or "").strip()[:150]
+        last_name = (request.POST.get("last_name") or "").strip()[:150]
+        password = request.POST.get("password") or ""
+        try:
+            if email:
+                validate_email(email)
+            if action == "create-user":
+                username = (request.POST.get("username") or "").strip()
+                role = request.POST.get("role", "")
+                if not username:
+                    raise ValidationError("Username is required.")
+                if User.objects.filter(username__iexact=username).exists():
+                    raise ValidationError(f"Username \"{username}\" already exists.")
+                if role not in ROLES:
+                    raise ValidationError("Pick a valid role.")
+                validate_password(password, User(username=username, email=email, first_name=first_name))
                 u = User.objects.create_user(username=username, email=email, password=password, first_name=first_name, last_name=last_name)
                 set_role(u, role)
                 audit.log_event(request, app="core", action="user_created", target_label=f"{username} ({role})", target_url="/core/users/")
                 messages.success(request, f"Created user \"{username}\" with role {role}.")
-        elif action in ("set-role", "toggle-active"):
-            member = get_object_or_404(User, pk=int_or(request.POST.get("user_id"), 0))
-            if member == request.user:
-                messages.warning(request, "You cannot change your own role or active state.")
-            elif action == "set-role":
-                role = request.POST.get("role", "")
-                if role in ROLES:
-                    set_role(member, role)
-                    audit.log_event(request, app="core", action="role_changed", target_label=f"{member.username} -> {role}", target_url="/core/users/")
-                    messages.success(request, f"Updated {member.username} to {role}.")
-            elif action == "toggle-active":
-                member.is_active = not member.is_active
-                member.save(update_fields=["is_active"])
-                audit.log_event(
-                    request,
-                    app="core",
-                    action="user_status_changed",
-                    target_label=f"{member.username} ({'active' if member.is_active else 'inactive'})",
-                    target_url="/core/users/",
-                )
-                messages.success(request, f"{member.username} is now {'active' if member.is_active else 'inactive'}.")
+                return redirect("core:users")
+        except ValidationError as exc:
+            messages.error(request, " ".join(exc.messages))
+            return redirect("core:users")
+
+        member = get_object_or_404(User, pk=int_or(request.POST.get("user_id"), 0))
+        if member.get_username() == ai_settings.PUBLIC_USER:
+            messages.warning(request, "The website AI account is a system account; changing it would break website and WhatsApp chat.")
+        elif member == request.user and action in ("set-role", "toggle-active"):
+            messages.warning(request, "You cannot change your own role or active state.")
+        elif action == "set-role":
+            role = request.POST.get("role", "")
+            if role in ROLES:
+                set_role(member, role)
+                audit.log_event(request, app="core", action="role_changed", target_label=f"{member.username} -> {role}", target_url="/core/users/")
+                messages.success(request, f"Updated {member.username} to {role}.")
+        elif action == "toggle-active":
+            member.is_active = not member.is_active
+            member.save(update_fields=["is_active"])
+            audit.log_event(
+                request,
+                app="core",
+                action="user_status_changed",
+                target_label=f"{member.username} ({'active' if member.is_active else 'inactive'})",
+                target_url="/core/users/",
+            )
+            messages.success(request, f"{member.username} is now {'active' if member.is_active else 'inactive'}.")
+        elif action == "edit-user":
+            member.first_name, member.last_name, member.email = first_name, last_name, email
+            member.save(update_fields=["first_name", "last_name", "email"])
+            audit.log_event(request, app="core", action="user_updated", target_label=member.username, target_url="/core/users/")
+            messages.success(request, f"Saved {member.username}'s details.")
+        elif action == "reset-password":
+            try:
+                validate_password(password, member)
+            except ValidationError as exc:
+                messages.error(request, " ".join(exc.messages))
+                return redirect("core:users")
+            member.set_password(password)
+            member.save(update_fields=["password"])
+            audit.log_event(request, app="core", action="password_reset", target_label=member.username, target_url="/core/users/")
+            messages.success(request, f"New password set for {member.username}. Share it privately.")
         return redirect("core:users")
 
     def get_context_data(self, **kwargs):
@@ -813,6 +842,8 @@ class TeamRoleListView(CoreViewMixin, ListView):
             role_filter=self.request.GET.get("role", "").strip(),
             status_filter=self.request.GET.get("status", "").strip(),
             roles=ROLES,
+            role_help=ROLE_HELP,
+            system_username=ai_settings.PUBLIC_USER,
             **kwargs,
         )
         ctx["user_rows"] = [(u, get_role(u)) for u in ctx["users_list"]]

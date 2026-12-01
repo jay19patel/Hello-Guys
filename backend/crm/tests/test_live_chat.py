@@ -7,7 +7,8 @@ from django.core.management import call_command
 
 from hello_guy_ai.core import events
 from hello_guy_ai.core.runtime import ToolContext, registered_tools, tool_context
-from hello_guy_ai.models import Message, Notification, Run, Thread
+from core.models import GlobalNotification as Notification
+from hello_guy_ai.models import Message, Run, Thread
 from hello_guy_ai.services import chat
 from meta_connector.models import Contact, Message as MetaMessage, PlatformAccount
 from meta_connector.roles import AGENT, set_role

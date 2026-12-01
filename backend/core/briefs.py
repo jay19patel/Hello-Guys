@@ -434,6 +434,23 @@ def create_meeting_prep(
         for fu in pending_fu:
             plan_steps.append({"step": f"Confirm pending follow-up: {fu.title}", "priority": fu.priority})
 
+        from crm.models import Meeting
+        from pms.models import Task
+
+        last_mtg = (
+            Meeting.objects.filter(customer=customer, status=Meeting.Status.DONE).exclude(outcome="").order_by("-start_at").first()
+        )
+        if last_mtg:
+            points.append(f"Last meeting ({timezone.localtime(last_mtg.start_at):%d %b}) outcome: {last_mtg.outcome[:240]}")
+        overdue_tasks = list(
+            Task.objects.filter(project__customer=customer, due_date__lt=timezone.localdate())
+            .exclude(status__in=(Task.Status.DONE, Task.Status.CANCELLED))
+            .order_by("due_date")[:5]
+        )
+        metrics["overdue_tasks"] = len(overdue_tasks)
+        for t in overdue_tasks:
+            plan_steps.append({"step": f"Issue: overdue task [{t.code}] {t.title} (due {t.due_date:%d %b})", "priority": "urgent"})
+
     if opp is not None:
         plan_steps.append({"step": f"Align next stage & timeline for: {opp.title}", "priority": "high"})
         if opp.effective_value:
@@ -572,13 +589,13 @@ def create_project_brief(project, *, user=None, source: str = Brief.Source.MANUA
     """Build a project brief & next priority task checklist from PMS data."""
     from pms.models import Task
 
-    tasks = list(project.tasks.select_related("assignee").order_by("due_date", "position"))
+    tasks = list(project.tasks.select_related("assignee").order_by("due_date", "pk"))
     today = timezone.localdate()
     total = len(tasks)
     done_cnt = sum(1 for t in tasks if t.status == Task.Status.DONE)
     overdue = [t for t in tasks if t.due_date and t.due_date < today and t.status not in (Task.Status.DONE, Task.Status.CANCELLED)]
-    in_prog = [t for t in tasks if t.status == Task.Status.IN_PROGRESS]
-    todo = [t for t in tasks if t.status == Task.Status.TODO]
+    in_prog = [t for t in tasks if t.status in (Task.Status.WORKING, Task.Status.REVIEW)]
+    todo = [t for t in tasks if t.status == Task.Status.OPEN]
 
     points = [f"Progress: {done_cnt}/{total} task(s) completed ({project.get_status_display()})."]
     if overdue:

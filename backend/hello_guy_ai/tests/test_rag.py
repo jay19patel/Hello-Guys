@@ -14,7 +14,7 @@ else:
     needs_milvus = lambda f: f  # noqa: E731
 
 
-def fake_embed(texts):
+def fake_embed(texts, kind="document"):
     """Deterministic 8-dim vectors: same text -> same vector."""
     return [[b / 255 + 0.01 for b in hashlib.sha256(t.lower().encode()).digest()[:8]] for t in texts]
 
@@ -109,6 +109,19 @@ def test_admin_embedding_model_is_used_with_its_key(monkeypatch):
 
 
 @pytest.mark.django_db
+def test_embedding_task_prefixes_are_added_and_not_sent_to_litellm(monkeypatch):
+    LLMModel.objects.create(name="Nomic", kind=LLMModel.Kind.EMBEDDING, model_id="ollama/nomic-embed-text",
+                            is_default=True, params={"query_prefix": "search_query: ", "document_prefix": "search_document: "})
+    sent = []
+    monkeypatch.setattr(rag.litellm, "embedding", lambda **kw: sent.append(kw) or type(
+        "R", (), {"data": [{"embedding": [0.1]} for _ in kw["input"]]})())
+    rag.embed_texts(["Our services"])
+    rag.embed_texts(["what do you do?"], kind="query")
+    assert [kw["input"] for kw in sent] == [["search_document: Our services"], ["search_query: what do you do?"]]
+    assert not any("query_prefix" in kw or "document_prefix" in kw for kw in sent)
+
+
+@pytest.mark.django_db
 @needs_milvus
 def test_each_embedding_model_gets_its_own_collection_sized_by_its_vectors(tmp_path):
     uri = str(tmp_path / "m.db")
@@ -162,7 +175,7 @@ def test_probe_command_shows_scores_and_checks_expectations(monkeypatch, tmp_pat
     Document.objects.create(knowledge_base=kb, title="AI chatbots", content="LLM assistants", status="ready")
     vectors = {"ERPNext setup": [1, 0], "LLM assistants": [0, 1], "erp?": [0.9, 0.1], "bots?": [0.1, 0.9]}
     monkeypatch.setattr(
-        "hello_guy_ai.management.commands.hello_guy_rag_probe.embed_texts", lambda texts: [vectors[t] for t in texts]
+        "hello_guy_ai.management.commands.hello_guy_rag_probe.embed_texts", lambda texts, kind="document": [vectors[t] for t in texts]
     )
     questions = tmp_path / "q.txt"
     questions.write_text("erp? => ERP services\n# comment\nbots? => ERP services\n")

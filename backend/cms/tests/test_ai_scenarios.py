@@ -74,6 +74,7 @@ def test_website_chat_inquiry_with_exact_meeting_date_and_time(
             {
                 "name": "Aarav",
                 "email": "aarav@example.com",
+                "phone": "+919812345678",
                 "message": "Interested in AI Chatbots and Web Development. Can we meet on 24 December at 5 PM?",
                 "service": "AI Chatbots, Web Development",
                 "preferred_date": "2026-12-24",
@@ -130,6 +131,7 @@ def test_website_chat_date_without_time_schedules_reminder_day_before(
             {
                 "name": "Meera",
                 "email": "meera@example.com",
+                "phone": "+919812345678",
                 "message": "Interested in AI Chatbots. Can we have a meeting on 24 December?",
                 "service": "AI Chatbots",
                 "preferred_date": "2026-12-24",
@@ -172,6 +174,7 @@ def test_date_without_time_when_day_before_passed_schedules_same_day(team_and_bo
                 {
                     "name": "Karan",
                     "email": "karan@example.com",
+                    "phone": "+919812345678",
                     "message": "Need a demo tomorrow 24 Dec",
                     "preferred_date": "2026-12-24",
                     "preferred_time": "",

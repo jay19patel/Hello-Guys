@@ -1,0 +1,93 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Meta app · Hello Guys{% endblock %}
+
+{% block content %}
+<div class="flex flex-col gap-6">
+
+<header class="flex flex-col gap-2">
+    <a href="{% url 'dashboard-settings' %}" class="text-[13px] text-muted hover:text-ink self-start"><i class="fa-solid fa-arrow-left text-[11px]"></i> Settings</a>
+    <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight">Meta app</h1>
+    <p class="text-muted">One Meta developer app connects all your WhatsApp, Instagram and Facebook accounts. Set it up once.</p>
+</header>
+
+{% if form.non_field_errors %}
+<div class="rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-[13.5px] text-bad flex items-start gap-2.5" role="alert">
+    <i class="fa-solid fa-circle-exclamation mt-0.5 shrink-0"></i><span>{{ form.non_field_errors|join:" " }}</span>
+</div>
+{% endif %}
+
+<div class="grid lg:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
+<form method="post" class="flex flex-col gap-5">
+    {% csrf_token %}
+
+    <!-- 1. Secret -->
+    <section class="card p-5 flex flex-col gap-4" aria-labelledby="step-secret">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="step-secret" class="font-display text-[16px] font-semibold"><span class="text-muted">1.</span> App Secret</h2>
+            {% if config.app_secret %}
+            <span class="pill bg-ok/10 text-ok"><i class="fa-solid fa-shield-halved"></i> Saved · webhooks verified</span>
+            {% else %}
+            <span class="pill bg-warn/10 text-warn"><i class="fa-solid fa-triangle-exclamation"></i> Not set · webhooks NOT verified</span>
+            {% endif %}
+        </div>
+        <p class="text-[13px] text-muted">With the secret, the server checks every incoming webhook really came from Meta and rejects fakes.</p>
+        <ol class="list-decimal pl-5 text-[13px] text-muted space-y-1">
+            <li>Open <a href="https://developers.facebook.com/apps/" target="_blank" rel="noopener" class="text-accent hover:underline">Meta for Developers</a> → your app.</li>
+            <li><b class="text-ink">App settings → Basic</b> → App secret → <b class="text-ink">Show</b>, and copy it.</li>
+        </ol>
+        {% include "components/_field.html" with field=form.new_app_secret %}
+        {% if config.app_secret %}{% include "components/_field.html" with field=form.clear_app_secret %}{% endif %}
+    </section>
+
+    <!-- 2. Webhook -->
+    <section class="card p-5 flex flex-col gap-4" aria-labelledby="step-webhook">
+        <h2 id="step-webhook" class="font-display text-[16px] font-semibold"><span class="text-muted">2.</span> Webhook</h2>
+        <p class="text-[13px] text-muted">Meta sends every new message to the Callback URL on the right. When you add it in Meta, Meta asks for this verify token to confirm the URL is yours.</p>
+        {% include "components/_field.html" with field=form.verify_token %}
+    </section>
+
+    <!-- 3. Other -->
+    <section class="card p-5 grid sm:grid-cols-2 gap-4" aria-labelledby="step-other">
+        <h2 id="step-other" class="sm:col-span-2 font-display text-[16px] font-semibold"><span class="text-muted">3.</span> Other</h2>
+        {% include "components/_field.html" with field=form.app_name %}
+        {% include "components/_field.html" with field=form.graph_api_version %}
+        {% include "components/_field.html" with field=form.webhook_log_retention_days %}
+    </section>
+
+    <div class="flex items-center justify-end gap-2">
+        <a href="{% url 'dashboard-settings' %}" class="btn btn-ghost">Cancel</a>
+        <button class="btn btn-primary"><i class="fa-solid fa-check"></i> Save Meta app</button>
+    </div>
+</form>
+
+<aside class="flex flex-col gap-4 lg:sticky lg:top-20">
+    <section class="card p-5 flex flex-col gap-3" aria-labelledby="paste-title">
+        <h2 id="paste-title" class="font-display text-[15px] font-semibold">Paste these in Meta</h2>
+        <p class="text-[12.5px] text-muted">Meta app → WhatsApp / Instagram / Messenger → <b class="text-ink">Configuration → Webhook → Edit</b>. Then subscribe to <b class="text-ink">messages</b>.</p>
+        <div class="flex flex-col gap-1">
+            <span class="caps">Callback URL</span>
+            <div class="flex items-start gap-2">
+                <code id="webhookUrl" class="flex-1 min-w-0 break-all font-mono text-[12.5px]">{{ webhook_url }}</code>
+                <button type="button" onclick="copyText('webhookUrl', this)" class="btn btn-ghost btn-sm shrink-0" aria-label="Copy callback URL"><i class="fa-regular fa-copy"></i></button>
+            </div>
+        </div>
+        <div class="flex flex-col gap-1">
+            <span class="caps">Verify token (saved)</span>
+            <div class="flex items-start gap-2">
+                <code id="verifyToken" class="flex-1 min-w-0 break-all font-mono text-[12.5px]">{{ config.verify_token }}</code>
+                <button type="button" onclick="copyText('verifyToken', this)" class="btn btn-ghost btn-sm shrink-0" aria-label="Copy verify token"><i class="fa-regular fa-copy"></i></button>
+            </div>
+        </div>
+        {% if 'localhost' in webhook_url or '127.0.0.1' in webhook_url %}
+        <p class="text-[12px] text-warn"><i class="fa-solid fa-triangle-exclamation"></i> Meta cannot reach localhost. Open this page through your ngrok URL to get a public callback URL.</p>
+        {% endif %}
+    </section>
+    <section class="card p-5 flex flex-col gap-2" aria-labelledby="next-title">
+        <h2 id="next-title" class="font-display text-[15px] font-semibold">Next</h2>
+        <p class="text-[12.5px] text-muted">Connect the WhatsApp number, Instagram account or Facebook Page that should use this app.</p>
+        <a href="{% url 'dashboard-account-new' %}" class="btn btn-ghost btn-sm self-start"><i class="fa-solid fa-plus"></i> Connect an account</a>
+    </section>
+</aside>
+</div>
+</div>
+{% endblock %}

@@ -38,7 +38,7 @@ def test_notify_helpers_and_endpoints(client, django_user_model):
 
     # Authenticated API for staff_a
     client.force_login(staff_a)
-    assert client.get(reverse("core:notifications-unread-count")).json() == {"count": 2, "followups_due": 0}
+    assert client.get(reverse("core:notifications-unread-count")).json() == {"count": 2, "followups_due": 0, "followups_count": 0}
     res = client.get(reverse("core:notifications")).json()
     assert res["unread_count"] == 2 and len(res["items"]) == 2
 
@@ -207,17 +207,6 @@ def test_public_follow_up_tool_is_restricted(django_user_model, monkeypatch):
         fn(title="x", hours_from_now=0)
 
 
-def test_ai_notification_bridges_to_global_notification_bell(django_user_model, django_capture_on_commit_callbacks):
-    from hello_guy_ai.services import reminders as ai_reminders
-
-    user = _agent(django_user_model, "bellbridge")
-    with django_capture_on_commit_callbacks(execute=True):
-        ai_reminders.notify(user, "Weekly report ready", body="All metrics updated")
-    gn = GlobalNotification.objects.filter(user=user, category="ai").get()
-    assert gn.title == "Weekly report ready"
-    assert gn.body == "All metrics updated"
-
-
 def test_followup_today_priority_filters_tomorrow_snooze_and_quick_search(client, django_user_model):
     from crm.models import Customer, Opportunity
 
@@ -226,7 +215,9 @@ def test_followup_today_priority_filters_tomorrow_snooze_and_quick_search(client
     opp = Opportunity.objects.create(customer=cust, title="ERP rollout")
     today_fu = followups.schedule_follow_up(
         title="Call Kiran today",
-        due_at=timezone.now() + timedelta(minutes=20),
+        # +20 min, but never past local midnight (the test ran flaky after 23:40)
+        due_at=min(timezone.now() + timedelta(minutes=20),
+                   timezone.localtime().replace(hour=23, minute=59, second=59, microsecond=0)),
         priority=FollowUp.Priority.URGENT,
         assigned_to=agent,
         created_by=agent,

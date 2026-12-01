@@ -5,8 +5,8 @@ from django.contrib.auth import views as auth_views
 from rest_framework.authtoken.views import ObtainAuthToken
 from rest_framework.throttling import ScopedRateThrottle
 from meta_connector.views import (
-    AccountDetailView, ApprovalActionView, ApprovalQueueView, ContactDetailView,
-    DashboardIndexView, SettingsView, WebhookActionsView,
+    AccountDetailView, AccountFormView, ApprovalActionView, ApprovalQueueView, ContactDetailView,
+    DashboardIndexView, MetaAppView, SettingsView, WebhookActionsView,
 )
 
 
@@ -24,6 +24,9 @@ urlpatterns = [
     path('meta/login/', auth_views.LoginView.as_view(template_name='dashboard/login.html', redirect_authenticated_user=True), name='dashboard-login'),
     path('meta/logout/', auth_views.LogoutView.as_view(), name='dashboard-logout'),
     path('meta/settings/', SettingsView.as_view(), name='dashboard-settings'),
+    path('meta/settings/app/', MetaAppView.as_view(), name='dashboard-meta-app'),
+    path('meta/settings/accounts/new/', AccountFormView.as_view(), name='dashboard-account-new'),
+    path('meta/settings/accounts/<int:pk>/edit/', AccountFormView.as_view(), name='dashboard-account-edit'),
     path('meta/webhooks/', WebhookActionsView.as_view(), name='dashboard-webhooks'),
     path('meta/accounts/<int:pk>/', AccountDetailView.as_view(), name='dashboard-account'),
     path('meta/insights/', RedirectView.as_view(pattern_name='dashboard', query_string=True), name='dashboard-insights'),

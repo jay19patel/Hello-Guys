@@ -21,9 +21,4 @@ class DemoAssistant(AIAssistant):
         "db_create",
         "db_update",
         "db_delete",
-        "create_reminder",
-        "list_reminders",
-        "update_reminder",
-        "cancel_reminder",
-        "list_notifications",
     ]

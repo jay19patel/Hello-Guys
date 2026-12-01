@@ -86,7 +86,7 @@ def test_ai_stays_quiet_for_reactions_and_while_a_human_handles_the_chat(account
 
 
 def test_team_is_alerted_when_the_ai_cannot_answer(account, monkeypatch, django_user_model):
-    from hello_guy_ai.models import Notification
+    from core.models import GlobalNotification as Notification
     from meta_connector.roles import AGENT, set_role
 
     agent = django_user_model.objects.create_user("agent")

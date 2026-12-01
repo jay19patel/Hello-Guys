@@ -40,8 +40,8 @@ class Command(BaseCommand):
         chunks = self._chunks(kb)
         if not chunks:
             raise CommandError("No documents with text to probe")
-        vectors = embed_texts([text for _, text in chunks] + [q for q, _ in cases])
-        doc_vectors, question_vectors = vectors[: len(chunks)], vectors[len(chunks) :]
+        doc_vectors = embed_texts([text for _, text in chunks])
+        question_vectors = embed_texts([q for q, _ in cases], kind="query")
         threshold = embedding_min_score()
         self.stdout.write(f"Model: {embedding_config()[0]} | min similarity: {threshold} | {len(chunks)} chunks\n")
 

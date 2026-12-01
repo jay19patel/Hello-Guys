@@ -20,7 +20,13 @@ class LLMModel(models.Model):
     api_base = models.URLField(blank=True)
     # Fernet-encrypted (hello_guy_ai.crypto); set via the admin form, never shown back.
     api_key = models.TextField(blank=True)
-    params = models.JSONField(default=dict, blank=True, help_text="Extra litellm.completion kwargs")
+    params = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Extra litellm kwargs, e.g. Ollama chat {"think": false, "num_ctx": 16384, "keep_alive": "30m"}. '
+        'Embedding only: "query_prefix" / "document_prefix" (nomic-embed-text: "search_query: " / '
+        '"search_document: "); set them before indexing, as changing them needs a re-index.',
+    )
     min_score = models.FloatField(
         "Min similarity",
         null=True,

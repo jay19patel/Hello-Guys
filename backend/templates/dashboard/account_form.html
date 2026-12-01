@@ -1,0 +1,146 @@
+{% extends "dashboard/base.html" %}
+{% block title %}{% if account %}Edit {{ account.display_name }}{% else %}Connect an account{% endif %} · Hello Guys{% endblock %}
+
+{% block content %}
+<div x-data="{ platform: '{{ form.platform.value|default:'whatsapp' }}' }" class="flex flex-col gap-6">
+
+<header class="flex flex-col gap-2">
+    <a href="{% url 'dashboard-settings' %}" class="text-[13px] text-muted hover:text-ink self-start"><i class="fa-solid fa-arrow-left text-[11px]"></i> Settings</a>
+    <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight">{% if account %}Edit “{{ account.display_name }}”{% else %}Connect an account{% endif %}</h1>
+    <p class="text-muted">Connect a WhatsApp number, Instagram account or Facebook Page so its messages arrive in the inbox and the AI can reply.</p>
+</header>
+
+{% if form.non_field_errors %}
+<div class="rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-[13.5px] text-bad flex items-start gap-2.5" role="alert">
+    <i class="fa-solid fa-circle-exclamation mt-0.5 shrink-0"></i><span>{{ form.non_field_errors|join:" " }}</span>
+</div>
+{% endif %}
+
+<div class="grid lg:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
+<form method="post" class="flex flex-col gap-5" novalidate>
+    {% csrf_token %}
+
+    <!-- 1. Platform -->
+    <section class="card p-5 flex flex-col gap-4" aria-labelledby="step-platform">
+        <h2 id="step-platform" class="font-display text-[16px] font-semibold"><span class="text-muted">1.</span> Which account?</h2>
+        <div class="grid sm:grid-cols-3 gap-3" role="radiogroup">
+            {% for choice in form.platform %}
+            <label class="relative flex flex-col items-center gap-2 p-4 rounded-xl border cursor-pointer text-center transition-colors"
+                   :class="platform === '{{ choice.data.value }}' ? 'border-accent bg-accent/5' : 'border-line hover:bg-subtle/60'">
+                <input type="radio" name="{{ choice.data.name }}" value="{{ choice.data.value }}" class="sr-only"
+                       {% if choice.data.selected %}checked{% endif %} @change="platform = $event.target.value">
+                <span class="text-[26px] {% if choice.data.value == 'whatsapp' %}text-wa{% elif choice.data.value == 'instagram' %}text-ig{% else %}text-[#0084FF]{% endif %}">
+                    <i class="fa-brands {% if choice.data.value == 'whatsapp' %}fa-whatsapp{% elif choice.data.value == 'instagram' %}fa-instagram{% else %}fa-facebook-messenger{% endif %}"></i>
+                </span>
+                <span class="text-[13.5px] font-semibold">{{ choice.choice_label }}</span>
+            </label>
+            {% endfor %}
+        </div>
+        {% for error in form.platform.errors %}<p class="text-[12.5px] text-bad">{{ error }}</p>{% endfor %}
+        {% include "components/_field.html" with field=form.display_name %}
+    </section>
+
+    <!-- 2. ID -->
+    <section class="card p-5 flex flex-col gap-4" aria-labelledby="step-id">
+        <h2 id="step-id" class="font-display text-[16px] font-semibold"><span class="text-muted">2.</span> Account ID from Meta</h2>
+
+        <div x-show="platform === 'whatsapp'" x-cloak class="flex flex-col gap-3">
+            <ol class="list-decimal pl-5 text-[13px] text-muted space-y-1">
+                <li>Open <a href="https://developers.facebook.com/apps/" target="_blank" rel="noopener" class="text-accent hover:underline">Meta for Developers</a> → your app.</li>
+                <li>Go to <b class="text-ink">WhatsApp → API Setup</b>.</li>
+                <li>Under your phone number, copy <b class="text-ink">Phone number ID</b>.</li>
+            </ol>
+            {% include "components/_field.html" with field=form.phone_number_id %}
+        </div>
+
+        <div x-show="platform !== 'whatsapp'" x-cloak class="flex flex-col gap-3">
+            <ol x-show="platform === 'instagram'" class="list-decimal pl-5 text-[13px] text-muted space-y-1">
+                <li>The Instagram account must be a <b class="text-ink">Business or Creator</b> account linked to a Facebook Page.</li>
+                <li>In your Meta app open <b class="text-ink">Instagram → API setup with Facebook login</b>.</li>
+                <li>Copy the <b class="text-ink">Instagram Business Account ID</b> (or ask the Graph API Explorer for <code>me/accounts?fields=instagram_business_account</code>).</li>
+            </ol>
+            <ol x-show="platform === 'facebook'" x-cloak class="list-decimal pl-5 text-[13px] text-muted space-y-1">
+                <li>Open your Facebook Page → <b class="text-ink">About → Page transparency</b>.</li>
+                <li>Copy the <b class="text-ink">Page ID</b>.</li>
+            </ol>
+            {% include "components/_field.html" with field=form.instagram_id %}
+        </div>
+    </section>
+
+    <!-- 3. Token -->
+    <section class="card p-5 flex flex-col gap-4" aria-labelledby="step-token">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="step-token" class="font-display text-[16px] font-semibold"><span class="text-muted">3.</span> Access token</h2>
+            {% if account %}
+            {% with h=account.token_health %}
+            <span class="pill {% if h == 'ok' %}bg-ok/10 text-ok{% elif h == 'expiring' or h == 'unknown' %}bg-warn/10 text-warn{% else %}bg-bad/10 text-bad{% endif %}">
+                {% if h == 'ok' %}<i class="fa-solid fa-circle-check"></i> Current token valid{% elif h == 'expiring' %}Current token expiring{% elif h == 'unknown' %}Current token not checked{% elif h == 'missing' %}No token saved{% else %}Current token {{ h }}{% endif %}
+            </span>
+            {% endwith %}
+            {% endif %}
+        </div>
+        <ol class="list-decimal pl-5 text-[13px] text-muted space-y-1">
+            <li>Best: <b class="text-ink">Business Settings → System users</b> → Generate token for your app, with
+                <span x-show="platform === 'whatsapp'"><code>whatsapp_business_messaging</code>, <code>whatsapp_business_management</code></span><span x-show="platform === 'instagram'" x-cloak><code>instagram_basic</code>, <code>instagram_manage_messages</code>, <code>instagram_manage_comments</code>, <code>pages_manage_metadata</code></span><span x-show="platform === 'facebook'" x-cloak><code>pages_messaging</code>, <code>pages_manage_metadata</code>, <code>pages_read_engagement</code></span>.</li>
+            <li>Or paste a User token from the Graph API Explorer: it is changed into a Page token that never expires.</li>
+        </ol>
+        {% include "components/_field.html" with field=form.raw_access_token %}
+        {% if account %}<p class="text-[12.5px] text-muted -mt-2"><i class="fa-solid fa-lock text-[11px]"></i> Leave blank to keep the saved token.</p>{% endif %}
+    </section>
+
+    <!-- 4. AI -->
+    <section class="card p-5 flex flex-col gap-3" aria-labelledby="step-ai">
+        <h2 id="step-ai" class="font-display text-[16px] font-semibold"><span class="text-muted">4.</span> Replies &amp; status</h2>
+        {% include "components/_field.html" with field=form.ai_auto_reply %}
+        {% include "components/_field.html" with field=form.ai_require_approval %}
+        {% include "components/_field.html" with field=form.is_active %}
+        <details class="mt-1">
+            <summary class="text-[13px] text-muted cursor-pointer select-none">Advanced</summary>
+            <div class="mt-3">{% include "components/_field.html" with field=form.verify_token %}</div>
+        </details>
+    </section>
+
+    <div class="flex items-center justify-end gap-2">
+        <a href="{% url 'dashboard-settings' %}" class="btn btn-ghost">Cancel</a>
+        <button class="btn btn-primary"><i class="fa-solid fa-check"></i> {% if account %}Save changes{% else %}Connect account{% endif %}</button>
+    </div>
+</form>
+
+<aside class="flex flex-col gap-4 lg:sticky lg:top-20">
+    <section class="card p-5 flex flex-col gap-3" aria-labelledby="webhook-title">
+        <h2 id="webhook-title" class="font-display text-[15px] font-semibold">Then: point Meta's webhook here</h2>
+        <p class="text-[12.5px] text-muted">Meta app → <span x-text="platform === 'whatsapp' ? 'WhatsApp' : (platform === 'instagram' ? 'Instagram' : 'Messenger')">WhatsApp</span> → Configuration → Webhook. Subscribe to <b class="text-ink">messages</b>.</p>
+        <div class="flex flex-col gap-1">
+            <span class="caps">Callback URL</span>
+            <div class="flex items-start gap-2">
+                <code id="webhookUrl" class="flex-1 min-w-0 break-all font-mono text-[12.5px]">{{ webhook_url }}</code>
+                <button type="button" onclick="copyText('webhookUrl', this)" class="btn btn-ghost btn-sm shrink-0" aria-label="Copy callback URL"><i class="fa-regular fa-copy"></i></button>
+            </div>
+        </div>
+        <div class="flex flex-col gap-1">
+            <span class="caps">Verify token</span>
+            <div class="flex items-start gap-2">
+                <code id="verifyToken" class="flex-1 min-w-0 break-all font-mono text-[12.5px]">{{ verify_token }}</code>
+                <button type="button" onclick="copyText('verifyToken', this)" class="btn btn-ghost btn-sm shrink-0" aria-label="Copy verify token"><i class="fa-regular fa-copy"></i></button>
+            </div>
+        </div>
+        {% if 'localhost' in webhook_url or '127.0.0.1' in webhook_url %}
+        <p class="text-[12px] text-warn"><i class="fa-solid fa-triangle-exclamation"></i> Meta cannot reach localhost. Open this page through your ngrok URL to get a public callback URL.</p>
+        {% endif %}
+    </section>
+
+    {% if account %}
+    <section class="card p-5 flex flex-col gap-3 border-bad/30" aria-labelledby="danger-title">
+        <h2 id="danger-title" class="font-display text-[15px] font-semibold text-bad">Delete account</h2>
+        <p class="text-[12.5px] text-muted">Accounts with messages or contacts are deactivated instead, so history is kept.</p>
+        <form method="post" onsubmit="return confirm('Delete this account? Accounts with message history are deactivated instead.');">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="delete">
+            <button class="btn btn-ghost btn-sm text-bad hover:bg-bad/10"><i class="fa-regular fa-trash-can"></i> Delete account</button>
+        </form>
+    </section>
+    {% endif %}
+</aside>
+</div>
+</div>
+{% endblock %}

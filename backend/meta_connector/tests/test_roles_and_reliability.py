@@ -35,7 +35,7 @@ class RoleTests(TestCase):
 
     def test_set_role_groups_and_admin_access(self):
         u = make_user('a', AGENT)
-        self.assertEqual((get_role(u), u.is_staff), (AGENT, False))
+        self.assertEqual((get_role(u), u.is_staff, u.is_superuser), (AGENT, True, False))  # the team: AI agents, alerts
         set_role(u, ADMIN)
         u = User.objects.get(pk=u.pk)
         self.assertEqual((get_role(u), u.is_staff, u.is_superuser), (ADMIN, True, True))
@@ -81,30 +81,6 @@ class RoleTests(TestCase):
         self.assertRedirects(resp, reverse('dashboard'), fetch_redirect_response=False)
         self.client.logout()
         self.assertContains(self.client.post(reverse('dashboard-login'), {'username': 'jay', 'password': 'bad'}), 'Wrong username or password')
-
-
-class TeamTests(TestCase):
-    def setUp(self):
-        self.admin = User.objects.create_superuser('boss', password='pw')
-        self.client.force_login(self.admin)
-        self.url = reverse('dashboard-settings')
-
-    def test_add_member_change_role_and_remove_access(self):
-        self.client.post(self.url, {'action': 'add_member', 'username': 'riya', 'first_name': 'Riya', 'password': 'Str0ng-pass!', 'role': AGENT})
-        riya = User.objects.get(username='riya')
-        self.assertEqual(get_role(riya), AGENT)
-        self.client.post(self.url, {'action': 'set_role', 'user_id': riya.pk, 'role': VIEWER})
-        self.assertEqual(get_role(User.objects.get(pk=riya.pk)), VIEWER)
-        self.client.post(self.url, {'action': 'toggle_active', 'user_id': riya.pk})
-        self.assertFalse(User.objects.get(pk=riya.pk).is_active)
-        self.assertContains(self.client.get(self.url), 'Riya')
-
-    def test_weak_password_and_self_change_are_refused(self):
-        resp = self.client.post(self.url, {'action': 'add_member', 'username': 'x', 'password': '12345678', 'role': AGENT})
-        self.assertFalse(User.objects.filter(username='x').exists())
-        self.assertContains(resp, 'too common')
-        self.client.post(self.url, {'action': 'set_role', 'user_id': self.admin.pk, 'role': VIEWER}, follow=True)
-        self.assertEqual(get_role(User.objects.get(pk=self.admin.pk)), ADMIN)
 
 
 class SentByTests(TestCase):

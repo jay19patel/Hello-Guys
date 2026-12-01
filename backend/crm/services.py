@@ -218,8 +218,9 @@ def set_status(
 
 
 @transaction.atomic
-def convert_opportunity_to_project(opportunity: Opportunity, user=None):
-    """Create a linked PMS delivery Project (with starter tasks) from a CRM Opportunity."""
+def convert_opportunity_to_project(opportunity: Opportunity, user=None, milestones: list[dict] | None = None):
+    """Create a linked PMS delivery Project from a CRM Opportunity, with `milestones` as top-level
+    milestone tasks ({title, description, due_date: date, hours}) or four starter milestones."""
     from pms.models import Project, Task
 
     existing = opportunity.pms_projects.order_by("pk").first()
@@ -241,14 +242,22 @@ def convert_opportunity_to_project(opportunity: Opportunity, user=None):
     if owner:
         project.members.add(owner)
 
-    starter_titles = [
-        ("Kickoff & Requirements", Task.Priority.HIGH),
-        ("Architecture & Design", Task.Priority.MEDIUM),
-        ("Implementation & Testing", Task.Priority.MEDIUM),
-        ("Client Handover & Launch", Task.Priority.MEDIUM),
+    milestones = milestones or [
+        {"title": "Kickoff & Requirements", "priority": Task.Priority.HIGH},
+        {"title": "Architecture & Design"},
+        {"title": "Implementation & Testing"},
+        {"title": "Client Handover & Launch"},
     ]
-    for title, prio in starter_titles:
-        Task.objects.create(project=project, title=title, priority=prio, assignee=owner)
+    for m in milestones:  # is_group: the team adds its own subtasks under each milestone
+        Task.objects.create(
+            project=project, title=m["title"][:255], description=m.get("description", ""), is_group=True,
+            priority=m.get("priority", Task.Priority.MEDIUM), assignee=owner, due_date=m.get("due_date"),
+            expected_hours=m.get("hours") or Decimal("0.00"),
+        )
+    due_dates = [m["due_date"] for m in milestones if m.get("due_date")]
+    if due_dates:
+        project.due_date = max(due_dates)
+        project.save(update_fields=["due_date", "updated_at"])
 
     add_note(
         user=user if getattr(user, "is_authenticated", False) else None,

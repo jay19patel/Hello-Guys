@@ -30,7 +30,7 @@
         <div class="flex flex-col text-center"><span class="font-display text-[20px] font-bold tabular-nums">{{ profile.followers_count|default:0 }}</span><span class="caps">Followers</span></div>
         <div class="flex flex-col text-center"><span class="font-display text-[20px] font-bold tabular-nums">{{ profile.follows_count|default:0 }}</span><span class="caps">Following</span></div>
         <a href="https://www.instagram.com/{{ profile.username }}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" title="Open on Instagram" aria-label="Open on Instagram"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>
-        {% if is_admin %}<a href="{% url 'dashboard-settings' %}?edit={{ account.pk }}" class="btn btn-ghost btn-sm" title="Edit account in settings"><i class="fa-solid fa-sliders"></i> Edit</a>{% endif %}
+        {% if is_admin %}<a href="{% url 'dashboard-account-edit' account.pk %}" class="btn btn-ghost btn-sm" title="Edit account in settings"><i class="fa-solid fa-sliders"></i> Edit</a>{% endif %}
     </div>
 </header>
 {% else %}
@@ -62,7 +62,7 @@
     </div>
     {% if is_admin %}
     <div class="flex items-center gap-2 shrink-0">
-        <a href="{% url 'dashboard-settings' %}?edit={{ account.pk }}" class="btn btn-ghost btn-sm">
+        <a href="{% url 'dashboard-account-edit' account.pk %}" class="btn btn-ghost btn-sm">
             <i class="fa-solid fa-sliders"></i> Edit Credentials
         </a>
     </div>
@@ -71,7 +71,7 @@
 {% if profile_error %}
 <div class="rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-[13.5px]">
     <b>Could not load Meta profile.</b> Meta said: {{ profile_error }}
-    <div class="text-muted mt-1">Check the account credentials in <a href="{% url 'dashboard-settings' %}?edit={{ account.pk }}" class="text-accent underline font-medium">Settings → Edit Account</a>.</div>
+    <div class="text-muted mt-1">Check the account credentials in <a href="{% url 'dashboard-account-edit' account.pk %}" class="text-accent underline font-medium">Settings → Edit Account</a>.</div>
 </div>
 {% endif %}
 {% endif %}

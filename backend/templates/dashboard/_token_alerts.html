@@ -15,7 +15,7 @@
                 {% endif %}
                 {% if acc.missing_scopes %}Missing permissions: <code class="text-[12.5px] bg-surface px-1.5 py-0.5 rounded">{{ acc.missing_scopes|join:", " }}</code>.{% endif %}
             </span>
-            {% if is_admin %}<a href="{% url 'dashboard-settings' %}?edit={{ acc.pk }}#account-form" class="btn btn-ghost btn-sm shrink-0 self-start sm:self-auto">Fix token</a>
+            {% if is_admin %}<a href="{% url 'dashboard-account-edit' acc.pk %}" class="btn btn-ghost btn-sm shrink-0 self-start sm:self-auto">Fix token</a>
             {% else %}<span class="text-[13px] text-muted shrink-0">Ask an admin to fix it</span>{% endif %}
         </li>
         {% endfor %}

@@ -2,6 +2,7 @@
 # Unified launcher for Hello Guys:
 #   Default (Docker mode): Starts host MLX Whisper STT (:8090) + `docker compose up --build`
 #   Local mode (`./run.sh --local`): Runs Redis, Django, Dramatiq, Scheduler, Sync & MLX STT locally
+#   Public HTTPS URL: set NGROK_DOMAIN=your-name.ngrok-free.dev in .env (or the shell) to also start an ngrok tunnel
 # Usage: ./run.sh   (Ctrl+C stops everything cleanly)
 set -euo pipefail
 
@@ -14,6 +15,7 @@ if [ "${1:-}" = "--local" ]; then
 fi
 
 cd "$ROOT"
+NGROK_DOMAIN="${NGROK_DOMAIN:-$(grep -E '^NGROK_DOMAIN=' .env 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"' || true)}"
 
 # 1. Ensure local .venv exists (needed for host MLX Whisper STT on Apple Silicon)
 if [ ! -x "$PY" ]; then
@@ -22,10 +24,14 @@ if [ ! -x "$PY" ]; then
 fi
 
 MLX_PID=""
+NGROK_PID=""
 cleanup() {
   trap - EXIT INT TERM
   echo
   echo "▶ Stopping…"
+  if [ -n "$NGROK_PID" ] && kill -0 "$NGROK_PID" 2>/dev/null; then
+    kill -TERM "$NGROK_PID" 2>/dev/null || true
+  fi
   if [ -n "$MLX_PID" ] && kill -0 "$MLX_PID" 2>/dev/null; then
     kill -TERM "$MLX_PID" 2>/dev/null || true
     wait "$MLX_PID" 2>/dev/null || true
@@ -56,7 +62,15 @@ else
   echo "✓ MLX Whisper STT running on :8090"
 fi
 
-# 3. Docker Compose mode (default)
+# 3. Optional public HTTPS tunnel (Meta webhooks, Google OAuth, phone testing)
+if [ -n "$NGROK_DOMAIN" ]; then
+  command -v ngrok >/dev/null || { echo "✗ NGROK_DOMAIN is set but ngrok is not installed (brew install ngrok)"; exit 1; }
+  echo "▶ Starting ngrok: https://$NGROK_DOMAIN → :$PORT"
+  ngrok http --url="$NGROK_DOMAIN" "$PORT" --log=stdout --log-level=warn > >(sed -l 's/^/[ngrok] /') 2>&1 &
+  NGROK_PID=$!
+fi
+
+# 4. Docker Compose mode (default)
 if [ "$MODE" = "docker" ]; then
   if ! docker info >/dev/null 2>&1; then
     if [ "$(uname -s)" = "Darwin" ] && [ -d "/Applications/Docker.app" ]; then
@@ -79,7 +93,7 @@ if [ "$MODE" = "docker" ]; then
   exit 0
 fi
 
-# 4. Local fallback mode (`./run.sh --local`)
+# 5. Local fallback mode (`./run.sh --local`)
 if ! redis-cli ping >/dev/null 2>&1; then
   echo "▶ Starting Redis…"
   if command -v brew >/dev/null; then brew services start redis >/dev/null; else redis-server --daemonize yes; fi

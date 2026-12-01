@@ -53,7 +53,7 @@ def test_bot_can_create_inquiries_in_crm_but_nothing_else_there(bot):
     assert not {p for p in bot.get_all_permissions() if p.startswith("crm.")} - {"crm.add_opportunity", "crm.add_customer"}
     with tool_context(ToolContext(user=bot, agent_key="website_assistant")):
         tools = registered_tools()
-        out = tools["create_inquiry"].call({"name": "Ravi", "email": "ravi@example.com", "message": "I need a chatbot"})
+        out = tools["create_inquiry"].call({"name": "Ravi", "email": "ravi@example.com", "phone": "+919812345678", "message": "I need a chatbot"})
         assert '"status": "received"' in out
         assert tools["get_opportunity"].call({"reference": "opp_x"}).startswith("Error: You don't have permission")
     assert Opportunity.objects.get().customer.email == "ravi@example.com"

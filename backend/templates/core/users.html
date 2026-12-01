@@ -3,7 +3,7 @@
 {% block page_title %}Team &amp; Roles{% endblock %}
 
 {% block content %}
-<div x-data="{ showNew: false }" @keydown.escape.window="showNew = false" class="flex flex-col gap-6">
+<div x-data="{ showNew: false, edit: null }" @keydown.escape.window="showNew = false; edit = null" class="flex flex-col gap-6">
     <header class="flex flex-wrap items-end justify-between gap-4">
         <div>
             <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight text-ink">Team &amp; Roles</h1>
@@ -11,6 +11,15 @@
         </div>
         <button type="button" @click="showNew = true" class="btn btn-primary btn-sm"><i class="fa-solid fa-user-plus"></i> Add Team Member</button>
     </header>
+
+    <section class="grid sm:grid-cols-3 gap-3" aria-label="What each role can do">
+        {% for r, help in role_help.items %}
+        <div class="card p-4">
+            <div class="font-display font-semibold text-[14px] text-ink">{{ r }}</div>
+            <p class="text-[12.5px] text-muted mt-1">{{ help }}</p>
+        </div>
+        {% endfor %}
+    </section>
 
     <form method="get" class="card p-3 flex flex-wrap items-center justify-between gap-3" role="search">
         <div class="relative flex-1 min-w-[220px] max-w-md">
@@ -65,7 +74,9 @@
                             <div class="text-[12px] text-muted">@{{ u.username }}{% if u.email %} · {{ u.email }}{% endif %}</div>
                         </td>
                         <td class="cell px-5">
-                            {% if u == request.user %}
+                            {% if u.username == system_username %}
+                            <span class="pill bg-subtle border border-line text-muted text-[11px]" title="Runs the website, WhatsApp and Instagram AI chat">System · AI assistant</span>
+                            {% elif u == request.user %}
                             <span class="pill bg-accent/15 text-accent text-[11px]">{{ role|default:"No role" }} (You)</span>
                             {% else %}
                             <form method="post" class="inline-flex items-center gap-1.5">
@@ -93,7 +104,11 @@
                             {% if u.last_login %}{{ u.last_login|naturaltime }}{% else %}Never{% endif %}
                         </td>
                         <td class="cell px-5 text-right whitespace-nowrap">
-                            {% if u != request.user %}
+                            {% if u.username != system_username %}
+                            <button type="button" class="btn btn-ghost btn-sm" data-user='{"id": {{ u.pk }}, "username": "{{ u.username|escapejs }}", "first": "{{ u.first_name|escapejs }}", "last": "{{ u.last_name|escapejs }}", "email": "{{ u.email|escapejs }}"}'
+                                    @click="edit = JSON.parse($el.dataset.user)"><i class="fa-solid fa-pen text-[11px]"></i> Edit</button>
+                            {% endif %}
+                            {% if u != request.user and u.username != system_username %}
                             <form method="post" class="inline">
                                 {% csrf_token %}
                                 <input type="hidden" name="action" value="toggle-active">
@@ -149,13 +164,57 @@
                 </div>
                 <div class="field flex flex-col gap-1 sm:col-span-2">
                     <label for="u-pass" class="caps">Password (min 8 characters)</label>
-                    <input type="password" id="u-pass" name="password" required minlength="8">
+                    <input type="password" id="u-pass" name="password" required minlength="8" autocomplete="new-password">
                 </div>
                 <div class="sm:col-span-2 flex justify-end gap-2 pt-2">
                     <button type="button" @click="showNew = false" class="btn btn-ghost">Cancel</button>
                     <button type="submit" class="btn btn-primary"><i class="fa-solid fa-user-plus"></i> Create Member</button>
                 </div>
             </form>
+            </div>
+        </div>
+    </template>
+
+    <template x-teleport="body">
+        <div x-show="edit" x-transition.opacity x-cloak class="fixed inset-0 z-[60] bg-black/45 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="edit-title">
+            <div @click.outside="edit = null" class="card w-full max-w-lg p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+                <div class="flex items-center justify-between mb-4 pb-3 border-b border-line">
+                    <h2 id="edit-title" class="font-display font-semibold text-[17px]">Edit <span x-text="edit && '@' + edit.username"></span></h2>
+                    <button type="button" @click="edit = null" class="btn btn-ghost btn-sm px-2 text-muted" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <form method="post" class="grid sm:grid-cols-2 gap-3.5">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="edit-user">
+                    <input type="hidden" name="user_id" :value="edit && edit.id">
+                    <div class="field flex flex-col gap-1">
+                        <label for="e-first" class="caps">First Name</label>
+                        <input type="text" id="e-first" name="first_name" :value="edit && edit.first">
+                    </div>
+                    <div class="field flex flex-col gap-1">
+                        <label for="e-last" class="caps">Last Name</label>
+                        <input type="text" id="e-last" name="last_name" :value="edit && edit.last">
+                    </div>
+                    <div class="field flex flex-col gap-1 sm:col-span-2">
+                        <label for="e-email" class="caps">Email</label>
+                        <input type="email" id="e-email" name="email" :value="edit && edit.email">
+                    </div>
+                    <div class="sm:col-span-2 flex justify-end">
+                        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check"></i> Save details</button>
+                    </div>
+                </form>
+                <form method="post" class="flex flex-col gap-3.5 mt-5 pt-4 border-t border-line">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="reset-password">
+                    <input type="hidden" name="user_id" :value="edit && edit.id">
+                    <div class="field flex flex-col gap-1">
+                        <label for="e-pass" class="caps">New password</label>
+                        <input type="password" id="e-pass" name="password" required minlength="8" autocomplete="new-password">
+                        <p class="text-[12px] text-muted">At least 8 characters, not too common or similar to the username. Share it privately.</p>
+                    </div>
+                    <div class="flex justify-end">
+                        <button type="submit" class="btn btn-ghost border border-line"><i class="fa-solid fa-key"></i> Set new password</button>
+                    </div>
+                </form>
             </div>
         </div>
     </template>

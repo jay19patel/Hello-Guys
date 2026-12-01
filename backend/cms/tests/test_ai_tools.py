@@ -23,7 +23,9 @@ def test_blog_tools_answer_in_one_call_and_respect_perms(user, django_user_model
     assert [p["slug"] for p in json.loads(call(admin, "search_blog_posts", query="redis"))] == ["celery-bot"]
     assert json.loads(call(admin, "get_blog_post", slug="celery-bot"))["content"] == "Redis queues"
     assert call(admin, "get_blog_post", slug="nope").startswith("Error: No blog post")
-    assert call(user, "search_blog_posts").startswith("Error: You don't have permission")  # no view perm
+    noperm = django_user_model.objects.create_user("noperm")  # no role
+    assert call(noperm, "search_blog_posts").startswith("Error: You don't have permission")
+    assert call(user, "search_blog_posts").startswith("[")  # a Viewer may read
 
 
 def test_list_tech_skills_groups_active_skills(staff):

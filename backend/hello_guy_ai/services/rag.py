@@ -83,7 +83,7 @@ class RagService:
             return []
         from hello_guy_ai.models import Document
 
-        [vector] = embed_texts([query])
+        [vector] = embed_texts([query], kind="query")
         chunks = [c for c in self.store.search(kb_ids, vector, top_k) if c.score >= min_score]
         # Vectors are a copy: only trust hits whose document still exists, is ready and is in scope NOW
         # (a deleted, unpublished or moved document may leave vectors behind until the next reindex).
@@ -236,8 +236,16 @@ def load_text(path: str) -> str:
     return Path(path).read_text(encoding="utf-8", errors="replace")
 
 
-def embed_texts(texts: list[str]) -> list[list[float]]:
+# LLMModel.params keys for models trained with task prefixes (nomic-embed-text: "search_query: " /
+# "search_document: "). Ours, not litellm's: popped before the call.
+PREFIX_PARAMS = {"query": "query_prefix", "document": "document_prefix"}
+
+
+def embed_texts(texts: list[str], kind: str = "document") -> list[list[float]]:
+    """Vectors for documents (indexing) or a search query (kind="query")."""
     model, kwargs = embedding_config()
+    prefixes = {k: kwargs.pop(param, "") for k, param in PREFIX_PARAMS.items()}
+    texts = [prefixes[kind] + t for t in texts]
     size = ai_settings.EMBEDDING_BATCH_SIZE
     vectors: list[list[float]] = []
     for start in range(0, len(texts), size):
