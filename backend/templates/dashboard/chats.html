@@ -1,0 +1,62 @@
+{% extends "dashboard/base.html" %}
+{% load humanize %}
+{% block title %}Chats · Hello Guys{% endblock %}
+
+{% block content %}
+<header class="flex flex-col gap-3">
+    <div>
+        <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight">Chats</h1>
+        <p class="text-muted mt-0.5">WhatsApp and Instagram conversations. Each account's "AI replies" setting decides who answers; take over any chat to reply yourself. Website chats are in <a href="{% url 'conversations:website-chat' %}" class="text-accent hover:underline">AI → Website Chat</a>.</p>
+    </div>
+    <nav class="flex flex-wrap gap-1 bg-subtle border border-line rounded-xl p-1 text-[13px] font-medium self-start" aria-label="Show">
+        {% with on="bg-surface text-ink shadow-soft font-semibold" off="text-muted hover:text-ink" %}
+        <a href="?show=waiting" class="h-8 px-3 rounded-lg flex items-center {% if f.show == 'waiting' %}{{ on }}{% else %}{{ off }}{% endif %}">Waiting</a>
+        <a href="?show=mine" class="h-8 px-3 rounded-lg flex items-center {% if f.show == 'mine' %}{{ on }}{% else %}{{ off }}{% endif %}">Mine</a>
+        <a href="?show=team" class="h-8 px-3 rounded-lg flex items-center {% if f.show == 'team' %}{{ on }}{% else %}{{ off }}{% endif %}">With the team</a>
+        <a href="?show=all" class="h-8 px-3 rounded-lg flex items-center {% if f.show == 'all' %}{{ on }}{% else %}{{ off }}{% endif %}">All</a>
+        {% endwith %}
+    </nav>
+</header>
+
+<form method="get" class="card p-3 flex flex-wrap items-center gap-2" role="search">
+    <input type="hidden" name="show" value="{{ f.show }}">
+    <div class="relative flex-1 min-w-[220px]">
+        <i class="fa-solid fa-magnifying-glass text-muted text-[12.5px] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input type="search" name="q" value="{{ f.q }}" placeholder="Search name, @username or phone…" aria-label="Search chats"
+               class="w-full h-9 pl-9 pr-3 rounded-xl border border-line bg-subtle/40 text-[13px] focus:outline-none focus:border-accent">
+    </div>
+    <select name="account" onchange="this.form.submit()" aria-label="Account" class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] focus:outline-none focus:border-accent">
+        <option value="">All accounts</option>
+        {% for acc in accounts %}<option value="{{ acc.pk }}" {% if f.account == acc.pk|stringformat:"d" %}selected{% endif %}>{{ acc.display_name }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-ghost btn-sm h-9">Search</button>
+</form>
+
+<section class="card overflow-hidden">
+    {% if rows %}
+    <ul class="divide-y divide-line">
+        {% for c in rows %}
+        <li><a href="{% url 'dashboard-contact' c.pk %}" class="px-5 py-3.5 flex items-center gap-4 hover:bg-subtle/60 transition-colors">
+            <span class="w-9 h-9 rounded-xl bg-subtle border border-line grid place-items-center shrink-0"><i class="{{ c.platform_account.platform_icon }} {{ c.platform_account.platform_color_class }}" aria-hidden="true"></i></span>
+            <span class="min-w-0 flex-1">
+                <span class="block font-semibold truncate">{{ c.name|default:c.username|default:c.phone|default:c.platform_user_id }}</span>
+                <span class="block text-[13px] text-muted truncate">{{ c.last_text|default:"(media)"|truncatechars:90 }}</span>
+            </span>
+            {% if c.state == 'waiting' %}<span class="pill bg-bad/10 text-bad">Waiting</span>
+            {% elif c.state == 'team' %}<span class="pill bg-ok/10 text-ok"><i class="fa-solid fa-headset text-[10px]"></i> {{ c.thread.handled_by.get_full_name|default:c.thread.handled_by.username|default:"Team" }}</span>
+            {% elif c.state == 'ai' %}<span class="pill bg-accent/10 text-accent"><i class="fa-solid fa-robot text-[10px]"></i> AI</span>
+            {% else %}<span class="pill bg-subtle text-muted">AI off</span>{% endif %}
+            <span class="text-[12px] text-muted shrink-0 w-24 text-right">{{ c.last_at|naturaltime }}</span>
+        </a></li>
+        {% endfor %}
+    </ul>
+    {% include "components/_pagination.html" %}
+    {% else %}
+    {% if f.show == 'waiting' %}
+    {% include "components/_empty_state.html" with icon="fa-comments" title="No chat is waiting" subtitle="Nobody needs a reply from your team right now." %}
+    {% else %}
+    {% include "components/_empty_state.html" with icon="fa-comments" title="No chats here" subtitle="WhatsApp and Instagram conversations appear here." %}
+    {% endif %}
+    {% endif %}
+</section>
+{% endblock %}

@@ -5,6 +5,7 @@ from decimal import Decimal, InvalidOperation
 from django.db import IntegrityError
 from django.utils import timezone
 from meta_connector.models import WebhookLog, PlatformAccount, Contact, Message
+from meta_connector.providers import get_provider
 from meta_connector.services.profile_service import ProfileService
 from meta_connector.services.auto_dm_service import AutoDMService
 from meta_connector.signals import message_received
@@ -67,7 +68,10 @@ def process_webhook_payload(webhook_log_id: int):
     meta_object = payload.get('object', '')
 
     try:
-        if meta_object == 'whatsapp_business_account':
+        if provider := get_provider(webhook_log.platform):
+            account = PlatformAccount.objects.get(pk=(webhook_log.headers or {}).get('account_id'))
+            provider.handle_update(account, payload)
+        elif meta_object == 'whatsapp_business_account':
             _process_whatsapp_webhook(payload, webhook_log)
         elif meta_object in ['instagram', 'page']:
             _process_instagram_webhook(payload, webhook_log)

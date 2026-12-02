@@ -41,10 +41,8 @@ cd backend
 ../.venv/bin/python manage.py check
 ../.venv/bin/python manage.py makemigrations --check --dry-run
 
-# Active core / module pytest suites
-../.venv/bin/pytest core/test_portal.py core/test_core_platform.py google_workspace/ \
-  crm/tests/test_meetings.py crm/tests/test_views.py crm/tests/test_founder_features.py \
-  pms/ cms/ -q
+# Full test suite
+../.venv/bin/pytest -q
 
 # Local Ubuntu startup (POSIX sh + uv)
 cd .. && sh run-ubuntu.sh          # flags: --web-only | --sync | --skip-redis
@@ -61,11 +59,12 @@ cd .. && sh run-ubuntu.sh          # flags: --web-only | --sync | --skip-redis
 | App | Route Prefix | Responsibility | App Shell Template |
 | :--- | :--- | :--- | :--- |
 | `config` | `/` | `HubPortalView` (app launcher), root URLconf, environment settings | `templates/portal.html` |
-| `core` | `/core/`, `/search/`, `/notifications/`, `/follow-ups/`, `/reminders/` | Platform infrastructure: RBAC, crypto, audit logs, workspace briefs & plans, notifications, follow-ups, CSV streaming, background job monitoring, scheduler registry, health checks, user role management | `core/base.html` |
+| `core` | `/today/`, `/core/`, `/search/`, `/notifications/`, `/follow-ups/` (To-Do), `/reminders/` | Platform infrastructure: RBAC, crypto, audit logs, workspace briefs & plans, notifications, follow-ups, CSV streaming, background job monitoring, scheduler registry, health checks, user role management | `core/base.html` |
 | `crm` | `/crm/` | Customers, opportunities/deals, CRM-linked emails, meetings | `crm/base.html` |
 | `cms` | `/cms/`, `/api/cms/` | Website blogs, projects, sections (studio UI + headless API) | `cms/base.html` |
-| `pms` | `/pms/` | Internal projects, tasks, milestones, logged hours | `pms/base.html` |
-| `meta_connector` | `/meta/`, `/api/meta/` | WhatsApp Cloud API & Instagram Messaging webhooks, contacts, threads | `dashboard/base.html` |
+| `pms` | `/pms/` | Projects, task trees, milestones (`Milestone`), time logs (`TimeLog`), task dependencies, Kanban board (`/pms/<id>/board/`), project health | `pms/base.html` |
+| `meta_connector` ("Channels" in the UI) | `/meta/`, `/api/meta/` | WhatsApp, Instagram, Messenger (Meta webhooks) and non-Meta channels via `meta_connector/providers/` (Telegram; webhooks at `/api/meta/hooks/<platform>/<account id>/`), contacts, messages, Auto-DM (inside each Instagram account page), Verify connection | `dashboard/base.html` |
+| `conversations` | `/inbox/`, `/ai/website-chat/<id>/`, `/chats/<id>/` | One Inbox for every channel (website chat + all DM channels), live website chat, universal "open this chat" link | `core/base.html` (Inbox) |
 | `hello_guy_ai` | mounted from `hello_guy_ai.urls` | AI threads, prompts, triggers, analytics, voice calls, Dramatiq actors & scheduler command | `hello_guy_ai/templates/hello_guy_ai/base.html` |
 | `google_workspace` | `/google/` | Google OAuth, `GoogleAccount`, `GoogleFile`, `/google/emails/`, `/google/calendar/`, Drive sync (`google_sync`) | `google_workspace/base.html` |
 
@@ -139,7 +138,10 @@ Before writing any helper, mixin, decorator, or model, check whether `core` alre
   - `cancel_follow_up(follow_up)`
   - `notify_due_follow_ups(user=None) -> int`
   - `visible_followups(user)`, `followup_analytics(user, days=14)`
-- AI Tools (`core.ai_tools`): `@tool create_follow_up`, `list_follow_ups`, `send_global_notification`.
+- To-Do fields on `FollowUp`: `kind` (todo, follow_up, call, meeting, payment), `source` (manual, ai, trigger), `remind_before_minutes`, `recurrence` ("", daily, weekdays, weekly, monthly). `FollowUp` is the single personal work item; do not add another to-do model.
+- More helpers: `update_follow_up(fu, **changes)`, `delete_follow_up(fu)`, `next_occurrence(due_at, recurrence)` (completing a repeating item creates the next one), `parse_quick_todo(text)` (LLM with a local fallback that understands "tomorrow 3pm", "kal 3 baje"), `REMIND_OPTIONS`.
+- My Day page: `/today/` (`core:today`), one-line add: `POST /today/quick-add/` (`core:quick-todo`).
+- AI Tools (`core.ai_tools`): `@tool create_follow_up` (marks items `source=ai`), `list_follow_ups`, `send_global_notification`.
 
 ### 3.6 Audit Logging (`core.audit`)
 
@@ -182,6 +184,27 @@ Before writing any helper, mixin, decorator, or model, check whether `core` alre
   - `scheduled_jobs_status()` / `run_scheduled_job(key, *, request_or_user=None)` — unified status & safe manual trigger for scheduled jobs
   - `system_health_snapshot()` — aggregates DB, Redis, worker/scheduler heartbeats, queue depth, and disk/system checks
 
+### 3.10 Customer Memory (`crm.facts`, `crm.models.CustomerFact`)
+
+- `CustomerFact`: a talking point on a customer (`kind`: risk, delay, no_reply, payment, sentiment, opportunity, promise, preference, note; `importance` 1-3). Facts with a `key` are rule-made and kept in sync; facts without one come from people or AI.
+- `refresh_facts(customer)` adds, updates and resolves rule facts: follow-ups with no reply, late project tasks/milestones, open pipeline, stale deals (14 days), unpaid payments, upset last email. `refresh_all_facts()` runs daily. `talking_points(customer)`, `add_fact(customer, text, kind=, importance=, user=, by_ai=)`.
+- Shown as "Talking points" on the customer page (`crm/_talking_points.html`) and included in meeting prep briefs.
+- AI tools (`crm.ai_tools`): `get_talking_points`, `remember_customer_fact`, `customers_needing_attention`.
+
+### 3.11 Chat Channels (`meta_connector.providers`)
+
+- After "a message arrived", every channel shares one path: `message_received` signal → AI auto-reply / approval queue / team hand-off → Inbox → CRM links. `send_message(contact, text)` works for every channel.
+- Non-Meta channels live in `meta_connector/providers/<name>.py` with `authentic`, `handle_update`, `send_text`, `verify`, `setup`, registered in `PROVIDERS` and `PlatformAccount.PLATFORM_CHOICES`. Telegram is the reference implementation. A new channel (e.g. LinkedIn) is one provider file plus a platform choice.
+- `TokenService.verify(account)` powers the "Verify connection" button (Meta: token + live ID check; providers: their `verify`).
+
+### 3.12 Agents (`/ai/agents/`)
+
+- Each assistant is shown as a team member: role, tools, recurring jobs (scheduled `Trigger`s), 7-day runs and failures. `SUGGESTED_JOBS` in `hello_guy_ai/console_views.py` gives one-click recurring jobs (follow-up sweep, project watch). Jobs are ordinary Triggers, editable at `/ai/triggers/?edit=<id>`.
+
+### 3.13 Scheduled job: `customer_memory`
+
+- Daily from 08:00 (before the 09:00 brief) in `hello_guy_scheduler`: `core.jobs.run_customer_memory()` = `crm.facts.refresh_all_facts()` + `pms.services.notify_project_delays()`. Listed on `/core/schedulers/` and runnable by hand.
+
 ---
 
 ## 4. Background Workers, Performance & Resource Hygiene
@@ -216,6 +239,16 @@ All HTML views share a cohesive design system rooted in `backend/templates/`:
 - `templates/components/_toasts.html` — Django messages toast notifications.
 - `templates/components/_pagination.html` — Shared pagination bar (`page_obj`).
 - `templates/components/_empty_state.html` — Shared empty state card.
+- `templates/components/_page_header.html` — Title, subtitle, primary action (hidden when `can_edit` is false).
+- `templates/components/_row_actions.html` — Row actions in one fixed order: View · Edit · Delete (Edit/Delete only for editors).
+- `templates/components/_delete_button.html` — The one delete control: POST `action=delete` (or `action=`), native `confirm()` naming the object, optional `field`/`value` for child rows.
+- `templates/components/_stat_card.html` — KPI card with optional delta vs last period.
+- `templates/components/_chart.html` — The only chart system: Chart.js 4.4.1 (loaded once, pinned), theme-token colours. Pass `chart = {"type": "bar|line|doughnut", "labels": [...], "datasets": [{"label", "data", "color"?}], "stacked"?}` built in the view or service, never in the template.
+
+### Standard actions (every page)
+
+- Every model a user manages gets Create, Edit and Delete in the UI. Show a button only to roles the server accepts (`can_edit`, `is_admin`); the server checks again.
+- Delete always confirms with the object's name. Rule-made or history records (system activities, auto facts) are resolved or deactivated, not deleted.
 
 ### Standard List View Structure
 

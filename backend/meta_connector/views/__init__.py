@@ -3,8 +3,10 @@ from .api_views import ContactListAPIView, MessageListAPIView, SendMessageAPIVie
 from .approval_views import ApprovalActionView, ApprovalQueueView
 from .contact_views import ContactDetailView
 from .dashboard_views import DashboardIndexView, DashboardOverviewAPIView
+from .chat_views import ChatListView
+from .log_views import AutoDMRedirectView, MessageLogView, WebhookLogView
 from .settings_views import AccountFormView, MetaAppView, SettingsView, WebhookActionsView
-from .webhook_views import meta_webhook_view
+from .webhook_views import meta_webhook_view, provider_webhook_view
 
 __all__ = [
     'AccountDetailView',
@@ -17,8 +19,13 @@ __all__ = [
     'MessageListAPIView',
     'SendMessageAPIView',
     'AccountFormView',
+    'AutoDMRedirectView',
+    'ChatListView',
+    'MessageLogView',
+    'WebhookLogView',
     'MetaAppView',
     'SettingsView',
     'WebhookActionsView',
     'meta_webhook_view',
+    'provider_webhook_view',
 ]

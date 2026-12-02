@@ -116,5 +116,59 @@ class TokenUITests(TestCase):
     @patch(GET, return_value=({'data': {'type': 'PAGE', 'is_valid': True, 'expires_at': 0, 'scopes': IG_SCOPES}}, ''))
     def test_check_token_button(self, _):
         resp = self.client.post(reverse('dashboard-settings'), {'action': 'check_token', 'account_id': self.acc.pk}, follow=True)
-        self.assertContains(resp, 'checked: OK')
+        self.assertContains(resp, 'Connected as')
         self.assertNotContains(resp, 'Access token needs attention')
+
+
+class VerifyConnectionTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser('boss', password='pw')
+        self.ig = PlatformAccount.objects.create(platform='instagram', display_name='IG', instagram_id='IG1')
+        self.ig.set_access_token('tok')
+        self.ig.save()
+
+    def _verify(self, responses):
+        _get, calls = fake_meta(responses)
+        with patch(GET, side_effect=_get):
+            return TokenService.verify(self.ig), calls
+
+    def test_ok_when_token_and_account_id_work(self):
+        (level, text), calls = self._verify({
+            'debug': {'tok': {'type': 'PAGE', 'is_valid': True, 'scopes': IG_SCOPES}},
+            'IG1': {'username': 'brand'},
+        })
+        self.assertEqual(level, 'ok')
+        self.assertIn('@brand', text)
+        self.assertIn('IG1', [c[0] for c in calls])
+
+    def test_error_when_token_invalid(self):
+        (level, text), _ = self._verify({'debug': {'tok': {'is_valid': False, 'error': {'message': 'expired'}}}})
+        self.assertEqual(level, 'error')
+        self.assertIn('expired', text)
+
+    def test_error_when_account_id_is_wrong(self):
+        (level, text), _ = self._verify({'debug': {'tok': {'type': 'PAGE', 'is_valid': True, 'scopes': IG_SCOPES}}})
+        self.assertEqual(level, 'error')
+        self.assertIn('rejected the account', text)
+
+    def test_warn_when_scopes_missing(self):
+        (level, text), _ = self._verify({
+            'debug': {'tok': {'type': 'PAGE', 'is_valid': True, 'scopes': ['instagram_basic']}},
+            'IG1': {'username': 'brand'},
+        })
+        self.assertEqual(level, 'warn')
+        self.assertIn('instagram_manage_messages', text)
+
+    def test_network_error_is_reported(self):
+        with patch(GET, return_value=(None, 'Could not reach Meta: timeout')):
+            level, text = TokenService.verify(self.ig)
+        self.assertEqual(level, 'error')
+        self.assertIn('Could not reach Meta', text)
+
+    def test_button_on_account_page_audits_and_redirects(self):
+        from core.models import AuditLog
+        self.client.force_login(self.admin)
+        with patch.object(TokenService, 'verify', return_value=('ok', 'Connected as @brand.')):
+            resp = self.client.post(reverse('dashboard-account', args=[self.ig.pk]), {'action': 'verify'}, follow=True)
+        self.assertContains(resp, 'Connected as @brand.')
+        self.assertTrue(AuditLog.objects.filter(action='verify_connection:ok').exists())

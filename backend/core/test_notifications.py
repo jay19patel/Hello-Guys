@@ -95,7 +95,7 @@ def test_global_followups_custom_channel_and_notification_bell(client, django_us
     assert bell["followups_due_count"] == 1
     assert len(bell["followups"]) == 1
     assert bell["followups"][0]["channel"] == "Slack DM"
-    assert any(i["category"] == "followup" and "Follow-up due" in i["title"] for i in bell["items"])
+    assert any(i["category"] == "followup" and " due: " in i["title"] for i in bell["items"])
 
     # 1-click mark done from the Notification Bell
     done_res = client.post(

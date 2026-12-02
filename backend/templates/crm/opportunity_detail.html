@@ -102,6 +102,7 @@
                         {% endif %}
                     </form>
                     {% endif %}
+                    {% if is_admin %}{% include "components/_delete_button.html" with action="proposal-delete" name="this proposal" field="proposal_id" value=prop.pk %}{% endif %}
                 </li>
                 {% endfor %}
             </ul>
@@ -164,6 +165,7 @@
                         <button type="submit" name="status" value="paid" class="btn btn-primary btn-sm">Mark Paid</button>
                     </form>
                     {% endif %}
+                    {% if is_admin %}{% include "components/_delete_button.html" with action="milestone-delete" name="this payment milestone" field="milestone_id" value=ms.pk %}{% endif %}
                 </li>
                 {% endfor %}
             </ul>
@@ -253,8 +255,8 @@
 
         {% if transcript %}
         <section class="card p-5">
-            <div class="flex justify-between items-center"><h2 class="caps">Chat</h2><a href="{% url 'crm:inbox-thread' opp.thread_id %}" class="text-[13px] font-medium text-accent hover:underline">Open</a></div>
-            <div class="mt-3 flex flex-col gap-2 max-h-96 overflow-y-auto">{% include "crm/_transcript.html" %}</div>
+            <div class="flex justify-between items-center"><h2 class="caps">Chat</h2><a href="{% url 'conversations:open' opp.thread_id %}" class="text-[13px] font-medium text-accent hover:underline">Open</a></div>
+            <div class="mt-3 flex flex-col gap-2 max-h-96 overflow-y-auto">{% include "conversations/_transcript.html" %}</div>
         </section>
         {% endif %}
 

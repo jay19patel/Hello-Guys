@@ -1,0 +1,78 @@
+{% extends "dashboard/base.html" %}
+{% load humanize %}
+{% block title %}Webhook Logs · Hello Guys{% endblock %}
+
+{% block content %}
+<header class="flex flex-col gap-3">
+    <div class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+            <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight">Webhook Logs</h1>
+            <p class="text-muted mt-0.5">Raw events Meta sent to your callback URL. If a message is missing in the inbox, look here first.</p>
+        </div>
+        {% if failed_count %}
+        <form method="post" action="{% url 'dashboard-webhooks' %}">{% csrf_token %}
+            <input type="hidden" name="action" value="retry"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button class="btn btn-primary btn-sm"><i class="fa-solid fa-rotate"></i> Retry all failed ({{ failed_count }})</button>
+        </form>
+        {% endif %}
+    </div>
+    {% include "dashboard/_activity_tabs.html" with tab="webhooks" %}
+</header>
+
+<form method="get" class="card p-3 flex flex-wrap items-center gap-2" role="search">
+    <div class="relative flex-1 min-w-[220px]">
+        <i class="fa-solid fa-magnifying-glass text-muted text-[12.5px] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input type="search" name="q" value="{{ f.q }}" placeholder="Search error message…" aria-label="Search webhook errors"
+               class="w-full h-9 pl-9 pr-3 rounded-xl border border-line bg-subtle/40 text-[13px] focus:outline-none focus:border-accent">
+    </div>
+    <select name="platform" onchange="this.form.submit()" aria-label="Platform" class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] focus:outline-none focus:border-accent">
+        <option value="">All platforms</option>
+        {% for p in platforms %}<option value="{{ p }}" {% if f.platform == p %}selected{% endif %}>{{ p|title }}</option>{% endfor %}
+    </select>
+    <select name="status" onchange="this.form.submit()" aria-label="Result" class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] focus:outline-none focus:border-accent">
+        <option value="">Any result</option>
+        <option value="processed" {% if f.status == 'processed' %}selected{% endif %}>Processed</option>
+        <option value="failed" {% if f.status == 'failed' %}selected{% endif %}>Failed</option>
+        <option value="pending" {% if f.status == 'pending' %}selected{% endif %}>Waiting</option>
+    </select>
+    <button class="btn btn-ghost btn-sm h-9">Search</button>
+    {% if f.q or f.platform or f.status %}<a href="{% url 'dashboard-webhook-logs' %}" class="btn btn-ghost btn-sm h-9">Clear</a>{% endif %}
+</form>
+
+<section class="card overflow-hidden">
+    {% if rows %}
+    <ul class="divide-y divide-line">
+        {% for log in rows %}
+        <li class="px-5 py-3.5 flex flex-col gap-2">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span class="font-mono text-[12px] text-muted">#{{ log.pk }}</span>
+                {% if log.processed %}
+                <span class="pill bg-ok/10 text-ok"><i class="fa-solid fa-check text-[10px]"></i> Processed</span>
+                {% elif log.error_message %}
+                <span class="pill bg-bad/10 text-bad"><i class="fa-solid fa-xmark text-[10px]"></i> Failed</span>
+                {% else %}
+                <span class="pill bg-warn/10 text-warn"><i class="fa-regular fa-clock text-[10px]"></i> Waiting</span>
+                {% endif %}
+                <span class="text-[13px] font-medium">{{ log.platform|default:"unknown"|title }}</span>
+                <span class="text-[12.5px] text-muted" title="{{ log.created_at }}">{{ log.created_at|naturaltime }}</span>
+                {% if not log.processed %}
+                <form method="post" class="ml-auto">{% csrf_token %}
+                    <input type="hidden" name="log_id" value="{{ log.pk }}">
+                    <button class="btn btn-ghost btn-sm"><i class="fa-solid fa-rotate text-[11px]"></i> Retry</button>
+                </form>
+                {% endif %}
+            </div>
+            {% if log.error_message %}<p class="text-[12.5px] text-bad break-words">{{ log.error_message }}</p>{% endif %}
+            <details>
+                <summary class="text-[12.5px] text-muted cursor-pointer select-none">Show payload</summary>
+                <pre class="mt-2 max-h-80 overflow-auto rounded-xl bg-subtle/60 border border-line p-3 text-[11.5px] leading-[17px] font-mono whitespace-pre-wrap break-all">{{ log.payload_pretty }}</pre>
+            </details>
+        </li>
+        {% endfor %}
+    </ul>
+    {% include "components/_pagination.html" %}
+    {% else %}
+    {% include "components/_empty_state.html" with icon="fa-satellite-dish" title="No webhooks received" subtitle="If Meta should be sending events, check the Callback URL and verify token in Meta Settings → Meta app." %}
+    {% endif %}
+</section>
+{% endblock %}

@@ -1,4 +1,4 @@
-"""PMS services: bulk outline tree creation."""
+"""PMS services: bulk outline tree creation, time logs, Kanban board."""
 
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -6,8 +6,11 @@ from decimal import Decimal, InvalidOperation
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import F
+from django.db.models.functions import Greatest
+from django.utils import timezone
 
-from pms.models import Project, Task
+from pms.models import Project, Task, TimeLog
 
 MAX_TREE_ROWS = 200
 
@@ -91,3 +94,46 @@ def create_tree(project: Project, parent: Task | None, rows: list[dict]) -> list
         stack = stack[: level + 1] + [task]
 
     return created
+
+
+def log_time(task: Task, user, hours, note: str = "", date=None) -> TimeLog:
+    """Record hours on a task and add them to Task.actual_hours (which every roll-up already sums)."""
+    hours = Decimal(str(hours))
+    if hours <= 0 or hours > 24:
+        raise ValidationError("Log between 0.05 and 24 hours.")
+    with transaction.atomic():
+        entry = TimeLog.objects.create(task=task, user=user, hours=hours, note=note[:255], date=date or timezone.localdate())
+        Task.objects.filter(pk=task.pk).update(actual_hours=F("actual_hours") + hours)
+    return entry
+
+
+def delete_time_log(entry: TimeLog) -> None:
+    with transaction.atomic():
+        Task.objects.filter(pk=entry.task_id).update(actual_hours=Greatest(F("actual_hours") - entry.hours, Decimal("0")))
+        entry.delete()
+
+
+def board_columns(project: Project) -> list[dict]:
+    """Kanban columns: every non-group task, grouped by status in Status order."""
+    tasks = list(project.tasks.filter(is_group=False).select_related("assignee", "milestone").order_by(
+        F("due_date").asc(nulls_last=True), "pk"))
+    return [{"status": value, "label": label, "tasks": [t for t in tasks if t.status == value]}
+            for value, label in Task.Status.choices]
+
+
+def notify_project_delays() -> int:
+    """Tell each open project's owner (once per run) that it is at risk or delayed. Returns notifications sent."""
+    from core.notifications import notify
+
+    sent = 0
+    for project in Project.objects.filter(status=Project.Status.ACTIVE, owner__isnull=False).select_related("owner", "customer"):
+        health = project.health
+        if health not in ("at_risk", "delayed"):
+            continue
+        late = project.tasks.filter(is_group=False, due_date__lt=timezone.localdate()).exclude(
+            status__in=[Task.Status.DONE, Task.Status.CANCELLED]).count()
+        notify(project.owner, f"{project.name} is {'delayed' if health == 'delayed' else 'at risk'}",
+               body=f"{late} late task(s)." + (f" Customer: {project.customer.name}." if project.customer_id else ""),
+               url=f"/pms/{project.pk}/", category="pms", level="warning")
+        sent += 1
+    return sent

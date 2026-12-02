@@ -1,5 +1,8 @@
+import secrets
+
 from django import forms
 from meta_connector.models import AutoDMRule, MetaConfig, PlatformAccount
+from meta_connector.providers import get_provider
 from meta_connector.services.token_service import TokenService
 
 
@@ -70,6 +73,13 @@ class PlatformAccountForm(forms.ModelForm):
     def clean(self):
         data = super().clean()
         platform = data.get('platform')
+        if get_provider(platform):  # e.g. Telegram: only a token; the webhook secret is made for you
+            if not self.instance.pk and not data.get('raw_access_token'):
+                self.add_error('raw_access_token', "Required for a new account (the bot token from @BotFather).")
+            if not data.get('verify_token'):
+                data['verify_token'] = self.instance.verify_token or secrets.token_urlsafe(24)
+            self.token_info, self.token_note = None, ''
+            return data
         if platform == PlatformAccount.PLATFORM_WHATSAPP and not data.get('phone_number_id'):
             self.add_error('phone_number_id', "Required for WhatsApp accounts.")
         if platform in (PlatformAccount.PLATFORM_INSTAGRAM, PlatformAccount.PLATFORM_FACEBOOK) and not data.get('instagram_id'):
@@ -90,7 +100,10 @@ class PlatformAccountForm(forms.ModelForm):
     def save(self, commit=True):
         instance = super().save(commit=False)
         raw_token = self.cleaned_data.get('raw_access_token')
-        if raw_token:
+        if raw_token and get_provider(instance.platform):
+            instance.set_access_token(raw_token.strip())
+            instance.token_is_valid = None  # checked by "Verify connection" right after saving
+        elif raw_token:
             instance.set_access_token(raw_token.strip())
             instance.token_is_valid = None  # new token: unknown until Meta confirms
             TokenService.apply(instance, self.token_info, '' if self.token_info else 'Could not reach Meta to check this token.')

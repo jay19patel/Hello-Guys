@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.apps import apps
 from django.contrib import messages
 from django.db.models import Count, Q
 from django.shortcuts import redirect
@@ -21,6 +22,19 @@ class ContactDetailView(RoleRequiredMixin, DetailView):
     def post(self, request, pk):
         contact = self.get_object()
         action = request.POST.get('action')
+        if action in ('take', 'release') and apps.is_installed('hello_guy_ai'):
+            from hello_guy_ai.services import chat as ai_chat
+            from meta_connector.ai_reply import inbox_thread
+
+            thread = inbox_thread(contact, create=action == 'take')
+            if action == 'take':
+                ai_chat.take_over(thread, request.user)
+                messages.success(request, "You are handling this chat. The AI stays quiet until you hand it back.")
+            elif thread is not None:
+                ai_chat.hand_back(thread)
+                messages.success(request, "The AI answers this chat again." if contact.platform_account.ai_auto_reply
+                                 else "Handed back, but AI replies are off for this account: turn them on on the account page.")
+            return redirect('dashboard-contact', pk=pk)
         if action == 'create_customer':
             from crm import services as crm_services
             customer = crm_services.get_or_create_customer(
@@ -54,6 +68,10 @@ class ContactDetailView(RoleRequiredMixin, DetailView):
         else:
             try:
                 send_message(contact, text, sent_by=request.user)
+                if apps.is_installed('hello_guy_ai'):
+                    from meta_connector.ai_reply import record_staff_reply
+
+                    record_staff_reply(contact, request.user, text)
                 messages.success(request, "Message sent.")
             except SendError as exc:
                 messages.error(request, f"Not sent. Meta said: {exc}")
@@ -74,6 +92,11 @@ class ContactDetailView(RoleRequiredMixin, DetailView):
         window_closes = last_dm.created_at + REPLY_WINDOW if last_dm else None
         crm_customer = contact.crm_customers.first()
         from crm.models import Customer
+        if apps.is_installed('hello_guy_ai'):
+            from meta_connector.ai_reply import ai_state, inbox_thread
+
+            kwargs['ai_thread'] = thread = inbox_thread(contact)
+            kwargs['ai_state'] = ai_state(contact, thread)
         return super().get_context_data(
             is_wa=account.platform == account.PLATFORM_WHATSAPP,
             display=contact.name or contact.username or contact.phone or contact.platform_user_id,

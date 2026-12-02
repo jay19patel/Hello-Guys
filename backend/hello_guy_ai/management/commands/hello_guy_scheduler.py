@@ -67,6 +67,14 @@ class Command(BaseCommand):
             logger.exception("Could not notify due follow-ups")
         fail_stale_runs()
         local_now = timezone.localtime()
+        # Before the 9 AM brief, so briefs and meeting prep see today's delays and silent customers.
+        if local_now.hour >= 8 and redis.set(f"crm:facts:daily:{local_now.date().isoformat()}", "1", nx=True, ex=36 * 3600):
+            try:
+                from core.jobs import run_customer_memory
+
+                record_job_run("customer_memory", "scheduler", run_customer_memory)
+            except Exception:
+                logger.exception("Could not refresh customer memory")
         if local_now.hour >= 9:
             brief_key = f"core:briefs:daily:{local_now.date().isoformat()}"
             if redis.set(brief_key, "1", nx=True, ex=36 * 3600):

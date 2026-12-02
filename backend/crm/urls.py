@@ -24,8 +24,9 @@ urlpatterns = [
     path("meetings/sync/", views.MeetingSyncView.as_view(), name="meetings-sync"),
     path("meetings/<int:pk>/", views.MeetingDetailView.as_view(), name="meeting"),
     path("meetings/<int:pk>/transcript/", views.MeetingTranscriptAPIView.as_view(), name="meeting-transcript-api"),
-    path("inbox/", views.InboxView.as_view(), name="inbox"),
-    path("inbox/<uuid:thread_id>/", views.InboxThreadView.as_view(), name="inbox-thread"),
+    # Old chat links (bookmarks, earlier notifications): chats live in the conversations app now
+    path("inbox/", RedirectView.as_view(pattern_name="conversations:inbox", query_string=True)),
+    path("inbox/<uuid:thread_id>/", RedirectView.as_view(pattern_name="conversations:open")),
     path("api/leads/", views.LeadCreateAPIView.as_view(), name="lead-create"),  # public website contact form
     path("settings/", views.SettingsView.as_view(), name="settings"),
 ]

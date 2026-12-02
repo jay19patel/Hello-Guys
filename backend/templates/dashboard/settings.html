@@ -96,8 +96,8 @@
                     </a>
                     {% if acc.access_token_encrypted %}
                     <form method="post">{% csrf_token %}
-                        <input type="hidden" name="action" value="check_token"><input type="hidden" name="account_id" value="{{ acc.pk }}">
-                        <button class="btn btn-ghost btn-sm" title="Ask Meta if this token is still valid" aria-label="Check token for {{ acc.display_name }}"><i class="fa-solid fa-rotate"></i></button>
+                        <input type="hidden" name="action" value="verify"><input type="hidden" name="account_id" value="{{ acc.pk }}">
+                        <button class="btn btn-ghost btn-sm" title="Check the token and the account ID live with Meta" aria-label="Verify connection for {{ acc.display_name }}"><i class="fa-solid fa-plug-circle-check"></i> Verify</button>
                     </form>
                     {% endif %}
                     <a href="{% url 'dashboard-account-edit' acc.pk %}" class="btn btn-ghost btn-sm">Edit</a>

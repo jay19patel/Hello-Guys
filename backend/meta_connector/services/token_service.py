@@ -121,13 +121,60 @@ class TokenService:
 
     @classmethod
     def refresh(cls, account: PlatformAccount) -> None:
-        """Re-checks the saved token with Meta and stores the result."""
+        """Re-checks the saved token with Meta and stores the result (non-Meta channels: see verify)."""
+        from meta_connector.providers import get_provider
+
         token = account.get_access_token()
-        if not token:
+        if not token or get_provider(account.platform):
             return
         info, error = cls.inspect(token)
         cls.apply(account, info, error)
         account.save(update_fields=[f.name for f in PlatformAccount._meta.fields if f.name.startswith('token_')])
+
+    @classmethod
+    def verify(cls, account: PlatformAccount) -> Tuple[str, str]:
+        """The "Verify connection" button: token check plus one live call with the account's own ID.
+        Returns (level, message) where level is 'ok' | 'warn' | 'error'."""
+        from meta_connector.providers import get_provider
+
+        token = account.get_access_token()
+        if not token:
+            return 'error', "No access token saved. Add one with Edit Credentials."
+        if provider := get_provider(account.platform):
+            level, text = provider.verify(account)
+            if not text.startswith('Could not reach'):  # a network blip says nothing about the token
+                account.token_is_valid = level != 'error'
+                account.token_error = text if level == 'error' else ''
+            account.token_checked_at = timezone.now()
+            account.save(update_fields=['token_is_valid', 'token_error', 'token_checked_at'])
+            return level, text
+        cls.refresh(account)
+        if account.token_is_valid is False:
+            return 'error', f"Meta says the token is not valid: {account.token_error or 'expired or revoked'}. Paste a new token."
+
+        if account.platform == PlatformAccount.PLATFORM_WHATSAPP:
+            if not account.phone_number_id:
+                return 'error', "Phone Number ID is empty. Add it with Edit Credentials."
+            data, error = _get(account.phone_number_id, fields='display_phone_number,verified_name', access_token=token)
+            label = data and f"{data.get('verified_name', 'WhatsApp')} ({data.get('display_phone_number', '')})"
+        elif account.platform == PlatformAccount.PLATFORM_INSTAGRAM:
+            if not account.instagram_id:
+                return 'error', "Instagram ID is empty. Add it with Edit Credentials."
+            data, error = _get(account.instagram_id, fields='username', access_token=token)
+            label = data and f"@{data.get('username', account.instagram_id)}"
+        else:
+            data, error = _get('me', fields='id,name', access_token=token)
+            if data and account.instagram_id and str(data.get('id')) != account.instagram_id:
+                data, error = None, f"the token belongs to Page {data.get('id')}, not Page ID {account.instagram_id}"
+            label = data and data.get('name', 'Facebook Page')
+
+        if data is None:
+            if error.startswith('Could not reach Meta'):
+                return 'error', error
+            return 'error', f"Token is valid, but Meta rejected the account: {error}. Check the ID and token in Edit Credentials."
+        if account.missing_scopes:
+            return 'warn', f"Connected as {label}, but the token is missing: {', '.join(account.missing_scopes)}. Some features will fail."
+        return 'ok', f"Connected as {label}. Token {account.token_health}."
 
     @classmethod
     def refresh_stale(cls) -> None:

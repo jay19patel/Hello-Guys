@@ -1,0 +1,36 @@
+{# One to-do on My Day. with: fu, can_edit (+ edit-form context). #}
+<li class="px-4 py-3 flex flex-col" x-data="{ editing: false }">
+    <div class="flex items-start gap-3">
+        {% if can_edit %}
+        <form method="post" action="{% url 'core:follow-up-action' fu.pk %}" class="pt-0.5">
+            {% csrf_token %}<input type="hidden" name="action" value="done"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button type="submit" class="w-5 h-5 rounded-md border-2 border-line hover:border-ok hover:bg-ok/10 flex items-center justify-center" title="Mark done" aria-label="Mark {{ fu.title }} done"><i class="fa-solid fa-check text-[10px] text-ok opacity-0 hover:opacity-100"></i></button>
+        </form>
+        {% endif %}
+        <span class="w-[64px] shrink-0 text-[12.5px] tabular-nums pt-0.5 {% if fu.is_overdue %}text-bad font-semibold{% else %}text-muted{% endif %}">
+            {% if fu.due_at|date:"Ymd" != now|date:"Ymd" %}{{ fu.due_at|date:"d M" }}<br>{% endif %}{{ fu.due_at|date:"g:i A" }}
+        </span>
+        <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-[14px] font-medium text-ink">{{ fu.title }}</span>
+                {% if fu.kind != 'todo' %}<span class="pill bg-subtle border border-line text-[11px]">{{ fu.get_kind_display }}</span>{% endif %}
+                {% if fu.source == 'ai' %}<span class="pill bg-accent/10 text-accent text-[11px]" title="Created by an AI agent"><i class="fa-solid fa-wand-magic-sparkles text-[9px]"></i> AI</span>{% endif %}
+                {% if fu.recurrence %}<i class="fa-solid fa-repeat text-[11px] text-muted" title="{{ fu.get_recurrence_display }}"></i>{% endif %}
+                {% if fu.priority == 'urgent' or fu.priority == 'high' %}<span class="pill bg-warn/10 text-warn text-[11px]">{{ fu.get_priority_display }}</span>{% endif %}
+            </div>
+            {% if fu.customer or fu.note %}
+            <p class="text-[12.5px] text-muted truncate">
+                {% if fu.customer %}<a href="{% url 'crm:customer' fu.customer_id %}" class="text-accent hover:underline">{{ fu.customer.name }}</a>{% if fu.note %} · {% endif %}{% endif %}{{ fu.note|truncatechars:120 }}
+            </p>
+            {% endif %}
+        </div>
+        {% if can_edit %}
+        <div class="flex items-center gap-1 shrink-0">
+            <button type="button" @click="editing = !editing" class="btn btn-ghost btn-sm" title="Edit" aria-label="Edit {{ fu.title }}"><i class="fa-solid fa-pen text-[12px]"></i></button>
+            {% url 'core:follow-up-action' fu.pk as del_url %}
+            {% include "components/_delete_button.html" with url=del_url name=fu.title next=request.get_full_path %}
+        </div>
+        {% endif %}
+    </div>
+    {% if can_edit %}{% include "core/_todo_edit_form.html" %}{% endif %}
+</li>

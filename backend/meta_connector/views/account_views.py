@@ -11,6 +11,7 @@ from meta_connector.forms import AutoDMRuleForm
 from meta_connector.models import AutoDMLog, AutoDMRule, Contact, Message, PlatformAccount
 from meta_connector.services.instagram_service import InstagramService
 from meta_connector.services.token_service import TokenService
+from meta_connector.views.settings_views import verify_and_report
 
 
 def _prefix(media_id: str) -> str:
@@ -31,6 +32,11 @@ class AccountDetailView(RoleRequiredMixin, View):
 
     def post(self, request, pk: int):
         account = get_object_or_404(PlatformAccount, pk=pk)
+        if request.POST.get('action') == 'ai_settings':
+            return self._save_ai_settings(request, account)
+        if request.POST.get('action') == 'verify':
+            verify_and_report(request, account)
+            return redirect('dashboard-account', pk=account.pk)
         if account.platform != PlatformAccount.PLATFORM_INSTAGRAM:
             return self.get(request, pk)
         if request.POST.get('action') == 'remove' and not has_role(request.user, ADMIN):
@@ -58,6 +64,22 @@ class AccountDetailView(RoleRequiredMixin, View):
             errors = '; '.join(f"{form.fields[f].label if f in form.fields else f}: {' '.join(e)}" for f, e in form.errors.items())
             messages.error(request, f"Not saved. {errors}")
         return redirect(page_url + anchor)
+
+    @staticmethod
+    def _save_ai_settings(request, account: PlatformAccount):
+        """The AI auto-reply switches, right on the account page (Admin: same rule as Settings)."""
+        if not has_role(request.user, ADMIN):
+            raise PermissionDenied("Only an Admin can change AI replies for an account.")
+        account.ai_auto_reply = request.POST.get('ai_auto_reply') == 'on'
+        account.ai_require_approval = request.POST.get('ai_require_approval') == 'on'
+        account.save(update_fields=['ai_auto_reply', 'ai_require_approval', 'updated_at'])
+        if not account.ai_auto_reply:
+            messages.success(request, "AI replies are OFF. New messages go to CRM → Inbox → Waiting for your team.")
+        elif account.ai_require_approval:
+            messages.success(request, "AI replies are ON, and each reply waits in AI Approvals before it is sent.")
+        else:
+            messages.success(request, "AI replies are ON and sent automatically.")
+        return redirect('dashboard-account', pk=account.pk)
 
     @staticmethod
     def _base_context(account: PlatformAccount) -> dict:

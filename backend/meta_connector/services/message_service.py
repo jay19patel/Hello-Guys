@@ -4,6 +4,7 @@ from typing import Optional, Tuple
 from meta_connector.models import PlatformAccount, Contact, Message
 from .whatsapp_service import WhatsAppService
 from .instagram_service import InstagramService
+from meta_connector.providers import get_provider
 
 logger = logging.getLogger(__name__)
 
@@ -13,7 +14,7 @@ class SendError(Exception):
 
 
 def send_message(contact: Contact, text: str, sent_by=None) -> Message:
-    """Send `text` to a contact on its own channel (WhatsApp / Instagram / Messenger) and business account.
+    """Send `text` to a contact on its own channel (WhatsApp / Instagram / Messenger / Telegram) and account.
 
         from meta_connector.services import send_message
         send_message(contact, "Hi! Your quote is ready.", sent_by=request.user)
@@ -90,7 +91,10 @@ class MessageService:
         )
 
         # Dispatch via platform service
-        if platform == PlatformAccount.PLATFORM_WHATSAPP:
+        if provider := get_provider(platform):
+            success, response_data, error_message, external_id = provider.send_text(platform_account, to, text)
+            message_id = external_id or f"{platform}_out_{uuid.uuid4().hex}"
+        elif platform == PlatformAccount.PLATFORM_WHATSAPP:
             success, response_data, error_message = WhatsAppService.send_whatsapp_message(
                 to_number=to,
                 text=text,

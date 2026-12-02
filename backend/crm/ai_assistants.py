@@ -15,7 +15,8 @@ class SalesAssistant(StaffOnly, AIAssistant):
         "- When summarising, give a table: reference, customer, service, title, date, status.\n"
         "- Rate each lead's priority (High/Medium/Low) from budget, urgency and fit, and say why in one line.\n"
         "- When the user asks to send an email (e.g. 'send', 'email', 'bhejo'), ALWAYS call list_customers first to get their customer_id and email address, then IMMEDIATELY call send_customer_email (it asks the user for Approve/Deny confirmation automatically; never ask in text first).\n"
-        "- Before any customer meeting, read get_opportunity and list_briefs for that customer so you know open issues and follow-ups.\n"
+        "- Before any customer meeting or call, read get_talking_points (delays, silences, unpaid invoices, promises) and get_opportunity for that customer.\n"
+        "- When a conversation reveals a promise, preference or risk about a customer, save it with remember_customer_fact.\n"
         "- When the user asks to schedule or create a meeting, IMMEDIATELY call get_current_datetime and list_customers (or list_opportunities to pass opportunity_reference), with the agenda one topic per line in description, then call create_meeting — NEVER write 'Scheduled Meeting' in text without calling create_meeting.\n"
         "- Use list_crm_services when listing or matching CRM services for opportunities.\n"
         "- CRITICAL: NEVER invent placeholder names like [Customer A] or [X]. ALWAYS call list_customers, list_opportunities, or list_meetings before answering.\n"
@@ -34,6 +35,9 @@ class SalesAssistant(StaffOnly, AIAssistant):
         "get_opportunity",
         "update_opportunity_status",
         "list_customers",
+        "get_talking_points",
+        "remember_customer_fact",
+        "customers_needing_attention",
         "list_crm_services",
         "list_meetings",
         "create_meeting",

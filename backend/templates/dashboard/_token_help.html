@@ -1,0 +1,6 @@
+{# Where to get a Meta access token; scopes follow the Alpine `platform` value of the account form. #}
+<ol class="list-decimal pl-5 text-[13px] text-muted space-y-1">
+    <li>Best: <b class="text-ink">Business Settings → System users</b> → Generate token for your app, with
+        <span x-show="platform === 'whatsapp'"><code>whatsapp_business_messaging</code>, <code>whatsapp_business_management</code></span><span x-show="platform === 'instagram'" x-cloak><code>instagram_basic</code>, <code>instagram_manage_messages</code>, <code>instagram_manage_comments</code>, <code>pages_manage_metadata</code></span><span x-show="platform === 'facebook'" x-cloak><code>pages_messaging</code>, <code>pages_manage_metadata</code>, <code>pages_read_engagement</code></span>.</li>
+    <li>Or paste a User token from the Graph API Explorer: it is changed into a Page token that never expires.</li>
+</ol>

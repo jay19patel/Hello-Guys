@@ -483,3 +483,42 @@ class EmailMessage(TimeStamped):
 
     def __str__(self) -> str:
         return f"{self.get_direction_display()}: {self.subject}"
+
+
+class CustomerFact(TimeStamped):
+    """A talking point remembered about a customer: risks, delays, silences, promises, preferences.
+    Rules (crm/facts.py) keep `auto` facts in sync by `key`; people and AI agents add the rest."""
+
+    class Kind(models.TextChoices):
+        RISK = "risk", "Risk"
+        DELAY = "delay", "Delay"
+        NO_REPLY = "no_reply", "No reply"
+        PAYMENT = "payment", "Payment"
+        SENTIMENT = "sentiment", "Mood"
+        OPPORTUNITY = "opportunity", "Opportunity"
+        PROMISE = "promise", "Promise"
+        PREFERENCE = "preference", "Preference"
+        NOTE = "note", "Note"
+
+    customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name="facts")
+    kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.NOTE)
+    text = models.CharField(max_length=400)
+    importance = models.PositiveSmallIntegerField(default=2, help_text="1 low · 2 normal · 3 high")
+    key = models.CharField(max_length=80, blank=True, help_text="Set on rule-made facts so they update instead of piling up")
+    url = models.CharField(max_length=300, blank=True, help_text="Where the fact comes from")
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    added_by_ai = models.BooleanField(default=False)
+    resolved_at = models.DateTimeField(null=True, blank=True, db_index=True)
+
+    class Meta:
+        ordering = ("resolved_at", "-importance", "-updated_at")
+        constraints = [
+            models.UniqueConstraint(fields=["customer", "key"], condition=~models.Q(key=""), name="crm_fact_unique_key"),
+        ]
+
+    def __str__(self) -> str:
+        return self.text
+
+    @property
+    def is_auto(self) -> bool:
+        return bool(self.key)

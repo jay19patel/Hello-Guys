@@ -46,9 +46,12 @@
                         </span>
                         <span class="text-[12px] text-muted">· {% include "crm/_user.html" with u=a.created_by empty="System" %}</span>
                     </div>
-                    <time class="text-[11.5px] text-muted tabular-nums" datetime="{{ a.created_at|date:'c' }}" title="{{ a.created_at|date:'d M Y, g:i A' }}">
-                        {{ a.created_at|timesince }} ago
-                    </time>
+                    <span class="flex items-center gap-1">
+                        <time class="text-[11.5px] text-muted tabular-nums" datetime="{{ a.created_at|date:'c' }}" title="{{ a.created_at|date:'d M Y, g:i A' }}">
+                            {{ a.created_at|timesince }} ago
+                        </time>
+                        {% if a.kind == 'note' and can_edit %}{% if is_admin or a.created_by_id == request.user.pk %}{% include "components/_delete_button.html" with action="note-delete" name="this note" field="activity_id" value=a.pk %}{% endif %}{% endif %}
+                    </span>
                 </div>
                 <p class="text-[13.5px] leading-relaxed whitespace-pre-line break-words text-ink">{{ a.body }}</p>
             </div>

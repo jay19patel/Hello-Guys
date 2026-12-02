@@ -30,9 +30,15 @@
 <a href="{% url 'crm:meetings' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'meetings' or url_name == 'meeting' or url_name == 'meeting-create' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
     <i class="fa-solid fa-calendar-days w-4 text-center shrink-0"></i> Meetings
 </a>
-<a href="{% url 'crm:inbox' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'inbox' or url_name == 'inbox-thread' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
-    <i class="fa-solid fa-comments w-4 text-center shrink-0"></i> Live chat
-    {% if inbox_waiting %}<span class="ml-auto pill bg-bad/10 text-bad" title="Chats waiting for a person">{{ inbox_waiting }}</span>{% endif %}
+{# Chats are handled in their own modules; these are shortcuts, not CRM pages #}
+<div class="caps px-3 pt-4 pb-1">Conversations</div>
+<a href="{% url 'conversations:website-chat' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors">
+    <i class="fa-solid fa-globe w-4 text-center shrink-0"></i> Website Chat
+    <i class="fa-solid fa-arrow-up-right-from-square ml-auto text-[10px] opacity-60" aria-label="opens in AI"></i>
+</a>
+<a href="{% url 'dashboard-chats' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors">
+    <i class="fa-brands fa-whatsapp w-4 text-center shrink-0"></i> WhatsApp &amp; Instagram
+    <i class="fa-solid fa-arrow-up-right-from-square ml-auto text-[10px] opacity-60" aria-label="opens in Meta"></i>
 </a>
 {% endwith %}
 {% endblock %}
@@ -61,5 +67,4 @@
 <a href="{% url 'crm:opportunity-create' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-filter w-4 text-ok"></i> New Opportunity</a>
 <a href="{% url 'crm:meeting-create' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-calendar-plus w-4 text-accent"></i> Schedule Meeting</a>
 <a href="{% url 'crm:emails' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-envelope w-4 text-muted"></i> CRM Emails</a>
-<a href="{% url 'crm:inbox' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-comments w-4 text-accent"></i> Live Chat</a>
 {% endblock %}

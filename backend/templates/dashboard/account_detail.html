@@ -30,6 +30,7 @@
         <div class="flex flex-col text-center"><span class="font-display text-[20px] font-bold tabular-nums">{{ profile.followers_count|default:0 }}</span><span class="caps">Followers</span></div>
         <div class="flex flex-col text-center"><span class="font-display text-[20px] font-bold tabular-nums">{{ profile.follows_count|default:0 }}</span><span class="caps">Following</span></div>
         <a href="https://www.instagram.com/{{ profile.username }}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" title="Open on Instagram" aria-label="Open on Instagram"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="verify"><button class="btn btn-ghost btn-sm" title="Check the token and account ID live with Meta"><i class="fa-solid fa-plug-circle-check"></i> Verify connection</button></form>
         {% if is_admin %}<a href="{% url 'dashboard-account-edit' account.pk %}" class="btn btn-ghost btn-sm" title="Edit account in settings"><i class="fa-solid fa-sliders"></i> Edit</a>{% endif %}
     </div>
 </header>
@@ -49,7 +50,7 @@
                 <span class="pill {% if account.token_health == 'ok' %}bg-ok/10 text-ok{% elif account.token_health == 'expiring' or account.token_health == 'unknown' %}bg-warn/10 text-warn{% else %}bg-bad/10 text-bad{% endif %}">
                     {% if account.token_health == 'ok' %}<i class="fa-solid fa-circle-check"></i> Token Valid{% elif account.token_health == 'expiring' %}Token Expiring{% elif account.token_health == 'missing' %}No Token{% else %}Token {{ account.token_health|title }}{% endif %}
                 </span>
-                <span class="pill {% if account.ai_auto_reply %}bg-accent/10 text-accent{% else %}bg-subtle text-muted{% endif %}" title="Turn on or off in Edit Credentials">
+                <span class="pill {% if account.ai_auto_reply %}bg-accent/10 text-accent{% else %}bg-subtle text-muted{% endif %}" title="Turn on or off below">
                     <i class="fa-solid fa-robot"></i> AI replies {% if account.ai_auto_reply %}on{% else %}off{% endif %}
                 </span>
             </div>
@@ -60,13 +61,14 @@
             </div>
         </div>
     </div>
-    {% if is_admin %}
     <div class="flex items-center gap-2 shrink-0">
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="verify"><button class="btn btn-ghost btn-sm" title="Check the token and account ID live with Meta"><i class="fa-solid fa-plug-circle-check"></i> Verify connection</button></form>
+        {% if is_admin %}
         <a href="{% url 'dashboard-account-edit' account.pk %}" class="btn btn-ghost btn-sm">
             <i class="fa-solid fa-sliders"></i> Edit Credentials
         </a>
+        {% endif %}
     </div>
-    {% endif %}
 </header>
 {% if profile_error %}
 <div class="rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-[13.5px]">
@@ -75,6 +77,38 @@
 </div>
 {% endif %}
 {% endif %}
+
+<!-- AI replies -->
+<section class="card p-5 flex flex-col md:flex-row md:items-center gap-4" aria-labelledby="ai-title">
+    <div class="flex items-start gap-3 flex-1 min-w-0">
+        <span class="w-10 h-10 rounded-xl grid place-items-center shrink-0 {% if account.ai_auto_reply %}bg-accent/10 text-accent{% else %}bg-subtle text-muted{% endif %}"><i class="fa-solid fa-robot"></i></span>
+        <div class="min-w-0">
+            <h2 id="ai-title" class="font-display font-semibold text-[15px]">Setting: AI replies {% if account.ai_auto_reply %}<span class="text-accent">on</span>{% else %}<span class="text-muted">off</span>{% endif %}</h2>
+            <p class="text-[13px] text-muted">
+                {% if not account.ai_auto_reply %}New messages wait for your team in <a href="{% url 'dashboard-chats' %}?show=waiting" class="text-accent hover:underline">Meta → Chats → Waiting</a>.
+                {% elif account.ai_require_approval %}The AI drafts each reply; it is sent after someone approves it in <a href="{% url 'dashboard-approvals' %}" class="text-accent hover:underline">AI Approvals</a>.
+                {% else %}The AI answers new messages, collects name, email and mobile, and creates CRM leads. Asking for a person moves the chat to the CRM Inbox.{% endif %}
+            </p>
+        </div>
+    </div>
+    {% if is_admin %}
+    <form method="post" class="flex flex-col sm:flex-row gap-2 sm:gap-5 shrink-0">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="ai_settings">
+        <label class="inline-flex items-center gap-2.5 cursor-pointer select-none text-[13px] font-medium">
+            <input type="checkbox" name="ai_auto_reply" class="peer sr-only" {% if account.ai_auto_reply %}checked{% endif %} onchange="this.form.submit()">
+            <span class="w-10 h-6 rounded-full bg-line peer-checked:bg-accent relative transition-colors after:content-[''] after:absolute after:top-1 after:left-1 after:w-4 after:h-4 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-accent" aria-hidden="true"></span>
+            AI replies
+        </label>
+        <label class="inline-flex items-center gap-2.5 select-none text-[13px] font-medium {% if account.ai_auto_reply %}cursor-pointer{% else %}opacity-50 cursor-not-allowed{% endif %}" title="Each AI reply waits for a person to approve it">
+            <input type="checkbox" name="ai_require_approval" class="peer sr-only" {% if account.ai_require_approval %}checked{% endif %} {% if not account.ai_auto_reply %}disabled{% endif %} onchange="this.form.submit()">
+            <span class="w-10 h-6 rounded-full bg-line peer-checked:bg-warn relative transition-colors after:content-[''] after:absolute after:top-1 after:left-1 after:w-4 after:h-4 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-accent" aria-hidden="true"></span>
+            Approve before sending
+        </label>
+        {% if not account.ai_auto_reply and account.ai_require_approval %}<input type="hidden" name="ai_require_approval" value="on">{% endif %}
+    </form>
+    {% endif %}
+</section>
 
 <!-- KPI Number Cards -->
 <section aria-labelledby="kpi-title" class="card p-5 grid grid-cols-2 lg:grid-cols-4 gap-6">
@@ -207,7 +241,7 @@
 </section>
 
 <!-- Activity -->
-<section class="flex flex-col gap-4 border-t border-line pt-[var(--section-gap)]" aria-labelledby="activity-title">
+<section id="comment-activity" class="flex flex-col gap-4 border-t border-line pt-[var(--section-gap)] scroll-mt-20" aria-labelledby="activity-title">
     <div class="flex flex-col gap-0.5">
         <h2 id="activity-title" class="font-display text-[18px] leading-[24px] font-bold">Comment activity</h2>
         <p class="text-[13.5px] text-muted">The latest 25 comments an auto-DM rule looked at, and what happened.</p>

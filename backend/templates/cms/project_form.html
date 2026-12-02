@@ -37,12 +37,14 @@
                         <span class="pill bg-subtle border border-line text-[10px] uppercase ml-1">{{ s.section_type }}</span>
                         {% if s.content %}<p class="text-muted mt-0.5 line-clamp-1">{{ s.content }}</p>{% endif %}
                     </div>
-                    <form method="post" action="{% url 'cms_studio:project-sections' form.instance.pk %}">
+                    {% if is_admin %}
+                    <form method="post" onsubmit="return confirm('Delete this section?')" action="{% url 'cms_studio:project-sections' form.instance.pk %}">
                         {% csrf_token %}
                         <input type="hidden" name="action" value="delete-section">
                         <input type="hidden" name="section_id" value="{{ s.pk }}">
                         <button class="btn btn-ghost btn-sm text-bad px-2" aria-label="Delete section"><i class="fa-solid fa-trash"></i></button>
                     </form>
+                    {% endif %}
                 </div>
                 {% endfor %}
             </div>

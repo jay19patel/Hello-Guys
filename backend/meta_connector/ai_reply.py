@@ -30,8 +30,8 @@ from meta_connector.signals import message_received
 
 logger = logging.getLogger(__name__)
 
-# Meta rejects longer texts: Instagram/Messenger 1000 chars, WhatsApp 4096.
-MAX_REPLY_CHARS = {PlatformAccount.PLATFORM_WHATSAPP: 4096}
+# Longer texts are rejected: Instagram/Messenger 1000 chars, WhatsApp and Telegram 4096.
+MAX_REPLY_CHARS = {PlatformAccount.PLATFORM_WHATSAPP: 4096, PlatformAccount.PLATFORM_TELEGRAM: 4096}
 BUSY_RETRIES = 10
 # A team member's reply silences the AI for this long (they are handling the chat). 0 = never pause.
 HUMAN_PAUSE = timedelta(minutes=getattr(settings, 'META_AI_HUMAN_PAUSE_MINUTES', 60))
@@ -44,6 +44,11 @@ def thread_key(account: PlatformAccount, contact: Contact) -> str:
     return f"{account.platform}:{account.pk}:{contact.platform_user_id}"
 
 
+def team_on_chat(account: PlatformAccount, contact: Contact) -> bool:
+    """The contact's inbox thread is waiting for, or being handled by, a team member."""
+    return Thread.objects.filter(Q(human_mode=True) | Q(needs_human=True), external_id=thread_key(account, contact)).exists()
+
+
 def skip_reason(message: Message, bot) -> str | None:
     """Why this incoming DM must not get an AI reply (None = reply). Cheap checks, no LLM."""
     contact, now = message.contact, timezone.now()
@@ -53,18 +58,17 @@ def skip_reason(message: Message, bot) -> str | None:
         return "not a text message"  # reactions, locations, media: nothing to answer
     if contact.is_blocked:
         return "contact blocked"
-    if Thread.objects.filter(Q(human_mode=True) | Q(needs_human=True),
-                             external_id=thread_key(message.platform_account, contact)).exists():
+    if team_on_chat(message.platform_account, contact):
         return "handed to the team"
     pause_mins = getattr(settings, 'META_AI_HUMAN_PAUSE_MINUTES', 60)
     human_pause = timedelta(minutes=pause_mins) if pause_mins else None
     max_per_hour = getattr(settings, 'META_AI_MAX_REPLIES_PER_HOUR', 10)
     outgoing = Message.objects.filter(contact=contact, direction=Message.DIRECTION_OUTGOING)
-    # Count both staff dashboard sends and non-auto-DM phone-app echoes as human handling.
+    # A reply from the phone app (echo, not an auto-DM) pauses the AI. Dashboard replies take the chat over instead.
     if human_pause and (
-        outgoing.filter(created_at__gte=now - human_pause, sent_by__isnull=False).exclude(sent_by=bot).exists()
-        or outgoing.filter(created_at__gte=now - human_pause, sent_by__isnull=True, raw_payload__is_echo=True)
-        .exclude(raw_payload__auto_dm=True)
+        outgoing.filter(created_at__gte=now - human_pause, sent_by__isnull=True, raw_payload__is_echo=True)
+        # not .exclude(auto_dm=True): on SQLite that also drops rows without the key
+        .filter(Q(raw_payload__auto_dm__isnull=True) | Q(raw_payload__auto_dm=False))
         .exists()
     ):
         return "a team member is handling this chat"
@@ -78,15 +82,75 @@ def skip_reason(message: Message, bot) -> str | None:
     return None
 
 
+# The AI stays quiet and a person answers: the DM is added to the chat (Waiting unless someone took it).
+# Not "a team member is handling this chat" (a reply from the phone app): the AI just pauses, the chat stays as it was.
+FOR_THE_TEAM = {"auto-reply off", "handed to the team"}
+
+
+def route_to_team(message: Message, bot, reason: str) -> Thread:
+    """Put the DM in the contact's CRM inbox thread and flag it Waiting unless a team member already took it."""
+    from hello_guy_ai.conf import ai_settings
+    from hello_guy_ai.services import chat as ai_chat
+
+    account, contact = message.platform_account, message.contact
+    label = contact.name or contact.username or contact.phone or contact.platform_user_id
+    thread = ai_chat.external_thread(bot, ai_settings.PUBLIC_AGENT, thread_key(account, contact), f"{account.platform}: {label}")
+    text = (message.message_text or message.caption or "").strip()
+    if message.message_type != Message.TYPE_TEXT:
+        text = f"[{message.get_message_type_display()}] {text}".strip()
+    text = text[: ai_chat.MAX_MESSAGE_CHARS] or "[empty message]"
+    if not thread.human_mode and not thread.needs_human:  # first: its "Chat waiting" alert is the one the team gets
+        ai_chat.request_human(thread, text + (" · AI replies are off" if reason == "auto-reply off" else ""))
+    ai_chat.post_live_message(thread, text)
+    return thread
+
+
+def inbox_thread(contact: Contact, create: bool = False) -> Thread | None:
+    """The contact's conversation thread (what CRM → Inbox lists), optionally created."""
+    key = thread_key(contact.platform_account, contact)
+    if not create:
+        return Thread.objects.filter(external_id=key).first()
+    from hello_guy_ai.conf import ai_settings
+    from hello_guy_ai.services import chat as ai_chat
+
+    label = contact.name or contact.username or contact.phone or contact.platform_user_id
+    return ai_chat.external_thread(public_user(), ai_settings.PUBLIC_AGENT, key, f"{contact.platform}: {label}")
+
+
+def ai_state(contact: Contact, thread: Thread | None) -> str:
+    """Who answers this contact now: off (account AI off) | team (taken over) | waiting | ai."""
+    if thread is not None and thread.human_mode:
+        return "team"
+    if thread is not None and thread.needs_human:
+        return "waiting"
+    return "ai" if contact.platform_account.ai_auto_reply else "off"
+
+
+def record_staff_reply(contact: Contact, user, text: str) -> None:
+    """Replying from the dashboard takes the chat over: the AI stays quiet until someone hands it back."""
+    from hello_guy_ai.services import chat as ai_chat
+
+    try:
+        thread = inbox_thread(contact, create=True)
+    except AssistantNotFound:  # website bot not set up: there is no AI on this chat to pause
+        return
+    ai_chat.post_staff_reply(thread, user, text[: ai_chat.MAX_MESSAGE_CHARS])
+
+
 @receiver(message_received, dispatch_uid="meta_ai_reply")
 def queue_reply(sender, message: Message, **kwargs) -> None:
-    if not message.platform_account.ai_auto_reply:
+    if message.contact.is_blocked:
         return
     try:
         bot = public_user()
-    except AssistantNotFound:  # website bot not set up: nothing can reply
+    except AssistantNotFound:  # website bot not set up: nothing can reply, and there is no inbox thread
         return
-    if reason := skip_reason(message, bot):
+    reason = skip_reason(message, bot)
+    if reason == "not a text message" and team_on_chat(message.platform_account, message.contact):
+        reason = "handed to the team"  # a photo in a chat people handle: they should see it
+    if reason in FOR_THE_TEAM:
+        route_to_team(message, bot, reason)
+    elif reason:
         logger.info("No AI reply for message #%s: %s", message.pk, reason)
     else:
         transaction.on_commit(lambda: reply_with_ai.send(message.pk))
@@ -115,7 +179,10 @@ def reply_with_ai(message_id: int) -> None:
         return
     contact, account, bot = msg.contact, msg.platform_account, public_user()
     if reason := skip_reason(msg, bot):  # re-check: a team member may have replied while this waited in the queue
-        logger.info("No AI reply for message #%s: %s", msg.pk, reason)
+        if reason in FOR_THE_TEAM:
+            route_to_team(msg, bot, reason)
+        else:
+            logger.info("No AI reply for message #%s: %s", msg.pk, reason)
         return
     label = contact.name or contact.username or contact.phone or contact.platform_user_id
     url = reverse('dashboard-contact', args=[contact.pk])
@@ -124,8 +191,8 @@ def reply_with_ai(message_id: int) -> None:
 
     if ai_chat.wants_human_handoff(msg.message_text):
         thread = ai_chat.external_thread(bot, ai_settings.PUBLIC_AGENT, thread_key(account, contact), f"{account.platform}: {label}")
+        ai_chat.maybe_request_human(thread, msg.message_text[: ai_chat.MAX_MESSAGE_CHARS])  # before: one alert, "Chat waiting"
         ai_chat.post_live_message(thread, msg.message_text[: ai_chat.MAX_MESSAGE_CHARS])
-        ai_chat.maybe_request_human(thread, msg.message_text[: ai_chat.MAX_MESSAGE_CHARS])
         try:
             send_message(contact, "Got it — I'm connecting you with our team now. Someone will reply here shortly.", sent_by=bot)
         except SendError as exc:

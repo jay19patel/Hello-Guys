@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, time, timedelta
 from typing import Any
 
@@ -63,6 +64,8 @@ ALLOWED_BRIEF_TARGETS = {
     "pms.task",
     "meta_connector.contact",
 }
+
+logger = logging.getLogger(__name__)
 
 
 def ensure_default_categories() -> None:
@@ -429,6 +432,16 @@ def create_meeting_prep(
     if meeting.description:
         points.append(f"Agenda / Notes: {meeting.description[:240]}")
     if customer is not None:
+        from crm import facts as customer_facts
+
+        try:
+            customer_facts.refresh_facts(customer)
+        except Exception:  # prep must still be built if a rule breaks
+            logger.exception("Could not refresh talking points for customer %s", customer.pk)
+        for fact in customer_facts.talking_points(customer, limit=6):
+            points.append(f"Talking point ({fact.get_kind_display()}): {fact.text}")
+            if fact.importance >= 3:
+                plan_steps.append({"step": f"Raise: {fact.text[:160]}", "priority": "high"})
         open_opps_qs = Opportunity.objects.filter(customer=customer, status__in=Opportunity.OPEN)
         metrics["open_deals"] = open_opps_qs.count()
         open_opps = list(open_opps_qs.order_by("-created_at")[:5])

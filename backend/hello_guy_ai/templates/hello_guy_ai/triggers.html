@@ -51,13 +51,16 @@
                         {% if t.last_fired_at %} · Last fired {{ t.last_fired_at|naturaltime }}{% endif %}
                     </p>
                 </div>
+                {% if request.user.is_superuser %}
                 <div class="flex items-center gap-1.5 shrink-0">
                     {% if t.event == 'scheduled' %}
                     <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ t.pk }}"><button name="action" value="fire" class="btn btn-primary btn-sm" title="Run now"><i class="fa-solid fa-play text-[10px]"></i> Run</button></form>
                     {% endif %}
                     <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ t.pk }}"><button name="action" value="toggle" class="btn btn-ghost btn-sm">{% if t.enabled %}Pause{% else %}Enable{% endif %}</button></form>
                     <form method="post" onsubmit="return confirm('Delete trigger {{ t.name|escapejs }}?')">{% csrf_token %}<input type="hidden" name="id" value="{{ t.pk }}"><button name="action" value="delete" class="btn btn-ghost btn-sm text-bad px-2" aria-label="Delete trigger"><i class="fa-solid fa-trash"></i></button></form>
+                    <a href="?edit={{ t.pk }}#trigger-form" class="btn btn-ghost btn-sm" title="Edit" aria-label="Edit {{ t.name }}"><i class="fa-solid fa-pen text-[12px]"></i></a>
                 </div>
+                {% endif %}
             </div>
             {% endfor %}
         </div>
@@ -67,26 +70,31 @@
         {% endif %}
     </section>
 
-    <section class="card p-5">
-        <h2 class="font-display text-[16px] font-semibold mb-3">Create Trigger</h2>
+    {% if request.user.is_superuser %}
+    <section id="trigger-form" class="card p-5 scroll-mt-20">
+        <div class="flex items-center justify-between mb-3">
+            <h2 class="font-display text-[16px] font-semibold">{% if editing %}Edit “{{ editing.name }}”{% else %}Create Trigger{% endif %}</h2>
+            {% if editing %}<a href="{% url 'hello_guy_ai_triggers' %}" class="btn btn-ghost btn-sm">Cancel</a>{% endif %}
+        </div>
         <form method="post" class="flex flex-col gap-3">
             {% csrf_token %}
-            <input type="hidden" name="action" value="create">
+            <input type="hidden" name="action" value="{% if editing %}update{% else %}create{% endif %}">
+            {% if editing %}<input type="hidden" name="id" value="{{ editing.pk }}">{% endif %}
             <div class="field flex flex-col gap-1">
                 <label for="tr-name" class="caps">Name</label>
-                <input id="tr-name" type="text" name="name" required placeholder="Daily Pipeline Check">
+                <input id="tr-name" type="text" name="name" required placeholder="Daily Pipeline Check" value="{{ editing.name|default:'' }}">
             </div>
             <div class="grid grid-cols-2 gap-2.5">
                 <div class="field flex flex-col gap-1">
                     <label for="tr-agent" class="caps">Assistant</label>
                     <select id="tr-agent" name="agent_id" required>
-                        {% for a in agents %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}
+                        {% for a in agents %}<option value="{{ a.id }}" {% if editing.agent_id == a.id %}selected{% endif %}>{{ a.name }}</option>{% endfor %}
                     </select>
                 </div>
                 <div class="field flex flex-col gap-1">
                     <label for="tr-event" class="caps">Event</label>
                     <select id="tr-event" name="event">
-                        {% for val, lbl in events %}<option value="{{ val }}">{{ lbl }}</option>{% endfor %}
+                        {% for val, lbl in events %}<option value="{{ val }}" {% if editing.event == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
                     </select>
                 </div>
             </div>
@@ -94,31 +102,32 @@
                 <label for="tr-ct" class="caps">Target Model (for created/updated/deleted)</label>
                 <select id="tr-ct" name="content_type">
                     <option value="">— None (scheduled) —</option>
-                    {% for ct in content_types %}<option value="{{ ct.pk }}">{{ ct.app_label }}.{{ ct.model }}</option>{% endfor %}
+                    {% for ct in content_types %}<option value="{{ ct.pk }}" {% if editing.content_type_id == ct.pk %}selected{% endif %}>{{ ct.app_label }}.{{ ct.model }}</option>{% endfor %}
                 </select>
             </div>
             <div class="field flex flex-col gap-1">
                 <label for="tr-cron" class="caps">Cron (for scheduled)</label>
-                <input id="tr-cron" type="text" name="cron" placeholder="0 9 * * 1-5">
+                <input id="tr-cron" type="text" name="cron" placeholder="0 9 * * 1-5" value="{{ editing.cron|default:'' }}">
             </div>
             <div class="field flex flex-col gap-1">
                 <label for="tr-cond" class="caps">Condition (optional)</label>
-                <input id="tr-cond" type="text" name="condition" placeholder='obj.status == "new"'>
+                <input id="tr-cond" type="text" name="condition" placeholder='obj.status == "new"' value="{{ editing.condition|default:'' }}">
             </div>
             <div class="field flex flex-col gap-1">
                 <label for="tr-prompt" class="caps">Prompt Template</label>
-                <textarea id="tr-prompt" name="prompt_template" rows="3" required placeholder="Review new lead {{ obj.name }} and suggest next steps."></textarea>
+                <textarea id="tr-prompt" name="prompt_template" rows="3" required placeholder="Review new lead {{ obj.name }} and suggest next steps.">{{ editing.prompt_template|default:'' }}</textarea>
             </div>
             <div class="field flex flex-col gap-1">
                 <label for="tr-user" class="caps">Run As</label>
                 <select id="tr-user" name="run_as">
-                    {% for u in staff_users %}<option value="{{ u.pk }}" {% if u.pk == request.user.pk %}selected{% endif %}>{{ u.username }}</option>{% endfor %}
+                    {% for u in staff_users %}<option value="{{ u.pk }}" {% if editing and u.pk == editing.run_as_id or not editing and u.pk == request.user.pk %}selected{% endif %}>{{ u.username }}</option>{% endfor %}
                 </select>
             </div>
-            <label class="flex items-center gap-2 text-[13px] pt-1"><input type="checkbox" name="auto_approve" value="1"> Auto-approve write tools</label>
-            <label class="flex items-center gap-2 text-[13px]"><input type="checkbox" name="enabled" value="1" checked> Enabled</label>
-            <button type="submit" class="btn btn-primary mt-1"><i class="fa-solid fa-plus"></i> Create Trigger</button>
+            <label class="flex items-center gap-2 text-[13px] pt-1"><input type="checkbox" name="auto_approve" value="1" {% if editing.auto_approve %}checked{% endif %}> Auto-approve write tools</label>
+            <label class="flex items-center gap-2 text-[13px]"><input type="checkbox" name="enabled" value="1" {% if not editing or editing.enabled %}checked{% endif %}> Enabled</label>
+            <button type="submit" class="btn btn-primary mt-1">{% if editing %}<i class="fa-solid fa-check"></i> Save changes{% else %}<i class="fa-solid fa-plus"></i> Create Trigger{% endif %}</button>
         </form>
     </section>
+    {% endif %}
 </div>
 {% endblock %}

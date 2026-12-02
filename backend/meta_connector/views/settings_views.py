@@ -3,10 +3,12 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views import View
 
+from core.audit import log_event
 from core.safety import redirect_next
 from meta_connector.forms import MetaConfigForm, PlatformAccountForm
 from meta_connector.models import MetaConfig, PlatformAccount
 from meta_connector.roles import ADMIN, RoleRequiredMixin
+from meta_connector.providers import get_provider
 from meta_connector.services.maintenance import retry_webhooks
 from meta_connector.services.token_service import TokenService
 
@@ -20,7 +22,7 @@ class WebhookActionsView(RoleRequiredMixin, View):
         if request.POST.get('action') == 'retry':
             fixed, failing = retry_webhooks()
             level = messages.success if not failing else messages.warning
-            level(request, f"Re-processed {fixed} webhook(s)." + (f" {failing} still failing; open Django Admin → Webhook logs to see why." if failing else ''))
+            level(request, f"Re-processed {fixed} webhook(s)." + (f" {failing} still failing; open Meta → Webhook Logs to see why." if failing else ''))
         elif request.POST.get('action') == 'dismiss_signature':
             MetaConfig.objects.filter(pk=MetaConfig.get_solo().pk).update(signature_failures=0, last_signature_failure_at=None)
             messages.success(request, "Signature warning cleared.")
@@ -46,11 +48,17 @@ class SettingsView(RoleRequiredMixin, View):
     def post(self, request):
         account_id = request.POST.get('account_id', '')
         account = get_object_or_404(PlatformAccount, pk=account_id) if account_id.isdigit() else None
-        if request.POST.get('action') == 'check_token' and account:
-            TokenService.refresh(account)
-            level = messages.success if account.token_health == 'ok' else messages.warning
-            level(request, f"Token for '{account.display_name}' checked: {account.token_health.upper()}. {account.token_error}".strip())
+        if request.POST.get('action') in ('check_token', 'verify') and account:
+            verify_and_report(request, account)
         return redirect('dashboard-settings')
+
+
+def verify_and_report(request, account: PlatformAccount) -> None:
+    """Shared by Settings and the account page: run the live check, show it, and audit it."""
+    level, text = TokenService.verify(account)
+    {'ok': messages.success, 'warn': messages.warning}.get(level, messages.error)(request, f"{account.display_name}: {text}")
+    log_event(request, app="meta", action=f"verify_connection:{level}", target_label=account.display_name,
+              target_url=reverse('dashboard-account', args=[account.pk]))
 
 
 class MetaAppView(RoleRequiredMixin, View):
@@ -75,7 +83,7 @@ class MetaAppView(RoleRequiredMixin, View):
 
 
 class AccountFormView(RoleRequiredMixin, View):
-    """Add or edit one WhatsApp / Instagram / Facebook account on its own page."""
+    """Add or edit one WhatsApp / Instagram / Facebook / Telegram account on its own page."""
     role = edit_role = ADMIN
 
     def get(self, request, pk=None, form=None):
@@ -105,4 +113,10 @@ class AccountFormView(RoleRequiredMixin, View):
             return self.get(request, pk=pk, form=form)
         saved = form.save()
         messages.success(request, f"Account '{saved.display_name}' saved. {form.token_note}".strip())
+        if (provider := get_provider(saved.platform)) and saved.is_active:
+            hook = request.build_absolute_uri(reverse('meta_connector:provider-webhook', args=[saved.platform, saved.pk]))
+            ok, error = provider.setup(saved, hook)
+            if not ok:
+                messages.error(request, f"{error} The channel needs a public https:// address to reach this server.")
+            verify_and_report(request, saved)
         return redirect('dashboard-settings')

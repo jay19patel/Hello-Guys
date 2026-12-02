@@ -13,11 +13,13 @@ class PlatformAccount(models.Model):
     PLATFORM_WHATSAPP = 'whatsapp'
     PLATFORM_INSTAGRAM = 'instagram'
     PLATFORM_FACEBOOK = 'facebook'
+    PLATFORM_TELEGRAM = 'telegram'
 
     PLATFORM_CHOICES = (
         (PLATFORM_WHATSAPP, _('WhatsApp Cloud API')),
         (PLATFORM_INSTAGRAM, _('Instagram Messaging API')),
         (PLATFORM_FACEBOOK, _('Facebook Messenger')),
+        (PLATFORM_TELEGRAM, _('Telegram Bot')),
     )
 
     platform = models.CharField(
@@ -106,6 +108,7 @@ class PlatformAccount(models.Model):
             self.PLATFORM_WHATSAPP: 'fa-brands fa-whatsapp',
             self.PLATFORM_INSTAGRAM: 'fa-brands fa-instagram',
             self.PLATFORM_FACEBOOK: 'fa-brands fa-facebook-messenger',
+            self.PLATFORM_TELEGRAM: 'fa-brands fa-telegram',
         }
         return icons.get(self.platform, 'fa-solid fa-comments')
 
@@ -116,6 +119,7 @@ class PlatformAccount(models.Model):
             self.PLATFORM_WHATSAPP: 'text-wa',
             self.PLATFORM_INSTAGRAM: 'text-ig',
             self.PLATFORM_FACEBOOK: 'text-[#0084FF]',
+            self.PLATFORM_TELEGRAM: 'text-[#229ED9]',
         }
         return colors.get(self.platform, 'text-accent')
 

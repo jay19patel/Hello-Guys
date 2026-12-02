@@ -40,8 +40,19 @@
         {% include "components/_field.html" with field=form.display_name %}
     </section>
 
+    <!-- 2. Telegram: just the bot -->
+    <section x-show="platform === 'telegram'" x-cloak class="card p-5 flex flex-col gap-3" aria-labelledby="step-tg">
+        <h2 id="step-tg" class="font-display text-[16px] font-semibold"><span class="text-muted">2.</span> Create the bot</h2>
+        <ol class="list-decimal pl-5 text-[13px] text-muted space-y-1">
+            <li>In Telegram, open <a href="https://t.me/BotFather" target="_blank" rel="noopener" class="text-accent hover:underline">@BotFather</a> and send <code>/newbot</code>.</li>
+            <li>Pick a name and a username ending in <code>bot</code>.</li>
+            <li>Copy the <b class="text-ink">token</b> it gives you (looks like <code>123456:ABC-…</code>) into step 3.</li>
+            <li>Save. We register the webhook with Telegram and check the connection for you.</li>
+        </ol>
+    </section>
+
     <!-- 2. ID -->
-    <section class="card p-5 flex flex-col gap-4" aria-labelledby="step-id">
+    <section x-show="platform !== 'telegram'" class="card p-5 flex flex-col gap-4" aria-labelledby="step-id">
         <h2 id="step-id" class="font-display text-[16px] font-semibold"><span class="text-muted">2.</span> Account ID from Meta</h2>
 
         <div x-show="platform === 'whatsapp'" x-cloak class="flex flex-col gap-3">
@@ -68,25 +79,38 @@
     </section>
 
     <!-- 3. Token -->
-    <section class="card p-5 flex flex-col gap-4" aria-labelledby="step-token">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 id="step-token" class="font-display text-[16px] font-semibold"><span class="text-muted">3.</span> Access token</h2>
-            {% if account %}
-            {% with h=account.token_health %}
+    {% if account.access_token_encrypted %}
+    {% with h=account.token_health %}
+    <section class="card p-5 flex flex-col gap-3" aria-labelledby="step-token">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-col gap-1">
+                <h2 id="step-token" class="font-display text-[16px] font-semibold"><span class="text-muted">3.</span> Access token</h2>
+                <p class="text-[12.5px] text-muted">
+                    <i class="fa-solid fa-lock text-[11px]"></i> Saved{% if account.token_type %} · {{ account.token_type|title }} token{% endif %}
+                    · {% if account.token_expires_at %}expires {{ account.token_expires_at|date:"d M Y" }}{% else %}never expires{% endif %}
+                    {% if account.missing_scopes %}<span class="text-bad">· missing {{ account.missing_scopes|join:", " }}</span>{% endif %}
+                </p>
+            </div>
             <span class="pill {% if h == 'ok' %}bg-ok/10 text-ok{% elif h == 'expiring' or h == 'unknown' %}bg-warn/10 text-warn{% else %}bg-bad/10 text-bad{% endif %}">
-                {% if h == 'ok' %}<i class="fa-solid fa-circle-check"></i> Current token valid{% elif h == 'expiring' %}Current token expiring{% elif h == 'unknown' %}Current token not checked{% elif h == 'missing' %}No token saved{% else %}Current token {{ h }}{% endif %}
+                {% if h == 'ok' %}<i class="fa-solid fa-circle-check"></i> Valid{% elif h == 'expiring' %}Expiring soon{% elif h == 'unknown' %}Not checked{% else %}{{ h|title }}{% endif %}
             </span>
-            {% endwith %}
-            {% endif %}
         </div>
-        <ol class="list-decimal pl-5 text-[13px] text-muted space-y-1">
-            <li>Best: <b class="text-ink">Business Settings → System users</b> → Generate token for your app, with
-                <span x-show="platform === 'whatsapp'"><code>whatsapp_business_messaging</code>, <code>whatsapp_business_management</code></span><span x-show="platform === 'instagram'" x-cloak><code>instagram_basic</code>, <code>instagram_manage_messages</code>, <code>instagram_manage_comments</code>, <code>pages_manage_metadata</code></span><span x-show="platform === 'facebook'" x-cloak><code>pages_messaging</code>, <code>pages_manage_metadata</code>, <code>pages_read_engagement</code></span>.</li>
-            <li>Or paste a User token from the Graph API Explorer: it is changed into a Page token that never expires.</li>
-        </ol>
-        {% include "components/_field.html" with field=form.raw_access_token %}
-        {% if account %}<p class="text-[12.5px] text-muted -mt-2"><i class="fa-solid fa-lock text-[11px]"></i> Leave blank to keep the saved token.</p>{% endif %}
+        <details {% if form.raw_access_token.errors or h != 'ok' and h != 'unknown' %}open{% endif %} class="group">
+            <summary class="btn btn-ghost btn-sm self-start w-max cursor-pointer select-none list-none"><i class="fa-solid fa-key text-[11px]"></i> Change token</summary>
+            <div class="mt-3 flex flex-col gap-3">
+                <div x-show="platform !== 'telegram'">{% include "dashboard/_token_help.html" %}</div>
+                {% include "components/_field.html" with field=form.raw_access_token %}
+            </div>
+        </details>
     </section>
+    {% endwith %}
+    {% else %}
+    <section class="card p-5 flex flex-col gap-4" aria-labelledby="step-token">
+        <h2 id="step-token" class="font-display text-[16px] font-semibold"><span class="text-muted">3.</span> <span x-text="platform === 'telegram' ? 'Bot token' : 'Access token'">Access token</span></h2>
+        <div x-show="platform !== 'telegram'">{% include "dashboard/_token_help.html" %}</div>
+        {% include "components/_field.html" with field=form.raw_access_token %}
+    </section>
+    {% endif %}
 
     <!-- 4. AI -->
     <section class="card p-5 flex flex-col gap-3" aria-labelledby="step-ai">
@@ -107,7 +131,11 @@
 </form>
 
 <aside class="flex flex-col gap-4 lg:sticky lg:top-20">
-    <section class="card p-5 flex flex-col gap-3" aria-labelledby="webhook-title">
+    <section x-show="platform === 'telegram'" x-cloak class="card p-5 flex flex-col gap-2">
+        <h2 class="font-display text-[15px] font-semibold">No webhook setup needed</h2>
+        <p class="text-[13px] text-muted">Telegram is told where to send messages when you save, and every message is checked with a secret only this server knows. The server must be reachable on a public <code>https://</code> address.</p>
+    </section>
+    <section x-show="platform !== 'telegram'" class="card p-5 flex flex-col gap-3" aria-labelledby="webhook-title">
         <h2 id="webhook-title" class="font-display text-[15px] font-semibold">Then: point Meta's webhook here</h2>
         <p class="text-[12.5px] text-muted">Meta app → <span x-text="platform === 'whatsapp' ? 'WhatsApp' : (platform === 'instagram' ? 'Instagram' : 'Messenger')">WhatsApp</span> → Configuration → Webhook. Subscribe to <b class="text-ink">messages</b>.</p>
         <div class="flex flex-col gap-1">

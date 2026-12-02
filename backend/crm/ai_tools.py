@@ -557,3 +557,72 @@ def create_requirements_doc(
         raise ToolError(str(exc)) from None
     services.add_note(user=user, customer=opp.customer, opportunity=opp, body=f"{doc_type} created: {gfile.url}")
     return {"doc_type": doc_type, "name": gfile.name, "url": gfile.url}
+
+
+def _customer_by_ref(customer: str) -> Customer:
+    """A customer by id, or the single best name/company/email match."""
+    _require("view", Customer)
+    if str(customer).strip().isdigit():
+        found = Customer.objects.filter(pk=int(customer)).first()
+    else:
+        q = str(customer).strip()
+        matches = list(Customer.objects.filter(Q(name__icontains=q) | Q(company__icontains=q) | Q(email__iexact=q))[:2])
+        if len(matches) > 1:
+            raise ToolError(f"More than one customer matches '{q}'. Call list_customers and pass the customer id.")
+        found = matches[0] if matches else None
+    if found is None:
+        raise ToolError(f"No customer '{customer}'. Call list_customers first.")
+    return found
+
+
+@tool
+def get_talking_points(customer: str) -> dict:
+    """What to bring up with a customer: delays on their projects, follow-ups they never answered, unpaid invoices,
+    stale deals, their mood, promises and preferences. `customer` is a customer id or name. Use before any meeting or call."""
+    from crm import facts
+
+    found = _customer_by_ref(customer)
+    facts.refresh_facts(found)
+    return {
+        "customer": found.name,
+        "points": [{"kind": f.kind, "importance": f.importance, "text": f.text} for f in facts.talking_points(found, limit=15)],
+    }
+
+
+@tool
+def remember_customer_fact(
+    customer: str,
+    text: str,
+    kind: Literal["promise", "preference", "risk", "opportunity", "note"] = "note",
+    importance: int = 2,
+) -> dict:
+    """Save a point to remember about a customer for future meetings, e.g. a promise we made ("send design by
+    Friday"), a preference ("prefers WhatsApp"), or a risk ("budget not approved yet"). importance: 1 low, 2 normal, 3 high."""
+    from crm import facts
+
+    _require("change", Customer)
+    found = _customer_by_ref(customer)
+    if not (text or "").strip():
+        raise ToolError("Say what to remember.")
+    fact = facts.add_fact(found, text, kind=kind, importance=importance, user=current_context().user, by_ai=True)
+    return {"saved": True, "fact_id": fact.pk, "customer": found.name}
+
+
+@tool
+def customers_needing_attention(limit: int = 10) -> list[dict]:
+    """Customers with open important talking points (silent after follow-ups, delayed projects, unpaid invoices,
+    stale deals, upset mood), most urgent first. Use for daily follow-up sweeps."""
+    from django.db.models import Max
+
+    from crm.models import CustomerFact
+
+    _require("view", Customer)
+    rows = (CustomerFact.objects.filter(resolved_at__isnull=True, importance__gte=2)
+            .values("customer_id", "customer__name").annotate(top=Max("importance"), latest=Max("updated_at"))
+            .order_by("-top", "-latest")[:_limit(limit)])
+    points = {}
+    for f in CustomerFact.objects.filter(resolved_at__isnull=True, importance__gte=2,
+                                         customer_id__in=[r["customer_id"] for r in rows]).order_by("-importance"):
+        points.setdefault(f.customer_id, []).append(f.text)
+    return [{"customer_id": r["customer_id"], "customer": r["customer__name"], "points": points.get(r["customer_id"], [])[:4]}
+            for r in rows]

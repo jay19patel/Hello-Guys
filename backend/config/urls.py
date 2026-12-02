@@ -5,8 +5,9 @@ from django.contrib.auth import views as auth_views
 from rest_framework.authtoken.views import ObtainAuthToken
 from rest_framework.throttling import ScopedRateThrottle
 from meta_connector.views import (
-    AccountDetailView, AccountFormView, ApprovalActionView, ApprovalQueueView, ContactDetailView,
-    DashboardIndexView, MetaAppView, SettingsView, WebhookActionsView,
+    AccountDetailView, AccountFormView, ApprovalActionView, ApprovalQueueView, AutoDMRedirectView, ChatListView,
+    ContactDetailView, DashboardIndexView, MessageLogView, MetaAppView, SettingsView, WebhookActionsView,
+    WebhookLogView,
 )
 
 
@@ -28,6 +29,11 @@ urlpatterns = [
     path('meta/settings/accounts/new/', AccountFormView.as_view(), name='dashboard-account-new'),
     path('meta/settings/accounts/<int:pk>/edit/', AccountFormView.as_view(), name='dashboard-account-edit'),
     path('meta/webhooks/', WebhookActionsView.as_view(), name='dashboard-webhooks'),
+    path('meta/webhooks/logs/', WebhookLogView.as_view(), name='dashboard-webhook-logs'),
+    path('meta/chats/', ChatListView.as_view(), name='dashboard-chats'),
+    path('meta/messages/', MessageLogView.as_view(), name='dashboard-messages'),
+    path('meta/auto-dm/', AutoDMRedirectView.as_view(), name='dashboard-autodm-rules'),  # moved into the Instagram account page
+    path('meta/auto-dm/logs/', AutoDMRedirectView.as_view(), {'logs': True}, name='dashboard-autodm-logs'),
     path('meta/accounts/<int:pk>/', AccountDetailView.as_view(), name='dashboard-account'),
     path('meta/insights/', RedirectView.as_view(pattern_name='dashboard', query_string=True), name='dashboard-insights'),
     path('meta/contacts/<int:pk>/', ContactDetailView.as_view(), name='dashboard-contact'),
@@ -41,6 +47,7 @@ urlpatterns = [
 
     # APIs (read-only for frontend, write for inquiries)
     path('api/meta/', include('meta_connector.urls', namespace='meta_connector')),
+    path('', include('conversations.urls')),  # AI → Website Chat, /chats/<id>/ (open any chat)
     path('api/cms/', include('cms.urls', namespace='cms')),
     path('crm/', include('crm.urls', namespace='crm')),
     path('pms/', include('pms.urls', namespace='pms')),

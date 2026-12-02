@@ -62,6 +62,24 @@ class Project(TimeStamped):
     def __str__(self) -> str:
         return self.name
 
+    @property
+    def health(self) -> str:
+        """on_track | at_risk (a task is late) | delayed (project or a milestone is past due). Blank when closed.
+        Uses `late_tasks` / `late_milestones` annotations when the list view provides them."""
+        if self.status in (Project.Status.COMPLETED, Project.Status.CANCELLED):
+            return ""
+        today = timezone.localdate()
+        late_milestones = getattr(self, "late_milestones", None)
+        if late_milestones is None:
+            late_milestones = self.milestones.filter(done=False, due_date__lt=today).count()
+        if (self.due_date and self.due_date < today) or late_milestones:
+            return "delayed"
+        late_tasks = getattr(self, "late_tasks", None)
+        if late_tasks is None:
+            late_tasks = self.tasks.filter(due_date__lt=today, is_group=False).exclude(
+                status__in=[Task.Status.DONE, Task.Status.CANCELLED]).count()
+        return "at_risk" if late_tasks else "on_track"
+
     def task_rows(self) -> list[dict]:
         """Flatten the project's task tree depth-first in one query, with subtree roll-ups."""
         tasks = list(self.tasks.select_related("assignee").order_by("created_at", "pk"))
@@ -168,6 +186,14 @@ class Task(TimeStamped):
         default=Decimal("0.00"),
         validators=[MinValueValidator(Decimal("0"))],
     )
+    milestone = models.ForeignKey(
+        "Milestone", on_delete=models.SET_NULL, null=True, blank=True, related_name="tasks"
+    )
+    blocked_by = models.ManyToManyField(
+        "self", symmetrical=False, blank=True, related_name="blocks", help_text="Tasks that must finish first"
+    )
+    started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ("created_at", "pk")
@@ -177,6 +203,24 @@ class Task(TimeStamped):
 
     def __str__(self) -> str:
         return self.title
+
+    def save(self, *args, **kwargs):
+        # Stamp when work started/finished so delays and cycle time can be measured.
+        now = timezone.now()
+        if self.status == Task.Status.WORKING and not self.started_at:
+            self.started_at = now
+        self.completed_at = (self.completed_at or now) if self.status == Task.Status.DONE else None
+        if kwargs.get("update_fields") is not None:
+            kwargs["update_fields"] = {*kwargs["update_fields"], "started_at", "completed_at"}
+        super().save(*args, **kwargs)
+
+    @property
+    def is_late(self) -> bool:
+        return bool(self.due_date and self.due_date < timezone.localdate()
+                    and self.status not in (Task.Status.DONE, Task.Status.CANCELLED))
+
+    def open_blockers(self):
+        return self.blocked_by.exclude(status__in=[Task.Status.DONE, Task.Status.CANCELLED])
 
     @property
     def code(self) -> str:
@@ -240,3 +284,39 @@ class Task(TimeStamped):
                 raise ValidationError({"parent": "Parent task must be a group."})
             if self.pk and self.parent_id in self.descendant_ids():
                 raise ValidationError({"parent": "Cannot move a task under one of its own subtasks."})
+
+
+class Milestone(TimeStamped):
+    """A dated checkpoint in a project (e.g. "Design approved"). Tasks can belong to one."""
+
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="milestones")
+    title = models.CharField(max_length=200)
+    due_date = models.DateField(null=True, blank=True)
+    done = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = (models.F("due_date").asc(nulls_last=True), "pk")
+
+    def __str__(self) -> str:
+        return self.title
+
+    @property
+    def is_late(self) -> bool:
+        return bool(self.due_date and not self.done and self.due_date < timezone.localdate())
+
+
+class TimeLog(models.Model):
+    """Hours someone spent on a task. Adding one also adds to Task.actual_hours (see services.log_time)."""
+
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="time_logs")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="pms_time_logs")
+    hours = models.DecimalField(max_digits=5, decimal_places=2, validators=[MinValueValidator(Decimal("0.05"))])
+    note = models.CharField(max_length=255, blank=True)
+    date = models.DateField(default=timezone.localdate)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-date", "-pk")
+
+    def __str__(self) -> str:
+        return f"{self.hours}h on {self.task}"

@@ -40,6 +40,8 @@ DEFAULTS: dict[str, Any] = {
     # Empty = public chat disabled. Create the user with: python manage.py setup_website_bot
     "PUBLIC_AGENT": "",
     "PUBLIC_USER": "",
+    # Dotted path to a no-argument callable: False = website visitors wait for the team (no AI run). Blank: always on.
+    "PUBLIC_AI_ENABLED": "",
     "PUBLIC_MESSAGES_PER_MINUTE": 10,  # per visitor IP
 }
 

@@ -15,7 +15,7 @@
     </div>
     <div class="flex items-center gap-2">
         {% if thread.external_id %}
-        <a href="{% url 'crm:inbox-thread' thread.pk %}" class="btn btn-primary btn-sm"><i class="fa-solid fa-headset"></i> Open in CRM Live Chat</a>
+        <a href="{% url 'conversations:open' thread.pk %}" class="btn btn-primary btn-sm"><i class="fa-solid fa-headset"></i> Open chat</a>
         {% else %}
         <a href="{% url 'hello_guy_ai_chat' %}?assistant={{ thread.assistant_id }}&thread={{ thread.pk }}" class="btn btn-primary btn-sm"><i class="fa-solid fa-comments"></i> Open in AI Chat</a>
         {% endif %}

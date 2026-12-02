@@ -1,0 +1,94 @@
+{% extends "core/base.html" %}
+{% block page_title %}My Day{% endblock %}
+
+{% block content %}
+<div class="flex flex-col gap-6">
+    {% include "components/_page_header.html" with title="My Day" subtitle=now|date:"l, d F" %}
+
+    {% if can_edit %}
+    <form method="post" action="{% url 'core:quick-todo' %}" class="card p-3 flex items-center gap-2">
+        {% csrf_token %}
+        <label for="quick-todo" class="sr-only">Add a to-do</label>
+        <i class="fa-solid fa-plus text-muted pl-2"></i>
+        <input id="quick-todo" name="text" autocomplete="off" required maxlength="500"
+               placeholder="Add a to-do… e.g. “call Rahul tomorrow 3pm about website” or “kal 3 baje invoice bhejna”"
+               class="flex-1 h-10 bg-transparent text-[14px] text-ink placeholder:text-muted focus:outline-none">
+        <button type="submit" class="btn btn-primary btn-sm">Add</button>
+    </form>
+    {% endif %}
+
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3.5" aria-label="Today at a glance">
+        {% url 'core:follow-ups' as todo_url %}
+        {% include "components/_stat_card.html" with label="Overdue" value=overdue|length icon="fa-triangle-exclamation" url=todo_url|add:"?status=overdue&mine=1" hint="Clear these first" %}
+        {% include "components/_stat_card.html" with label="Due today" value=today_items|length icon="fa-sun" url=todo_url|add:"?status=today&mine=1" %}
+        {% include "components/_stat_card.html" with label="Done today" value=done_today icon="fa-circle-check" %}
+        {% include "components/_stat_card.html" with label="Tasks due" value=tasks_due|length icon="fa-list-check" hint="Project tasks due or late" %}
+    </section>
+
+    <div class="grid lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-5 items-start">
+        <div class="flex flex-col gap-5 min-w-0">
+            {% if overdue %}
+            <section class="card overflow-hidden border-bad/30" aria-labelledby="overdue-title">
+                <h2 id="overdue-title" class="px-4 py-3 border-b border-line text-[14px] font-semibold text-bad"><i class="fa-solid fa-triangle-exclamation"></i> Overdue</h2>
+                <ul class="divide-y divide-line">{% for fu in overdue %}{% include "core/_todo_row.html" %}{% endfor %}</ul>
+            </section>
+            {% endif %}
+
+            <section class="card overflow-hidden" aria-labelledby="today-title">
+                <div class="px-4 py-3 border-b border-line flex items-center justify-between">
+                    <h2 id="today-title" class="text-[14px] font-semibold text-ink">Today</h2>
+                    <a href="{% url 'core:follow-ups' %}?new=1" class="text-[12.5px] text-accent hover:underline">Detailed add →</a>
+                </div>
+                {% if today_items %}
+                <ul class="divide-y divide-line">{% for fu in today_items %}{% include "core/_todo_row.html" %}{% endfor %}</ul>
+                {% else %}
+                {% include "components/_empty_state.html" with icon="fa-mug-hot" title="Nothing due today" subtitle="Add a to-do above. AI agents add follow-ups here too." %}
+                {% endif %}
+            </section>
+
+            {% if upcoming %}
+            <section class="card overflow-hidden" aria-labelledby="next-title">
+                <h2 id="next-title" class="px-4 py-3 border-b border-line text-[14px] font-semibold text-ink">Next 7 days</h2>
+                <ul class="divide-y divide-line">{% for fu in upcoming %}{% include "core/_todo_row.html" %}{% endfor %}</ul>
+            </section>
+            {% endif %}
+        </div>
+
+        <aside class="flex flex-col gap-5 min-w-0">
+            <section class="card overflow-hidden" aria-labelledby="meet-title">
+                <h2 id="meet-title" class="px-4 py-3 border-b border-line text-[14px] font-semibold text-ink"><i class="fa-solid fa-calendar-days text-muted"></i> Meetings today</h2>
+                {% if meetings %}
+                <ul class="divide-y divide-line">
+                    {% for m in meetings %}
+                    <li class="px-4 py-3 flex items-center gap-3">
+                        <span class="w-[64px] shrink-0 text-[12.5px] text-muted tabular-nums">{{ m.start_at|date:"g:i A" }}</span>
+                        <a href="{% url 'crm:meeting' m.pk %}" class="min-w-0 flex-1 text-[14px] font-medium text-ink hover:text-accent truncate">{{ m.title }}{% if m.customer %} <span class="text-muted font-normal">· {{ m.customer.name }}</span>{% endif %}</a>
+                        {% if m.meet_url %}<a href="{{ m.meet_url }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">Join</a>{% endif %}
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% else %}<p class="px-4 py-6 text-[13px] text-muted text-center">No meetings today.</p>{% endif %}
+            </section>
+
+            <section class="card overflow-hidden" aria-labelledby="task-title">
+                <h2 id="task-title" class="px-4 py-3 border-b border-line text-[14px] font-semibold text-ink"><i class="fa-solid fa-list-check text-muted"></i> My project tasks</h2>
+                {% if tasks_due %}
+                <ul class="divide-y divide-line">
+                    {% for t in tasks_due %}
+                    <li class="px-4 py-3 flex items-center gap-3">
+                        <a href="{% url 'pms:task' t.pk %}" class="min-w-0 flex-1">
+                            <span class="block text-[14px] font-medium text-ink hover:text-accent truncate">{{ t.title }}</span>
+                            <span class="block text-[12px] text-muted truncate">{{ t.project.name }}</span>
+                        </a>
+                        <span class="text-[12px] tabular-nums {% if t.due_date < today %}text-bad font-semibold{% else %}text-muted{% endif %}">{% if t.due_date < today %}Late · {% endif %}{{ t.due_date|date:"d M" }}</span>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% else %}<p class="px-4 py-6 text-[13px] text-muted text-center">No project tasks due.</p>{% endif %}
+            </section>
+
+            {% include "components/_chart.html" with chart_id="todo-trend" chart=trend_chart title="Last 14 days" height=180 %}
+        </aside>
+    </div>
+</div>
+{% endblock %}

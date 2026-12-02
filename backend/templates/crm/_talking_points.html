@@ -1,0 +1,42 @@
+{# Customer memory card. with: talking_points, fact_kinds, can_edit, customer. Rule facts update themselves; people and AI add the rest. #}
+<section id="talking-points" class="card overflow-hidden scroll-mt-20" aria-labelledby="tp-title">
+    <div class="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
+        <h2 id="tp-title" class="font-display font-semibold text-[16px]"><i class="fa-solid fa-lightbulb text-warn"></i> Talking points</h2>
+        <span class="text-[12px] text-muted">For your next call or meeting</span>
+    </div>
+    {% if talking_points %}
+    <ul class="divide-y divide-line">
+        {% for f in talking_points %}
+        <li class="px-5 py-3 flex items-start gap-3">
+            <span class="mt-1 w-2 h-2 rounded-full shrink-0 {% if f.importance >= 3 %}bg-bad{% elif f.importance == 2 %}bg-warn{% else %}bg-muted{% endif %}" title="Importance {{ f.importance }}"></span>
+            <div class="min-w-0 flex-1">
+                <p class="text-[13.5px] text-ink">{% if f.url %}<a href="{{ f.url }}" class="hover:text-accent">{{ f.text }}</a>{% else %}{{ f.text }}{% endif %}</p>
+                <p class="text-[11.5px] text-muted mt-0.5">
+                    {{ f.get_kind_display }} ·
+                    {% if f.is_auto %}auto{% elif f.added_by_ai %}<i class="fa-solid fa-wand-magic-sparkles text-[9px]"></i> AI{% elif f.created_by %}{{ f.created_by.get_full_name|default:f.created_by.username }}{% endif %}
+                    · {{ f.updated_at|timesince }} ago
+                </p>
+            </div>
+            {% if can_edit %}
+            <div class="flex items-center gap-1 shrink-0">
+                <form method="post">{% csrf_token %}<input type="hidden" name="action" value="fact_resolve"><input type="hidden" name="fact_id" value="{{ f.pk }}">
+                    <button class="btn btn-ghost btn-sm" title="Done, talked about it" aria-label="Mark “{{ f.text|truncatechars:40 }}” as handled"><i class="fa-solid fa-check text-[12px]"></i></button></form>
+                {% if not f.is_auto %}{% include "components/_delete_button.html" with action="fact_delete" name="this point" field="fact_id" value=f.pk %}{% endif %}
+            </div>
+            {% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p class="px-5 py-5 text-[13px] text-muted">Nothing to flag. Delays, silent follow-ups, unpaid invoices and promises show up here automatically.</p>
+    {% endif %}
+    {% if can_edit %}
+    <form method="post" class="px-5 py-3 border-t border-line flex flex-wrap items-end gap-2">
+        {% csrf_token %}<input type="hidden" name="action" value="fact_add">
+        <div class="field flex-1 min-w-[200px]"><label for="tp-text" class="sr-only">New point</label><input id="tp-text" name="text" required maxlength="400" placeholder="Remember something… e.g. “prefers WhatsApp, decides with partner”"></div>
+        <div class="field"><label for="tp-kind" class="sr-only">Type</label><select id="tp-kind" name="kind">{% for v, l in fact_kinds %}<option value="{{ v }}" {% if v == 'note' %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+        <div class="field"><label for="tp-imp" class="sr-only">Importance</label><select id="tp-imp" name="importance"><option value="1">Low</option><option value="2" selected>Normal</option><option value="3">High</option></select></div>
+        <button class="btn btn-ghost btn-sm h-9"><i class="fa-solid fa-plus"></i> Add</button>
+    </form>
+    {% endif %}
+</section>

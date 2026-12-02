@@ -41,6 +41,10 @@ def dashboard_nav(request):
     ]
 
     approvals_pending = PendingAIReply.objects.filter(status=PendingAIReply.STATUS_PENDING).count()
+    from hello_guy_ai.models import Thread
+
+    # Meta chats waiting for a person (website chats are counted in AI → Website Chat)
+    chats_waiting = Thread.objects.filter(needs_human=True).exclude(external_id="").exclude(external_id__startswith="web:").count()
 
     return {
         # Failed-webhook / bad-signature banner: admins only, since only they can fix or retry.
@@ -49,6 +53,7 @@ def dashboard_nav(request):
         'nav_whatsapp_accounts': [a for a in active_accounts if a.platform == PlatformAccount.PLATFORM_WHATSAPP],
         'nav_instagram_accounts': [a for a in active_accounts if a.platform == PlatformAccount.PLATFORM_INSTAGRAM],
         'approvals_pending': approvals_pending,
+        'chats_waiting': chats_waiting,
         # Templates use these only to hide controls; every view checks the role again on the server.
         'dashboard_role': get_role(user) if user else None,
         'can_reply': bool(user) and has_role(user, AGENT),

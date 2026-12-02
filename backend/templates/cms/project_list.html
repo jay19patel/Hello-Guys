@@ -75,11 +75,13 @@
                     <td class="cell px-5 text-right whitespace-nowrap">
                         <div class="flex items-center justify-end gap-1.5">
                             <a href="{% url 'cms_studio:project-edit' p.pk %}" class="btn btn-ghost btn-sm">Edit</a>
+                            {% if is_admin %}
                             <form method="post" onsubmit="return confirm('Delete \'{{ p.title|escapejs }}\'?')">
                                 {% csrf_token %}
                                 <input type="hidden" name="id" value="{{ p.pk }}">
                                 <button name="action" value="delete" class="btn btn-ghost btn-sm text-bad px-2" aria-label="Delete"><i class="fa-solid fa-trash"></i></button>
                             </form>
+                            {% endif %}
                         </div>
                     </td>
                 </tr>

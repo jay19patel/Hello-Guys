@@ -179,7 +179,7 @@
     <section class="flex flex-col gap-4 min-w-0" aria-labelledby="messages-title">
         <div class="flex items-center justify-between gap-3">
             <h2 id="messages-title" class="font-display text-[18px] leading-[24px] font-bold">Recent messages</h2>
-            <a href="/admin/meta_connector/message/" class="text-[13.5px] font-medium text-accent hover:underline">View all</a>
+            <a href="{% url 'dashboard-messages' %}" class="text-[13.5px] font-medium text-accent hover:underline">View all</a>
         </div>
         <div class="card overflow-hidden" data-live="messages">
             {% if recent_messages %}

@@ -1,0 +1,83 @@
+{% extends "dashboard/base.html" %}
+{% load humanize %}
+{% block title %}Message Log · Hello Guys{% endblock %}
+
+{% block content %}
+<header class="flex flex-col gap-3">
+    <div>
+        <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight">Message Log</h1>
+        <p class="text-muted mt-0.5">Every single message received and sent on all accounts, newest first. To reply, open <a href="{% url 'dashboard-chats' %}" class="text-accent hover:underline">Chats</a>.</p>
+    </div>
+    {% include "dashboard/_activity_tabs.html" with tab="messages" %}
+</header>
+
+<form method="get" class="card p-3 flex flex-wrap items-center gap-2" role="search">
+    <div class="relative flex-1 min-w-[220px]">
+        <i class="fa-solid fa-magnifying-glass text-muted text-[12.5px] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input type="search" name="q" value="{{ f.q }}" placeholder="Search text, contact name, @username or phone…" aria-label="Search messages"
+               class="w-full h-9 pl-9 pr-3 rounded-xl border border-line bg-subtle/40 text-[13px] focus:outline-none focus:border-accent">
+    </div>
+    <select name="account" onchange="this.form.submit()" aria-label="Account" class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] focus:outline-none focus:border-accent">
+        <option value="">All accounts</option>
+        {% for acc in accounts %}<option value="{{ acc.pk }}" {% if f.account == acc.pk|stringformat:"d" %}selected{% endif %}>{{ acc.display_name }}</option>{% endfor %}
+    </select>
+    <select name="direction" onchange="this.form.submit()" aria-label="Direction" class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] focus:outline-none focus:border-accent">
+        <option value="">In &amp; out</option>
+        <option value="incoming" {% if f.direction == 'incoming' %}selected{% endif %}>Received</option>
+        <option value="outgoing" {% if f.direction == 'outgoing' %}selected{% endif %}>Sent</option>
+    </select>
+    <select name="status" onchange="this.form.submit()" aria-label="Status" class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] focus:outline-none focus:border-accent">
+        <option value="">Any status</option>
+        {% for value, label in statuses %}<option value="{{ value }}" {% if f.status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-ghost btn-sm h-9">Search</button>
+    {% if f.q or f.account or f.direction or f.status %}<a href="{% url 'dashboard-messages' %}" class="btn btn-ghost btn-sm h-9">Clear</a>{% endif %}
+</form>
+
+<section class="card overflow-hidden">
+    {% if rows %}
+    <div class="overflow-x-auto">
+        <table class="w-full text-left text-[13.5px]">
+            <thead>
+                <tr class="table-head border-b border-line">
+                    <th class="px-5">When</th><th>Contact</th><th>Message</th><th>Account</th><th class="pr-5">Status</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-line">
+                {% for m in rows %}
+                <tr class="hover:bg-subtle/40 transition-colors align-top">
+                    <td class="cell px-5 whitespace-nowrap text-muted text-[12.5px]" title="{{ m.created_at }}">{{ m.created_at|naturaltime }}</td>
+                    <td class="cell">
+                        <a href="{% url 'dashboard-contact' m.contact.pk %}" class="font-semibold hover:text-accent">{{ m.contact.name|default:m.contact.username|default:m.contact.phone|default:m.contact.platform_user_id }}</a>
+                        {% if m.contact.username %}<div class="text-[12px] text-muted">@{{ m.contact.username }}</div>{% elif m.contact.phone %}<div class="text-[12px] text-muted">{{ m.contact.phone }}</div>{% endif %}
+                    </td>
+                    <td class="cell max-w-[460px]">
+                        <div class="flex items-start gap-2">
+                            {% if m.direction == 'incoming' %}
+                            <span class="pill bg-accent/10 text-accent shrink-0" title="Received"><i class="fa-solid fa-arrow-down text-[10px]"></i> In</span>
+                            {% else %}
+                            <span class="pill bg-ok/10 text-ok shrink-0" title="Sent"><i class="fa-solid fa-arrow-up text-[10px]"></i> Out</span>
+                            {% endif %}
+                            <span class="min-w-0">
+                                <span class="line-clamp-2 break-words">{{ m.message_text|default:m.caption|default:"—" }}</span>
+                                {% if m.message_type != 'text' %}<span class="text-[12px] text-muted">{{ m.get_message_type_display }}</span>{% endif %}
+                                {% if m.direction == 'outgoing' %}<span class="block text-[12px] text-muted">by {% if m.sent_by %}{% if m.sent_by.username == bot_username %}AI assistant{% else %}{{ m.sent_by.get_full_name|default:m.sent_by.username }}{% endif %}{% else %}system{% endif %}</span>{% endif %}
+                            </span>
+                        </div>
+                    </td>
+                    <td class="cell whitespace-nowrap"><i class="{{ m.platform_account.platform_icon }} {{ m.platform_account.platform_color_class }}"></i> {{ m.platform_account.display_name }}</td>
+                    <td class="cell pr-5">
+                        <span class="pill {% if m.status == 'failed' %}bg-bad/10 text-bad{% elif m.status == 'read' %}bg-ok/10 text-ok{% else %}bg-subtle text-muted{% endif %}">{{ m.get_status_display }}</span>
+                        {% if m.status == 'failed' and m.failure_reason %}<div class="text-[12px] text-bad mt-1 max-w-[260px] break-words">{{ m.failure_reason }}</div>{% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "components/_pagination.html" %}
+    {% else %}
+    {% include "components/_empty_state.html" with icon="fa-comments" title="No messages" subtitle="Messages appear here as soon as Meta sends them. Check filters, or connect an account in Settings." %}
+    {% endif %}
+</section>
+{% endblock %}

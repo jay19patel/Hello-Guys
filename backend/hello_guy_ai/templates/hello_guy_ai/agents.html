@@ -1,0 +1,70 @@
+{% extends "hello_guy_ai/base.html" %}
+{% block title %}Agents · Hello Guy AI{% endblock %}
+
+{% block content %}
+{% include "components/_page_header.html" with title="Your AI team" subtitle="Each assistant works like a team member: a role, tools it may use, and recurring jobs. Everything it does lands in the same To-Do, customer and project records you use." %}
+
+<section class="grid grid-cols-2 lg:grid-cols-4 gap-3.5" aria-label="Last 7 days">
+    {% include "components/_stat_card.html" with label="Runs · 7 days" value=totals.runs icon="fa-play" %}
+    {% include "components/_stat_card.html" with label="Failed runs" value=totals.failed icon="fa-circle-exclamation" hint="Open AI → Threads to see why" %}
+    {% include "components/_stat_card.html" with label="To-dos created" value=totals.todos icon="fa-square-check" hint="Marked “AI” in To-Do" %}
+    {% include "components/_stat_card.html" with label="Customer points saved" value=totals.facts icon="fa-lightbulb" %}
+</section>
+
+{% include "components/_chart.html" with chart_id="agent-runs" chart=runs_chart title="Runs per day" height=180 %}
+
+<div class="grid md:grid-cols-2 gap-4">
+    {% for a in agents %}
+    <article class="card p-5 flex flex-col gap-3 min-w-0" aria-labelledby="agent-{{ a.id }}">
+        <div class="flex items-start gap-3">
+            <span class="w-10 h-10 rounded-2xl bg-accent/10 text-accent flex items-center justify-center shrink-0"><i class="fa-solid fa-robot"></i></span>
+            <div class="min-w-0 flex-1">
+                <h2 id="agent-{{ a.id }}" class="font-display font-semibold text-[16px] text-ink">{{ a.name }}</h2>
+                <p class="text-[13px] text-muted">{{ a.description }}</p>
+            </div>
+            <a href="{% url 'hello_guy_ai_chat' %}?assistant={{ a.id }}" class="btn btn-ghost btn-sm shrink-0">Chat</a>
+        </div>
+
+        <div class="flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-muted">
+            <span><b class="text-ink tabular-nums">{{ a.stats.total|default:0 }}</b> runs (7d)</span>
+            {% if a.stats.failed %}<span class="text-bad"><b class="tabular-nums">{{ a.stats.failed }}</b> failed</span>{% endif %}
+            {% if a.stats.cost %}<span>${{ a.stats.cost|floatformat:3 }}</span>{% endif %}
+            {% if a.model %}<span class="font-mono truncate">{{ a.model }}</span>{% endif %}
+        </div>
+
+        {% if a.tools %}
+        <details class="text-[12.5px]">
+            <summary class="cursor-pointer text-muted hover:text-ink">{{ a.tools|length }} tools it can use</summary>
+            <ul class="mt-2 flex flex-wrap gap-1.5">
+                {% for t in a.tools %}<li class="pill bg-subtle border border-line" title="{{ t.description }}">{% if t.requires_confirmation %}<i class="fa-solid fa-lock text-[9px] text-warn" title="Asks for approval"></i> {% endif %}{{ t.name }}</li>{% endfor %}
+            </ul>
+        </details>
+        {% endif %}
+
+        <div class="border-t border-line pt-3 flex flex-col gap-2">
+            <h3 class="caps">Recurring jobs</h3>
+            {% for t in a.jobs %}
+            <div class="flex items-center gap-2 text-[13px]">
+                <span class="w-2 h-2 rounded-full {% if t.enabled %}bg-ok{% else %}bg-muted{% endif %}" title="{% if t.enabled %}On{% else %}Paused{% endif %}"></span>
+                <span class="flex-1 min-w-0 truncate">{{ t.name }}</span>
+                <span class="text-[12px] text-muted font-mono">{{ t.cron|default:t.get_event_display }}</span>
+                {% if t.last_fired_at %}<span class="text-[12px] text-muted">{{ t.last_fired_at|timesince }} ago</span>{% endif %}
+            </div>
+            {% empty %}
+            <p class="text-[12.5px] text-muted">Only works when someone chats with it.</p>
+            {% endfor %}
+            {% for job in a.suggested %}
+            <form method="post" class="flex items-center gap-2 rounded-xl border border-dashed border-line p-2.5">
+                {% csrf_token %}<input type="hidden" name="job" value="{{ job.key }}">
+                <div class="min-w-0 flex-1"><p class="text-[13px] font-medium text-ink">{{ job.name }}</p><p class="text-[12px] text-muted">{{ job.summary }}</p></div>
+                {% if request.user.is_superuser %}<button class="btn btn-ghost btn-sm shrink-0"><i class="fa-solid fa-plus"></i> Give this job</button>{% endif %}
+            </form>
+            {% endfor %}
+            <a href="{% url 'hello_guy_ai_triggers' %}" class="text-[12.5px] text-accent hover:underline self-start">Manage jobs &amp; triggers →</a>
+        </div>
+    </article>
+    {% empty %}
+    {% include "components/_empty_state.html" with icon="fa-robot" title="No assistants available to you" %}
+    {% endfor %}
+</div>
+{% endblock %}

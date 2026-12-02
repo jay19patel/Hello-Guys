@@ -17,16 +17,17 @@ from django.utils.dateparse import parse_datetime
 from django.views import View
 from django.views.generic import CreateView, DetailView, ListView, TemplateView
 
+from conversations.services import transcript as conversation_transcript
 from core.models import FollowUp
 from core.safety import ActionsMixin, int_or, json_body, safe_next
-from crm import analytics, email_service, meetings as meetings_svc, services
+from crm import analytics, email_service, facts, meetings as meetings_svc, services
 from crm.forms import (
     CustomerForm, MeetingForm, MeetingOutcomeForm,
     MeetingTranscriptForm, MessageForm, NoteForm, OpportunityForm, PaymentMilestoneForm,
-    ProposalForm, ProposeTimeForm, ReplyForm, SendEmailForm,
+    ProposalForm, ProposeTimeForm, SendEmailForm,
 )
 from crm.models import (
-    Activity, Customer, EmailMessage, Meeting, MeetingTranscript,
+    Activity, Customer, CustomerFact, EmailMessage, Meeting, MeetingTranscript,
     Opportunity, PaymentMilestone, Proposal, Service, Source,
 )
 from google_workspace import services as google
@@ -38,10 +39,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from hello_guy_ai.conf import ai_settings
-from hello_guy_ai.exceptions import AssistantNotFound
-from hello_guy_ai.models import Message as AIMessage, Thread
-from hello_guy_ai.services import chat
+from hello_guy_ai.models import Thread
 from meta_connector.models import Contact, Message as MetaMessage
 from meta_connector.roles import ADMIN, AGENT, HasRole, RoleRequiredMixin, get_role, has_role
 from meta_connector.services import SendError, send_message
@@ -57,8 +55,7 @@ class CRMView(RoleRequiredMixin):
     def get_context_data(self, **kwargs):
         user = self.request.user
         return super().get_context_data(
-            crm_role=get_role(user), can_edit=has_role(user, AGENT), is_admin=has_role(user, ADMIN),
-            inbox_waiting=Thread.objects.filter(needs_human=True).count(), **kwargs)
+            crm_role=get_role(user), can_edit=has_role(user, AGENT), is_admin=has_role(user, ADMIN), **kwargs)
 
     def require(self, role: str) -> None:
         if not has_role(self.request.user, role):
@@ -73,6 +70,16 @@ class CRMActionsMixin(ActionsMixin):
     def handle_action_error(self, request, exc: Exception):
         messages.error(request, f"Google: {exc}")
         return redirect(request.path)
+
+    def post_note_delete(self):
+        """Notes on a customer or deal page: the author or an Admin may delete them. System entries stay."""
+        scope = Q(customer=self.object) if isinstance(self.object, Customer) else Q(opportunity=self.object)
+        note = get_object_or_404(Activity.objects.filter(scope, kind=Activity.Kind.NOTE), pk=int_or(self.request.POST.get("activity_id")))
+        if note.created_by_id != self.request.user.pk and not has_role(self.request.user, ADMIN):
+            raise PermissionDenied("Only the author or an Admin can delete a note.")
+        note.delete()
+        messages.success(self.request, "Note deleted.")
+        return redirect(self.request.path)
 
 
 # ---- overview --------------------------------------------------------------------------------
@@ -214,7 +221,7 @@ class OpportunityDetailView(CRMView, CRMActionsMixin, DetailView):
             email_threads=email_service.group_email_threads(emails),
             pms_projects=opp.pms_projects.all(),
             google_connected=GoogleAccount.get_solo().is_connected,
-            transcript=transcript(opp.thread) if opp.thread_id else [],
+            transcript=conversation_transcript(opp.thread) if opp.thread_id else [],
             **kwargs,
         )
 
@@ -294,6 +301,18 @@ class OpportunityDetailView(CRMView, CRMActionsMixin, DetailView):
         if status in PaymentMilestone.Status.values:
             services.update_milestone_status(ms, status, user=self.request.user)
             messages.success(self.request, f"Milestone marked {ms.get_status_display()}.")
+        return redirect("crm:opportunity", self.object.pk)
+
+    def post_proposal_delete(self):
+        self.require(ADMIN)
+        get_object_or_404(Proposal, pk=int_or(self.request.POST.get("proposal_id"), 0), opportunity=self.object).delete()
+        messages.success(self.request, "Proposal deleted.")
+        return redirect("crm:opportunity", self.object.pk)
+
+    def post_milestone_delete(self):
+        self.require(ADMIN)
+        get_object_or_404(PaymentMilestone, pk=int_or(self.request.POST.get("milestone_id"), 0), opportunity=self.object).delete()
+        messages.success(self.request, "Payment milestone deleted.")
         return redirect("crm:opportunity", self.object.pk)
 
     def post_send_email(self):
@@ -450,7 +469,11 @@ class CustomerDetailView(CRMView, CRMActionsMixin, DetailView):
             if contacts else []
         )
         emails = list(customer.emails.select_related("sent_by", "opportunity")[:40])
+        if cache.add(f"crm:facts:{customer.pk}", 1, timeout=300):  # rules cost a few queries; once per 5 min is enough
+            facts.refresh_facts(customer)
         return super().get_context_data(
+            talking_points=facts.talking_points(customer, limit=20),
+            fact_kinds=CustomerFact.Kind.choices,
             opportunities=customer.opportunities.select_related("service").prefetch_related("services"),  # service_list reads both
             contacts=contacts,
             channel_messages=channel_messages,
@@ -468,6 +491,30 @@ class CustomerDetailView(CRMView, CRMActionsMixin, DetailView):
         if text:
             messages.success(self.request, text)
         return redirect("crm:customer", self.object.pk)
+
+    def post_fact_add(self):
+        text = self.request.POST.get("text", "").strip()
+        if not text:
+            return self.done()
+        facts.add_fact(self.object, text, kind=self.request.POST.get("kind", "note"),
+                       importance=int_or(self.request.POST.get("importance"), 2), user=self.request.user)
+        return redirect(reverse("crm:customer", args=[self.object.pk]) + "#talking-points")
+
+    def _fact(self):
+        return get_object_or_404(self.object.facts, pk=int_or(self.request.POST.get("fact_id")))
+
+    def post_fact_resolve(self):
+        self.object.facts.filter(pk=self._fact().pk).update(resolved_at=timezone.now())
+        return redirect(reverse("crm:customer", args=[self.object.pk]) + "#talking-points")
+
+    def post_fact_delete(self):
+        fact = self._fact()
+        if fact.is_auto:  # rule facts would come straight back; resolving hides them until something changes
+            fact.resolved_at = timezone.now()
+            fact.save(update_fields=["resolved_at"])
+        else:
+            fact.delete()
+        return redirect(reverse("crm:customer", args=[self.object.pk]) + "#talking-points")
 
     def post_update(self):
         form = CustomerForm(self.request.POST, instance=self.object)
@@ -571,111 +618,6 @@ class CustomerDetailView(CRMView, CRMActionsMixin, DetailView):
         self.object.delete()
         messages.success(self.request, "Customer deleted (their Google files stay in Drive).")
         return redirect("crm:customers")
-
-
-# ---- live chat inbox -------------------------------------------------------------------------
-
-
-def chat_threads():
-    """Website visitor chats and WhatsApp/Instagram/Messenger chats of the public bot."""
-    try:
-        bot = chat.public_user()
-    except AssistantNotFound:
-        return Thread.objects.none()
-    return Thread.objects.filter(created_by=bot, assistant_id=ai_settings.PUBLIC_AGENT).exclude(external_id="")
-
-
-def transcript(thread: Thread) -> list[dict]:
-    """What the visitor and the bot/team said (tool rows and empty tool-call turns left out)."""
-    rows = thread.messages.filter(role__in=[AIMessage.Role.USER, AIMessage.Role.ASSISTANT]).exclude(content="")
-    return [
-        {"id": m.pk, "who": "visitor" if m.role == AIMessage.Role.USER else
-         ("staff" if m.name.startswith(chat.STAFF_NAME_PREFIX) else "ai"),
-         "name": m.name.removeprefix(chat.STAFF_NAME_PREFIX), "text": m.content, "at": m.created_at}
-        for m in rows.order_by("id")[:500]
-    ]
-
-
-def channel(thread: Thread) -> str:
-    return (thread.external_id or "").split(":", 1)[0]
-
-
-class InboxView(CRMView, ListView):
-    template_name = "crm/inbox.html"
-    paginate_by = PAGE_SIZE
-
-    def get_queryset(self):
-        show, qs = self.request.GET.get("show", "waiting"), chat_threads().select_related("handled_by")
-        if show == "waiting":
-            qs = qs.filter(needs_human=True)
-        elif show == "mine":
-            qs = qs.filter(human_mode=True, handled_by=self.request.user)
-        elif show == "live":
-            qs = qs.filter(human_mode=True)
-        return qs.order_by("-needs_human", "-updated_at")
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(show=self.request.GET.get("show", "waiting"), **kwargs)
-        for thread in context["page_obj"]:  # one page (25 rows): a query each is fine
-            thread.channel = channel(thread)
-            thread.last = thread.messages.filter(role__in=["user", "assistant"]).exclude(content="").order_by("-id").first()
-        return context
-
-
-class InboxThreadView(CRMView, CRMActionsMixin, DetailView):
-    """One chat: read it live (the page polls ?format=json&after=<id>), take it over, reply, hand back."""
-    template_name = "crm/inbox_thread.html"
-    pk_url_kwarg = "thread_id"
-    context_object_name = "thread"
-
-    def get_queryset(self):
-        return chat_threads().select_related("handled_by")
-
-    def get(self, request, *args, **kwargs):
-        if request.GET.get("format") != "json":
-            return super().get(request, *args, **kwargs)
-        thread, after = self.get_object(), int_or(request.GET.get("after"), 0)
-        rows = [dict(m, at=m["at"].isoformat()) for m in transcript(thread) if m["id"] > after]
-        return JsonResponse({"messages": rows, "human": thread.human_mode, "waiting": thread.needs_human})
-
-    def get_context_data(self, **kwargs):
-        thread = self.object
-        contact = services.contact_for_thread(thread)
-        opportunity = Opportunity.objects.select_related("customer").filter(thread=thread).first()
-        customer = opportunity.customer if opportunity else services.match_customer(contact=contact)
-        return super().get_context_data(
-            channel=channel(thread), contact=contact, customer=customer, opportunity=opportunity,
-            transcript=transcript(thread), reply_form=ReplyForm(), **kwargs)
-
-    def done(self):
-        if self.request.headers.get("Accept") == "application/json":
-            return JsonResponse({"ok": True})
-        return redirect("crm:inbox-thread", self.object.pk)
-
-    def post_take(self):
-        chat.take_over(self.object, self.request.user)
-        return self.done()
-
-    def post_release(self):
-        chat.hand_back(self.object)
-        messages.success(self.request, "The AI answers this chat again.")
-        return self.done()
-
-    def post_reply(self):
-        """Website chats: pushed live to the visitor's widget. WhatsApp/Instagram: sent through Meta first."""
-        form = ReplyForm(self.request.POST)
-        if not form.is_valid():
-            messages.error(self.request, "Write a reply (up to 2000 characters).")
-            return self.done()
-        text = form.cleaned_data["content"]
-        if contact := services.contact_for_thread(self.object):
-            try:
-                send_message(contact, text, sent_by=self.request.user)
-            except SendError as exc:
-                messages.error(self.request, f"Not delivered: {exc}")
-                return self.done()
-        chat.post_staff_reply(self.object, self.request.user, text)
-        return self.done()
 
 
 # ---- settings --------------------------------------------------------------------------------

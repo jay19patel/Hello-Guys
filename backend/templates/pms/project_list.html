@@ -61,7 +61,7 @@
                         <p class="text-[12.5px] text-muted truncate mt-0.5">{{ p.description|truncatechars:90 }}</p>
                         {% endif %}
                     </td>
-                    <td class="cell px-5">{% include "pms/_status.html" with status=p.status label=p.get_status_display %}</td>
+                    <td class="cell px-5"><div class="flex flex-wrap gap-1">{% include "pms/_status.html" with status=p.status label=p.get_status_display %}{% include "pms/_health.html" with health=p.health %}</div></td>
                     <td class="cell px-5 min-w-[160px]">
                         {% if p.total_tasks %}
                         <div class="flex items-center gap-2.5">

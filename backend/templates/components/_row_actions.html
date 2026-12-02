@@ -1,0 +1,9 @@
+{# Standard row actions (right-aligned, same order everywhere): View · Edit · Delete.
+   with: view_url, edit_url, delete_url, delete_action, name, can_edit. Edit/Delete only render for editors. #}
+<div class="flex items-center justify-end gap-1">
+    {% if view_url %}<a href="{{ view_url }}" class="btn btn-ghost btn-sm" title="View" aria-label="View {{ name }}"><i class="fa-solid fa-eye text-[12px]"></i></a>{% endif %}
+    {% if can_edit %}
+    {% if edit_url %}<a href="{{ edit_url }}" class="btn btn-ghost btn-sm" title="Edit" aria-label="Edit {{ name }}"><i class="fa-solid fa-pen text-[12px]"></i></a>{% endif %}
+    {% if delete_url %}{% include "components/_delete_button.html" with url=delete_url action=delete_action name=name next=request.get_full_path %}{% endif %}
+    {% endif %}
+</div>

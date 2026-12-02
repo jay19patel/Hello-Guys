@@ -31,6 +31,12 @@ class AutoDMRule(models.Model):
     def __str__(self):
         return f"{self.platform_account.display_name} - {self.media_id or 'Default'}"
 
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        if self.platform_account_id and self.platform_account.platform != PlatformAccount.PLATFORM_INSTAGRAM:
+            raise ValidationError({'platform_account': "Auto-DM works only with Instagram accounts."})
+
     def matches(self, text: str) -> bool:
         import re
 

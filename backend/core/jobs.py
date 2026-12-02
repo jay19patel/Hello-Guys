@@ -233,7 +233,7 @@ def scheduled_jobs_status() -> list[dict[str, Any]]:
     now = timezone.now()
     rows: list[dict[str, Any]] = []
 
-    tracked_names = ("due_followups", "daily_brief", "google_sync", "gmail_sync", "reconcile_knowledge")
+    tracked_names = ("due_followups", "daily_brief", "customer_memory", "google_sync", "gmail_sync", "reconcile_knowledge")
     last_runs = dict(
         JobRunLog.objects.filter(job_name__in=tracked_names)
         .values_list("job_name")
@@ -271,6 +271,17 @@ def scheduled_jobs_status() -> list[dict[str, Any]]:
         "active": leader_active,
         "last_run": last_runs.get("daily_brief"),
         "summary": f"{today_brief_cnt} brief(s) generated today",
+        "can_run": True,
+    })
+
+    rows.append({
+        "key": "customer_memory",
+        "name": "Customer Talking Points & Project Delays",
+        "schedule": "Daily 08:00 AM (hello_guy_scheduler)",
+        "category": "CRM",
+        "active": leader_active,
+        "last_run": last_runs.get("customer_memory"),
+        "summary": "Flags silent customers, late projects, unpaid invoices; tells project owners",
         "can_run": True,
     })
 
@@ -345,6 +356,14 @@ def scheduled_jobs_status() -> list[dict[str, Any]]:
     return rows
 
 
+def run_customer_memory() -> str:
+    """Daily: sync every busy customer's talking points, then tell owners about late projects."""
+    from crm.facts import refresh_all_facts
+    from pms.services import notify_project_delays
+
+    return f"{refresh_all_facts()} new talking point(s), {notify_project_delays()} project owner(s) alerted"
+
+
 def run_scheduled_job(key: str, *, request_or_user=None) -> str:
     """Execute a named scheduled job on demand and log both JobRunLog and AuditLog."""
     if key == "due_followups":
@@ -357,6 +376,9 @@ def run_scheduled_job(key: str, *, request_or_user=None) -> str:
 
         brief = record_job_run("daily_brief", "scheduler", lambda: create_daily_workspace_brief(user=None, notify_users=True))
         msg = f"Generated daily workspace brief #{brief.pk}."
+    elif key == "customer_memory":
+        summary = record_job_run("customer_memory", "scheduler", run_customer_memory)
+        msg = f"Customer memory refreshed ({summary})."
     elif key == "google_sync":
         from google_workspace import services as google
 

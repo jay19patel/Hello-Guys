@@ -1,0 +1,49 @@
+{# Inline edit form for one to-do/follow-up. with: fu, kinds, recurrences, priorities (optional), team_users (optional). Shown by Alpine `editing`. #}
+<form method="post" action="{% url 'core:follow-up-action' fu.pk %}" x-show="editing" x-cloak
+      class="mt-3 grid sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end card p-3 bg-subtle/40">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="update">
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <div class="field flex flex-col gap-1 sm:col-span-2">
+        <label for="t-title-{{ fu.pk }}" class="caps">Title</label>
+        <input type="text" id="t-title-{{ fu.pk }}" name="title" value="{{ fu.title }}" required maxlength="200">
+    </div>
+    <div class="field flex flex-col gap-1">
+        <label for="t-due-{{ fu.pk }}" class="caps">Due</label>
+        <input type="datetime-local" id="t-due-{{ fu.pk }}" name="due_at" value="{{ fu.due_at|date:'Y-m-d\TH:i' }}" required>
+    </div>
+    <div class="field flex flex-col gap-1">
+        <label for="t-kind-{{ fu.pk }}" class="caps">Type</label>
+        <select id="t-kind-{{ fu.pk }}" name="kind">{% for v, l in kinds %}<option value="{{ v }}" {% if v == fu.kind %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+    </div>
+    {% if priorities %}
+    <div class="field flex flex-col gap-1">
+        <label for="t-prio-{{ fu.pk }}" class="caps">Priority</label>
+        <select id="t-prio-{{ fu.pk }}" name="priority">{% for v, l in priorities %}<option value="{{ v }}" {% if v == fu.priority %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+    </div>
+    {% endif %}
+    {% if team_users %}
+    <div class="field flex flex-col gap-1">
+        <label for="t-user-{{ fu.pk }}" class="caps">Assign to</label>
+        <select id="t-user-{{ fu.pk }}" name="assigned_to">{% for u in team_users %}<option value="{{ u.pk }}" {% if u.pk == fu.assigned_to_id %}selected{% endif %}>{{ u.get_full_name|default:u.username }}</option>{% endfor %}</select>
+    </div>
+    {% endif %}
+    <div class="field flex flex-col gap-1">
+        <label for="t-remind-{{ fu.pk }}" class="caps">Remind me</label>
+        <select id="t-remind-{{ fu.pk }}" name="remind_before_minutes">
+            {% for m, l in remind_options %}<option value="{{ m }}" {% if m == fu.remind_before_minutes %}selected{% endif %}>{{ l }}</option>{% endfor %}
+        </select>
+    </div>
+    <div class="field flex flex-col gap-1">
+        <label for="t-rep-{{ fu.pk }}" class="caps">Repeat</label>
+        <select id="t-rep-{{ fu.pk }}" name="recurrence">{% for v, l in recurrences %}<option value="{{ v }}" {% if v == fu.recurrence %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+    </div>
+    <div class="field flex flex-col gap-1 sm:col-span-2 lg:col-span-4">
+        <label for="t-note-{{ fu.pk }}" class="caps">Notes</label>
+        <input type="text" id="t-note-{{ fu.pk }}" name="note" value="{{ fu.note }}" maxlength="2000">
+    </div>
+    <div class="sm:col-span-2 lg:col-span-4 flex justify-end gap-2">
+        <button type="button" @click="editing = false" class="btn btn-ghost btn-sm">Cancel</button>
+        <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-check"></i> Save</button>
+    </div>
+</form>

@@ -208,10 +208,6 @@ class MeetingTranscriptForm(forms.Form):
         return cleaned
 
 
-class ReplyForm(forms.Form):
-    content = forms.CharField(max_length=2000, widget=forms.Textarea(attrs={"rows": 2, "placeholder": "Type a reply…"}))
-
-
 class ContactChoiceField(forms.ModelChoiceField):
     def label_from_instance(self, contact):
         who = contact.name or contact.username or contact.phone or contact.platform_user_id

@@ -176,6 +176,13 @@ _HUMAN_HANDOFF_RE = re.compile(
 )
 
 
+def public_ai_enabled() -> bool:
+    """Whether the AI answers website visitors (HELLO_GUY_AI["PUBLIC_AI_ENABLED"])."""
+    from django.utils.module_loading import import_string
+
+    return not ai_settings.PUBLIC_AI_ENABLED or bool(import_string(ai_settings.PUBLIC_AI_ENABLED)())
+
+
 def wants_human_handoff(text: str) -> bool:
     """Return True when a visitor explicitly asks to speak with a human agent."""
     return bool(_HUMAN_HANDOFF_RE.search(text or ""))

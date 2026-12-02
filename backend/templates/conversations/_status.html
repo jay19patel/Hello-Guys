@@ -1,0 +1,21 @@
+{% comment %}Who answers this chat, and the take over / hand back button. Same on website and WhatsApp/Instagram chat pages.
+   Expects: state (ai | waiting | team | off), handled_by, ai_on_setting, approval, setting_label, setting_url, can_act{% endcomment %}
+<div class="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 border-b border-line text-[13px] shrink-0
+    {% if state == 'waiting' %}bg-bad/5{% elif state == 'team' %}bg-ok/5{% elif state == 'ai' %}bg-accent/5{% else %}bg-subtle/50{% endif %}" role="status">
+    <div class="flex flex-col gap-0.5 min-w-0">
+        <span class="flex items-center gap-2">
+            <span class="caps text-[10.5px]">This chat</span>
+            {% if state == 'waiting' %}<i class="fa-solid fa-bell text-bad"></i> <b>Waiting for a person</b>
+            {% elif state == 'team' %}<i class="fa-solid fa-headset text-ok"></i> <b>{% if handled_by == request.user %}You are handling it{% elif handled_by %}{{ handled_by.get_full_name|default:handled_by.username }} is handling it{% else %}A team member is handling it{% endif %}</b> <span class="text-muted">· AI paused</span>
+            {% elif state == 'ai' %}<i class="fa-solid fa-robot text-accent"></i> <b>AI answers{% if approval %}, you approve each reply{% endif %}</b>
+            {% else %}<i class="fa-solid fa-user-clock text-muted"></i> <b>Your team answers</b>{% endif %}
+        </span>
+        <span class="text-[12px] text-muted">Setting for {{ setting_label }}: AI replies {% if ai_on_setting %}on{% if approval %} · approve before sending{% endif %}{% else %}off{% endif %} · <a href="{{ setting_url }}" class="text-accent hover:underline">change</a></span>
+    </div>
+    {% if can_act %}
+    <form method="post" class="shrink-0">{% csrf_token %}
+        {% if state == 'team' %}<input type="hidden" name="action" value="release"><button class="btn btn-ghost btn-sm" {% if not ai_on_setting %}title="AI replies are off in the setting: the chat goes back to Waiting"{% endif %}><i class="fa-solid fa-robot"></i> Hand back to AI</button>
+        {% else %}<input type="hidden" name="action" value="take"><button class="btn {% if state == 'waiting' or state == 'off' %}btn-primary{% else %}btn-ghost{% endif %} btn-sm"><i class="fa-solid fa-headset"></i> Take over</button>{% endif %}
+    </form>
+    {% endif %}
+</div>

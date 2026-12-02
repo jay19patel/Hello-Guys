@@ -135,6 +135,7 @@ def create_follow_up(
             notify_now=True,
         )
 
+    FollowUp.objects.filter(pk=fu.pk).update(source=FollowUp.Source.AI)  # shows the "AI" chip in To-Do
     out: dict[str, Any] = {
         "follow_up_id": fu.pk,
         "title": fu.title,

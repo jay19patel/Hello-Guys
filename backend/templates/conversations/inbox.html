@@ -1,0 +1,66 @@
+{% extends "core/base.html" %}
+{% block page_title %}Inbox{% endblock %}
+
+{% block content %}
+<div class="flex flex-col gap-5">
+    {% include "components/_page_header.html" with title="Inbox" subtitle="Every customer conversation in one place: website chat, WhatsApp, Instagram, Messenger and Telegram. The AI answers first; anything it hands over waits here." %}
+
+    <nav class="flex flex-wrap gap-1.5" aria-label="Channel">
+        <a href="?show={{ show }}" class="pill border transition-colors {% if not channel %}bg-accent text-on-accent border-accent{% else %}bg-surface border-line text-muted hover:text-ink{% endif %}">All channels{% if waiting_total %} · {{ waiting_total }}{% endif %}</a>
+        {% for key, label, icon, color, waiting in channels %}
+        <a href="?channel={{ key }}&show={{ show }}" class="pill border transition-colors {% if channel == key %}bg-accent text-on-accent border-accent{% else %}bg-surface border-line text-muted hover:text-ink{% endif %}">
+            <i class="{{ icon }} {% if channel != key %}{{ color }}{% endif %} text-[11px]" aria-hidden="true"></i> {{ label }}{% if waiting %} <span class="font-semibold">· {{ waiting }}</span>{% endif %}
+        </a>
+        {% endfor %}
+    </nav>
+
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <nav class="flex gap-1 bg-subtle border border-line rounded-xl p-1 w-fit text-[13px] font-medium" aria-label="Show">
+            {% for key, label in show_tabs %}
+            <a href="?show={{ key }}{% if channel %}&channel={{ channel }}{% endif %}" class="h-8 px-3 rounded-lg flex items-center transition-colors {% if show == key %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}" {% if show == key %}aria-current="page"{% endif %}>{{ label }}</a>
+            {% endfor %}
+        </nav>
+        <form method="get" role="search" class="flex items-center gap-2">
+            <input type="hidden" name="show" value="{{ show }}">{% if channel %}<input type="hidden" name="channel" value="{{ channel }}">{% endif %}
+            <label for="inbox-q" class="sr-only">Search conversations</label>
+            <input id="inbox-q" type="search" name="q" value="{{ q }}" placeholder="Search name or message…" class="h-9 w-56 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] focus:outline-none focus:border-accent">
+        </form>
+    </div>
+
+    {% if channel == 'web' %}
+    <section class="card p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+        <p class="text-[13px] text-muted flex-1">Website chat · AI replies are <b class="{% if ai_on %}text-accent{% else %}text-ink{% endif %}">{% if ai_on %}on{% else %}off (every visitor waits for the team){% endif %}</b>.</p>
+        {% if is_admin %}
+        <form method="post" action="{% url 'conversations:website-chat' %}">{% csrf_token %}
+            <input type="hidden" name="chat_ai_replies" value="{% if ai_on %}off{% else %}on{% endif %}">
+            <button class="btn btn-ghost btn-sm">{% if ai_on %}Turn AI replies off{% else %}Turn AI replies on{% endif %}</button>
+        </form>
+        {% endif %}
+    </section>
+    {% endif %}
+
+    <section class="card overflow-hidden">
+        {% if page_obj %}
+        <ul class="divide-y divide-line">
+            {% for t in page_obj %}
+            <li><a href="{% url 'conversations:open' t.pk %}" class="px-5 cell flex items-center gap-4 hover:bg-subtle/60 transition-colors">
+                <span class="w-9 h-9 rounded-xl bg-subtle border border-line flex items-center justify-center shrink-0" title="{{ t.channel.1 }}"><i class="{{ t.channel.2 }} {{ t.channel.3 }}" aria-hidden="true"></i><span class="sr-only">{{ t.channel.1 }}</span></span>
+                <span class="min-w-0 flex-1">
+                    <span class="block font-semibold text-ink truncate">{{ t.name|default:"Visitor" }}</span>
+                    <span class="block text-[13px] text-muted truncate">{{ t.last_text|default:""|truncatechars:100 }}</span>
+                </span>
+                {% if t.needs_human %}<span class="pill bg-bad/10 text-bad border border-bad/20">Waiting</span>{% endif %}
+                {% if t.human_mode %}<span class="pill bg-ok/10 text-ok border border-ok/20">{% include "crm/_user.html" with u=t.handled_by empty="Team" %}</span>{% elif not t.needs_human %}<span class="pill bg-subtle border border-line text-muted"><i class="fa-solid fa-robot text-[10px]"></i> AI</span>{% endif %}
+                <span class="text-[12px] text-muted shrink-0 hidden sm:block">{{ t.updated_at|timesince }} ago</span>
+            </a></li>
+            {% endfor %}
+        </ul>
+        {% elif show == 'waiting' %}
+        {% include "components/_empty_state.html" with icon="fa-inbox" title="Nobody is waiting" subtitle="Conversations the AI hands to your team show up here." %}
+        {% else %}
+        {% include "components/_empty_state.html" with icon="fa-inbox" title="No conversations here" subtitle="Connect channels in Settings → Channels. Website chats appear once visitors write." %}
+        {% endif %}
+        {% include "components/_pagination.html" %}
+    </section>
+</div>
+{% endblock %}

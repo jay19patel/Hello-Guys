@@ -18,9 +18,11 @@ from core.views import (
     NotificationPageView,
     NotificationUnreadCountView,
     QuickSearchAPIView,
+    QuickTodoView,
     SchedulerListView,
     SystemHealthView,
     TeamRoleListView,
+    TodayView,
 )
 
 app_name = "core"
@@ -43,6 +45,8 @@ urlpatterns = [
     path("notifications/", NotificationListView.as_view(), name="notifications"),
     path("notifications/unread-count/", NotificationUnreadCountView.as_view(), name="notifications-unread-count"),
     path("notifications/read/", NotificationMarkReadView.as_view(), name="notifications-read"),
+    path("today/", TodayView.as_view(), name="today"),
+    path("today/quick-add/", QuickTodoView.as_view(), name="quick-todo"),
     path("follow-ups/", FollowUpListView.as_view(), name="follow-ups"),
     path("follow-ups/create/", FollowUpCreateView.as_view(), name="follow-up-create"),
     path("follow-ups/channels/create/", FollowUpChannelCreateView.as_view(), name="follow-up-channel-create"),

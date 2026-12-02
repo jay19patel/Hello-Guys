@@ -8,7 +8,7 @@
 </a>
 {% endblock %}
 
-{% block nav_aria_label %}Meta Inbox{% endblock %}
+{% block nav_aria_label %}Channels{% endblock %}
 
 {% block sidebar_nav %}
 {% with url_name=request.resolver_match.url_name current_pk=request.resolver_match.kwargs.pk %}
@@ -20,6 +20,24 @@
     <i class="fa-solid fa-wand-magic-sparkles w-4 text-center shrink-0"></i> AI Approvals
     {% if approvals_pending %}<span class="ml-auto pill bg-warn/15 text-warn">{{ approvals_pending }}</span>{% endif %}
 </a>
+
+<a href="{% url 'conversations:inbox' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors text-muted hover:bg-subtle hover:text-ink">
+    <i class="fa-solid fa-inbox w-4 text-center shrink-0"></i> Inbox (all channels)
+</a>
+<a href="{% url 'dashboard-chats' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'dashboard-chats' or url_name == 'dashboard-contact' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+    <i class="fa-regular fa-comments w-4 text-center shrink-0"></i> Chats by contact
+    {% if chats_waiting %}<span class="ml-auto pill bg-bad/15 text-bad">{{ chats_waiting }}</span>{% endif %}
+</a>
+<div class="caps px-3 pt-4 pb-1">Activity</div>
+<a href="{% url 'dashboard-messages' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'dashboard-messages' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+    <i class="fa-solid fa-list w-4 text-center shrink-0"></i> Message Log
+</a>
+{% if is_admin %}
+<a href="{% url 'dashboard-webhook-logs' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'dashboard-webhook-logs' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+    <i class="fa-solid fa-satellite-dish w-4 text-center shrink-0"></i> Webhook Logs
+    {% if webhook_health.failed_webhooks %}<span class="ml-auto pill bg-bad/15 text-bad">{{ webhook_health.failed_webhooks }}</span>{% endif %}
+</a>
+{% endif %}
 
 {% for group in nav_account_groups %}
 <div class="caps px-3 pt-4 pb-1">{{ group.name }}</div>
@@ -40,7 +58,7 @@
 <div class="border-t border-line/70 px-3 py-2.5 flex flex-col gap-0.5 text-[13.5px]">
     <div class="caps px-3 pb-1">System</div>
     <a href="{% url 'dashboard-settings' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'dashboard-settings' or url_name == 'dashboard-meta-app' or url_name == 'dashboard-account-new' or url_name == 'dashboard-account-edit' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
-        <i class="fa-solid fa-sliders w-4 text-center shrink-0"></i> Meta Settings
+        <i class="fa-solid fa-sliders w-4 text-center shrink-0"></i> Channel Settings
     </a>
     <a href="/admin/meta_connector/contact/" class="flex items-center gap-3 h-9 px-3 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors">
         <i class="fa-solid fa-database w-4 text-center shrink-0"></i> Django Admin
@@ -57,7 +75,7 @@
 <a href="{% url 'dashboard' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-chart-simple w-4 text-accent"></i> Inbox &amp; Contacts</a>
 <a href="{% url 'dashboard-approvals' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-wand-magic-sparkles w-4 text-warn"></i> AI Approvals</a>
 {% if is_admin %}
-<a href="{% url 'dashboard-account-new' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-plug w-4 text-ok"></i> Connect Meta Account</a>
+<a href="{% url 'dashboard-account-new' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-plug w-4 text-ok"></i> Connect a Channel</a>
 <a href="/admin/meta_connector/contact/add/" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-address-book w-4 text-muted"></i> Add Meta Contact</a>
 {% endif %}
 {% endblock %}

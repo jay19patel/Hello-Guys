@@ -1,0 +1,12 @@
+{# Standard page header. with: title, subtitle, action_url, action_label, action_icon (default fa-plus), can_edit (hides the action when false). #}
+<header class="flex flex-wrap items-end justify-between gap-3">
+    <div class="min-w-0">
+        <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight text-ink">{{ title }}</h1>
+        {% if subtitle %}<p class="text-muted text-[13.5px] mt-0.5">{{ subtitle }}</p>{% endif %}
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+        {% if action_url and can_edit is not False %}
+        <a href="{{ action_url }}" class="btn btn-primary"><i class="fa-solid {{ action_icon|default:'fa-plus' }}"></i> {{ action_label }}</a>
+        {% endif %}
+    </div>
+</header>

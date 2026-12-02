@@ -125,6 +125,17 @@ class Message(models.Model):
         except IntegrityError:
             return None
 
+    @property
+    def failure_reason(self) -> str:
+        """Why Meta refused it: the send error, or a later failed-delivery status error."""
+        payload = self.raw_payload or {}
+        errors = [payload["error"]] if isinstance(payload.get("error"), dict) else payload.get("status_errors") or []
+        for err in errors:
+            if isinstance(err, dict):
+                details = (err.get("error_data") or {}).get("details")
+                return str(details or err.get("message") or err.get("title") or "")[:300]
+        return ""
+
     def __str__(self):
         text_snippet = (self.message_text[:30] + '...') if len(self.message_text) > 30 else (self.message_text or f"[{self.message_type}]")
         return f"[{self.direction.upper()}] {self.contact} - {text_snippet}"

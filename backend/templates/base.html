@@ -54,7 +54,7 @@
                         <i class="fa-solid fa-diagram-project text-warn"></i> Projects
                     </a>
                     <a href="{% url 'dashboard' %}" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line {% if request.path|slice:':5' == '/meta' or request.path == '/dashboard/' %}bg-accent/10 text-accent font-semibold{% else %}bg-subtle hover:bg-surface text-ink{% endif %} transition-colors">
-                        <i class="fa-brands fa-meta text-accent"></i> Meta
+                        <i class="fa-solid fa-comments text-accent"></i> Channels
                     </a>
                     <a href="{% url 'hello_guy_ai_analytics' %}" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line {% if request.path|slice:':4' == '/ai/' or request.path|slice:':5' == '/chat' %}bg-accent/10 text-accent font-semibold{% else %}bg-subtle hover:bg-surface text-ink{% endif %} transition-colors">
                         <i class="fa-solid fa-wand-magic-sparkles text-accent"></i> AI
@@ -122,10 +122,12 @@
                 </button>
                 <div class="hidden sm:flex items-center gap-1 bg-subtle border border-line rounded-xl p-1 text-[12.5px] font-medium">
                     <a href="{% url 'core:portal' %}" title="Workspace Hub" aria-label="Workspace Hub" class="px-2 py-1 rounded-lg transition-colors {% if request.path == '/' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}"><i class="fa-solid fa-shapes text-[11.5px]"></i></a>
+                    <a href="{% url 'core:today' %}" class="px-2.5 py-1 rounded-lg transition-colors {% if request.path == '/today/' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Today</a>
+                    <a href="{% url 'conversations:inbox' %}" class="px-2.5 py-1 rounded-lg transition-colors {% if request.path == '/inbox/' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Inbox</a>
                     <a href="{% url 'core:overview' %}" class="px-2.5 py-1 rounded-lg transition-colors {% if request.path|slice:':5' == '/core' or request.path|slice:':11' == '/follow-ups' or request.path|slice:':10' == '/reminders' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Core</a>
                     <a href="{% url 'google_workspace:overview' %}" class="px-2.5 py-1 rounded-lg transition-colors {% if request.path|slice:':7' == '/google' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Google</a>
                     <a href="{% url 'hello_guy_ai_analytics' %}" class="px-2.5 py-1 rounded-lg transition-colors {% if request.path|slice:':4' == '/ai/' or request.path|slice:':5' == '/chat' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">AI</a>
-                    <a href="{% url 'dashboard' %}" class="px-2.5 py-1 rounded-lg transition-colors {% if request.path|slice:':5' == '/meta' or request.path == '/dashboard/' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Meta</a>
+                    <a href="{% url 'dashboard' %}" class="px-2.5 py-1 rounded-lg transition-colors {% if request.path|slice:':5' == '/meta' or request.path == '/dashboard/' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Channels</a>
                     <a href="{% url 'cms_studio:overview' %}" class="px-2.5 py-1 rounded-lg transition-colors {% if request.path|slice:':4' == '/cms' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">CMS</a>
                     <a href="{% url 'crm:overview' %}" class="px-2.5 py-1 rounded-lg transition-colors {% if request.path|slice:':4' == '/crm' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">CRM</a>
                     <a href="{% url 'pms:projects' %}" class="px-2.5 py-1 rounded-lg transition-colors {% if request.path|slice:':4' == '/pms' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Projects</a>
@@ -487,115 +489,6 @@
         } catch (_) { return fallback; }
     }
 
-    // Reusable interactive SVG trend chart with crosshair tooltip + clickable legend series toggles.
-    window.renderTrendChart = function (el, { labels = [], series = [], legendEl = null, height = 210, summary = '' }) {
-        if (!el || !labels.length) return;
-        const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-        const hidden = new Set();
-
-        let tip = document.getElementById('globalChartTip');
-        if (!tip) {
-            tip = document.createElement('div');
-            tip.id = 'globalChartTip';
-            tip.className = 'fixed z-50 pointer-events-none min-w-[160px] px-3 py-2.5 rounded-xl bg-surface border border-line shadow-card text-[12.5px] leading-snug opacity-0 transition-opacity duration-100';
-            document.body.appendChild(tip);
-        }
-
-        function syncLegend() {
-            if (!legendEl) return;
-            legendEl.innerHTML = series.map((s, idx) => {
-                const off = hidden.has(idx);
-                return `<button type="button" data-series-idx="${idx}" class="flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-transparent hover:border-line transition-opacity ${off ? 'opacity-40 line-through' : ''}">`
-                     + `<span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background:${s.color}"></span>`
-                     + `<span>${esc(s.label)}</span></button>`;
-            }).join('');
-            legendEl.querySelectorAll('[data-series-idx]').forEach(btn => {
-                btn.onclick = () => {
-                    const idx = Number(btn.dataset.seriesIdx);
-                    if (hidden.has(idx)) hidden.delete(idx);
-                    else if (hidden.size < series.length - 1) hidden.add(idx);
-                    syncLegend();
-                    draw();
-                };
-            });
-        }
-
-        function draw() {
-            const active = series.filter((_, i) => !hidden.has(i));
-            const W = el.clientWidth || 540, H = el.clientHeight || height;
-            const padL = 28, padR = 14, padT = 14, padB = 26;
-            const iw = Math.max(40, W - padL - padR), ih = Math.max(40, H - padT - padB);
-            const n = labels.length;
-            const maxV = Math.max(...active.flatMap(s => s.vals), 1);
-            const step = Math.max(1, Math.ceil(maxV / 4));
-            const yMax = Math.ceil(maxV / step) * step;
-            const x = i => padL + (n > 1 ? (i / (n - 1)) * iw : iw / 2);
-            const y = v => padT + ih - (v / yMax) * ih;
-            const colW = n > 1 ? iw / (n - 1) : iw;
-
-            let svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" class="block overflow-visible" role="img" aria-label="${esc(summary)}"><title>${esc(summary)}</title>`;
-            for (let v = 0; v <= yMax; v += step) {
-                const yy = Math.round(y(v)) + 0.5;
-                svg += `<line x1="${padL}" x2="${W - padR}" y1="${yy}" y2="${yy}" stroke="rgb(var(--line))" stroke-width="1"/>`;
-                svg += `<text x="${padL - 8}" y="${yy + 4}" text-anchor="end" font-size="11" fill="rgb(var(--muted))">${v}</text>`;
-            }
-            svg += `<line data-crosshair x1="0" x2="0" y1="${padT}" y2="${padT + ih}" stroke="rgb(var(--muted))" stroke-dasharray="3 3" stroke-width="1" opacity="0"/>`;
-
-            active.forEach(s => {
-                const pts = s.vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
-                const area = `${x(0).toFixed(1)},${padT + ih} ${pts} ${x(n - 1).toFixed(1)},${padT + ih}`;
-                svg += `<polygon points="${area}" fill="${s.color}" opacity="0.08"/>`;
-                svg += `<polyline fill="none" stroke="${s.color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="${pts}"/>`;
-                s.vals.forEach((v, i) => {
-                    if (v > 0) svg += `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="3.2" fill="${s.color}"/>`;
-                });
-            });
-
-            const every = Math.ceil(n / 6);
-            labels.forEach((lbl, i) => {
-                if ((i % every === 0 && n - 1 - i >= every) || i === n - 1) {
-                    svg += `<text x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="rgb(var(--muted))">${esc(lbl)}</text>`;
-                }
-                const hx = Math.max(padL, x(i) - colW / 2);
-                const hw = Math.min(colW, W - padR - hx);
-                svg += `<rect data-col-idx="${i}" x="${hx.toFixed(1)}" y="${padT}" width="${Math.max(8, hw).toFixed(1)}" height="${ih}" fill="transparent" style="cursor:crosshair"/>`;
-            });
-            svg += '</svg>';
-            el.innerHTML = svg;
-
-            const cross = el.querySelector('[data-crosshair]');
-            el.querySelectorAll('[data-col-idx]').forEach(hit => {
-                hit.addEventListener('mouseenter', e => {
-                    const i = Number(hit.dataset.colIdx);
-                    const cx = x(i).toFixed(1);
-                    if (cross) { cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('opacity', '0.75'); }
-                    tip.innerHTML = `<div class="font-semibold text-ink mb-1">${esc(labels[i])}</div>` + active.map(s =>
-                        `<div class="flex items-center justify-between gap-4"><span class="flex items-center gap-1.5 text-muted"><span class="w-2 h-2 rounded-xs" style="background:${s.color}"></span>${esc(s.label)}</span><b class="tabular-nums text-ink">${s.vals[i]}</b></div>`
-                    ).join('');
-                    tip.style.opacity = '1';
-                    positionTip(e);
-                });
-                hit.addEventListener('mousemove', positionTip);
-                hit.addEventListener('mouseleave', () => {
-                    if (cross) cross.setAttribute('opacity', '0');
-                    tip.style.opacity = '0';
-                });
-            });
-        }
-
-        function positionTip(e) {
-            const left = Math.min(window.innerWidth - 190, e.clientX + 14);
-            const top = Math.max(12, e.clientY - 24);
-            tip.style.left = left + 'px';
-            tip.style.top = top + 'px';
-        }
-
-        syncLegend();
-        draw();
-        let t;
-        addEventListener('resize', () => { clearTimeout(t); t = setTimeout(draw, 120); });
-    };
-
     function quickSearch() {
         return {
             open: false,
@@ -747,7 +640,8 @@
                     meeting: 'fa-solid fa-calendar-days',
                     crm: 'fa-solid fa-address-book',
                     ai: 'fa-solid fa-wand-magic-sparkles',
-                    meta: 'fa-solid fa-comments',
+                    meta: 'fa-brands fa-meta',
+                    chat: 'fa-solid fa-comments',
                     followup: 'fa-regular fa-clock',
                 }[cat] || 'fa-solid fa-bell';
             },

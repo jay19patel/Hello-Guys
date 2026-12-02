@@ -1,0 +1,52 @@
+{# One chart. with: chart_id, chart = {"type": "bar|line|doughnut", "labels": [...], "datasets": [{"label": "...", "data": [...]}]}, title, height (px, default 220).
+   Chart.js is loaded once per page; colours come from the theme tokens. #}
+<figure class="card p-4 flex flex-col gap-3 min-w-0">
+    {% if title %}<figcaption class="text-[13.5px] font-semibold text-ink">{{ title }}</figcaption>{% endif %}
+    {% if chart.labels %}
+    <div class="relative" style="height: {{ height|default:220 }}px"><canvas id="{{ chart_id }}" role="img" aria-label="{{ title|default:'Chart' }}"></canvas></div>
+    {% with data_id=chart_id|add:"-data" %}{{ chart|json_script:data_id }}{% endwith %}
+    <script>
+    (function () {
+        const id = "{{ chart_id|escapejs }}";
+        function draw() {
+            const css = n => getComputedStyle(document.documentElement).getPropertyValue("--" + n).trim();
+            const rgb = (n, a) => `rgb(${css(n)} / ${a ?? 1})`;
+            const palette = ["accent", "ok", "warn", "bad", "muted"];
+            const cfg = JSON.parse(document.getElementById(id + "-data").textContent);
+            const round = cfg.type === "doughnut" || cfg.type === "pie";
+            cfg.datasets.forEach((d, i) => {
+                const c = d.color || palette[i % palette.length];
+                d.backgroundColor = d.backgroundColor || (round ? cfg.labels.map((_, j) => rgb(palette[j % palette.length], 0.85)) : rgb(c, cfg.type === "line" ? 0.12 : 0.85));
+                d.borderColor = d.borderColor || (round ? rgb("surface") : rgb(c));
+                d.borderWidth = d.borderWidth ?? (cfg.type === "line" ? 2 : round ? 2 : 0);
+                d.fill = d.fill ?? cfg.type === "line";
+                d.tension = d.tension ?? 0.3;
+                d.borderRadius = d.borderRadius ?? (cfg.type === "bar" ? 6 : 0);
+            });
+            const axis = { grid: { color: rgb("line") }, ticks: { color: rgb("muted"), precision: 0 }, border: { display: false } };
+            new Chart(document.getElementById(id), {
+                type: cfg.type,
+                data: { labels: cfg.labels, datasets: cfg.datasets },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    interaction: round ? undefined : { mode: "index", intersect: false },
+                    plugins: { legend: { display: cfg.datasets.length > 1 || round, labels: { color: rgb("muted"), boxWidth: 10 } } },
+                    scales: round ? {} : { x: { ...axis, grid: { display: false }, stacked: !!cfg.stacked }, y: { ...axis, beginAtZero: true, stacked: !!cfg.stacked } },
+                },
+            });
+        }
+        if (window.Chart) return draw();
+        let s = document.querySelector("script[data-chartjs]");
+        if (!s) {
+            s = document.createElement("script");
+            s.src = "https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js";
+            s.dataset.chartjs = "1";
+            document.head.appendChild(s);
+        }
+        s.addEventListener("load", draw);
+    })();
+    </script>
+    {% else %}
+    <p class="text-[13px] text-muted py-8 text-center">No data yet.</p>
+    {% endif %}
+</figure>

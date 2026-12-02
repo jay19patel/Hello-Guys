@@ -8,7 +8,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Count, F, Q, RestrictedError, Sum
 from django.db.models.functions import Coalesce
-from django.http import HttpResponseBadRequest
+from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -18,7 +18,7 @@ from core.roles import ADMIN, AGENT, RoleRequiredMixin, get_role, has_role
 from core.safety import ActionsMixin, int_or
 from pms import services
 from pms.forms import ProjectForm, TaskForm
-from pms.models import Project, Task
+from pms.models import Milestone, Project, Task
 
 PAGE_SIZE = 25
 
@@ -65,6 +65,11 @@ class ProjectListView(PMSView, ListView):
                 done_tasks=Count("tasks", filter=Q(tasks__status=Task.Status.DONE), distinct=True),
                 total_expected_hours=Coalesce(Sum("tasks__expected_hours"), Decimal("0.00")),
                 total_actual_hours=Coalesce(Sum("tasks__actual_hours"), Decimal("0.00")),
+                late_tasks=Count("tasks", distinct=True, filter=Q(
+                    tasks__due_date__lt=timezone.localdate(), tasks__is_group=False) & ~Q(
+                    tasks__status__in=[Task.Status.DONE, Task.Status.CANCELLED])),
+                late_milestones=Count("milestones", distinct=True, filter=Q(
+                    milestones__done=False, milestones__due_date__lt=timezone.localdate())),
             )
             .order_by("-created_at")  # annotate() drops Meta.ordering; pagination needs one
         )
@@ -148,8 +153,42 @@ class ProjectDetailView(PMSView, ActionsMixin, DetailView):
             total_expected_hours=total_expected_hours,
             total_actual_hours=total_actual_hours,
             can_delete=has_role(self.request.user, ADMIN) or project.owner_id == self.request.user.pk,
+            milestones=project.milestones.annotate(
+                task_count=Count("tasks"), done_count=Count("tasks", filter=Q(tasks__status=Task.Status.DONE))),
+            late_tasks=[t for t in leaves if t.is_late],
+            progress_label=f"{project_progress}%",
+            progress_hint=f"{done_tasks} of {leaf_tasks} tasks done",
+            hours_hint=f"of {total_expected_hours:.1f} estimated",
+            status_chart={"type": "doughnut", "labels": [label for _, label in Task.Status.choices],
+                          "datasets": [{"label": "Tasks", "data": [sum(1 for t in leaves if t.status == v) for v, _ in Task.Status.choices]}]}
+            if leaves else {},
             **kwargs,
         )
+
+    def post_milestone_add(self):
+        title = self.request.POST.get("title", "").strip()[:200]
+        if not title:
+            messages.error(self.request, "Give the milestone a name.")
+        else:
+            Milestone.objects.create(project=self.object, title=title,
+                                     due_date=self.request.POST.get("due_date") or None)
+            messages.success(self.request, f"Milestone \"{title}\" added.")
+        return redirect(reverse("pms:project", args=[self.object.pk]) + "#milestones")
+
+    def _milestone(self):
+        return get_object_or_404(Milestone, project=self.object, pk=int_or(self.request.POST.get("milestone_id")))
+
+    def post_milestone_toggle(self):
+        m = self._milestone()
+        m.done = not m.done
+        m.save(update_fields=["done", "updated_at"])
+        return redirect(reverse("pms:project", args=[self.object.pk]) + "#milestones")
+
+    def post_milestone_delete(self):
+        m = self._milestone()
+        m.delete()
+        messages.success(self.request, f"Milestone \"{m.title}\" deleted. Its tasks are kept.")
+        return redirect(reverse("pms:project", args=[self.object.pk]) + "#milestones")
 
     def post_update(self):
         form = ProjectForm(self.request.POST, instance=self.object)
@@ -198,6 +237,31 @@ class ProjectDetailView(PMSView, ActionsMixin, DetailView):
         self.object.delete()
         messages.success(self.request, f"Project \"{name}\" deleted.")
         return redirect("pms:projects")
+
+
+class ProjectBoardView(PMSView, ActionsMixin, DetailView):
+    """Kanban board: drag a card to another column to change its status."""
+
+    template_name = "pms/project_board.html"
+    context_object_name = "project"
+
+    def get_queryset(self):
+        return Project.objects.visible_to(self.request.user)
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(columns=services.board_columns(self.object), **kwargs)
+
+    def post_move(self):
+        task = get_object_or_404(Task, project=self.object, is_group=False, pk=int_or(self.request.POST.get("task_id")))
+        status = self.request.POST.get("status", "")
+        if status not in Task.Status.values:
+            return HttpResponseBadRequest("Invalid status")
+        task.status = status
+        task.save(update_fields=["status", "updated_at"])
+        blockers = list(task.open_blockers().values_list("title", flat=True)) if status in (Task.Status.WORKING, Task.Status.DONE) else []
+        if self.request.headers.get("Accept", "").startswith("application/json"):
+            return JsonResponse({"ok": True, "status": status, "blocked_by": blockers})
+        return redirect("pms:project-board", self.object.pk)
 
 
 class TaskCreateView(PMSView, CreateView):
@@ -266,8 +330,28 @@ class TaskDetailView(PMSView, ActionsMixin, DetailView):
             has_children=bool(subtasks),
             can_delete=self.can_delete(),
             status_choices=Task.Status.choices,
+            time_logs=task.time_logs.select_related("user")[:20],
+            open_blockers=task.open_blockers(),
+            blocks=task.blocks.exclude(status__in=[Task.Status.DONE, Task.Status.CANCELLED]),
             **kwargs,
         )
+
+    def post_log_time(self):
+        try:
+            services.log_time(self.object, self.request.user, self.request.POST.get("hours", "0") or "0",
+                              note=self.request.POST.get("note", "").strip(), date=self.request.POST.get("date") or None)
+            messages.success(self.request, "Time logged.")
+        except (ValidationError, ArithmeticError, ValueError):
+            messages.error(self.request, "Log between 0.05 and 24 hours.")
+        return redirect(reverse("pms:task", args=[self.object.pk]) + "#time")
+
+    def post_delete_log(self):
+        entry = get_object_or_404(self.object.time_logs, pk=int_or(self.request.POST.get("log_id")))
+        if entry.user_id != self.request.user.pk and not self.can_delete():
+            raise PermissionDenied("You can only remove your own time entries.")
+        services.delete_time_log(entry)
+        messages.success(self.request, "Time entry removed.")
+        return redirect(reverse("pms:task", args=[self.object.pk]) + "#time")
 
     def post_update(self):
         form = TaskForm(self.request.POST, project=self.object.project, instance=self.object)
@@ -284,6 +368,8 @@ class TaskDetailView(PMSView, ActionsMixin, DetailView):
         self.object.status = new_status
         self.object.save(update_fields=["status", "updated_at"])
         messages.success(self.request, f"Status set to {self.object.get_status_display()}.")
+        if new_status in (Task.Status.WORKING, Task.Status.DONE) and (blockers := list(self.object.open_blockers()[:3])):
+            messages.warning(self.request, "Heads up: still waiting on " + ", ".join(t.title for t in blockers) + ".")
         return redirect("pms:task", self.object.pk)
 
     def can_delete(self) -> bool:

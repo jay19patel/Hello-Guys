@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     'meta_connector.apps.MetaConnectorConfig',
     'cms.apps.CmsConfig',
     'crm.apps.CrmConfig',
+    'conversations.apps.ConversationsConfig',
     'pms.apps.PmsConfig',
 ]
 
@@ -232,4 +233,5 @@ HELLO_GUY_AI = {
     "RETENTION_DAYS": env.int('AI_RETENTION_DAYS', default=0),
     "PUBLIC_AGENT": "website_assistant",
     "PUBLIC_USER": "website-bot",
+    "PUBLIC_AI_ENABLED": "cms.views.website_chat_ai_on",
 }

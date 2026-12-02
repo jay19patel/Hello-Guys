@@ -71,11 +71,18 @@ def notify_many(
     category: str = "system",
     level: str = GlobalNotification.Level.INFO,
     metadata: dict[str, Any] | None = None,
+    once_per_url: bool = False,
 ) -> list[GlobalNotification]:
-    """Push the same notification to multiple users in one bulk insert."""
+    """Push the same notification to multiple users in one bulk insert.
+
+    once_per_url: skip users who still have an unread notification for this url (one alert per chat, not per message)."""
     if level not in GlobalNotification.Level.values:
         level = GlobalNotification.Level.INFO
     user_list = [u for u in users if getattr(u, "is_active", True)]
+    if once_per_url and url:
+        already = set(GlobalNotification.objects.filter(url=safe_url(url)[:500], is_read=False,
+                                                        user__in=user_list).values_list("user_id", flat=True))
+        user_list = [u for u in user_list if u.pk not in already]
     if not user_list:
         return []
     items = [

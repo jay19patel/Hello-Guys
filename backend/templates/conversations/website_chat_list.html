@@ -1,0 +1,62 @@
+{% extends "hello_guy_ai/base.html" %}
+{% block title %}Website Chat · Hello Guy AI{% endblock %}
+{% block content %}
+<header class="flex flex-col gap-1">
+    <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight">Website Chat</h1>
+    <p class="text-muted">Conversations from your website's chat widget. WhatsApp and Instagram chats are in <a href="{% url 'dashboard-chats' %}" class="text-accent hover:underline">Meta → Chats</a>.</p>
+</header>
+
+<section class="card p-5 flex flex-col md:flex-row md:items-center gap-4" aria-labelledby="ai-title">
+    <div class="flex items-start gap-3 flex-1 min-w-0">
+        <span class="w-10 h-10 rounded-xl grid place-items-center shrink-0 {% if ai_on %}bg-accent/10 text-accent{% else %}bg-subtle text-muted{% endif %}"><i class="fa-solid fa-robot"></i></span>
+        <div class="min-w-0">
+            <h2 id="ai-title" class="font-display font-semibold text-[15px]">Setting: AI replies {% if ai_on %}<span class="text-accent">on</span>{% else %}<span class="text-muted">off</span>{% endif %}</h2>
+            <p class="text-[13px] text-muted">{% if ai_on %}The AI answers visitors, collects name, email and mobile, and creates CRM leads. A visitor asking for a person comes to Waiting.{% else %}Every visitor message waits here (Waiting) for your team to reply.{% endif %}</p>
+        </div>
+    </div>
+    {% if is_admin %}
+    <form method="post" class="shrink-0">{% csrf_token %}
+        <label class="inline-flex items-center gap-2.5 cursor-pointer select-none text-[13px] font-medium">
+            <input type="checkbox" name="chat_ai_replies" class="peer sr-only" {% if ai_on %}checked{% endif %} onchange="this.form.submit()">
+            <span class="w-10 h-6 rounded-full bg-line peer-checked:bg-accent relative transition-colors after:content-[''] after:absolute after:top-1 after:left-1 after:w-4 after:h-4 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-accent" aria-hidden="true"></span>
+            AI replies
+        </label>
+    </form>
+    {% endif %}
+</section>
+
+<nav class="flex gap-1 bg-subtle border border-line rounded-xl p-1 w-fit" aria-label="Show">
+    <a href="?show=waiting" class="h-8 px-3 rounded-lg text-[13px] font-medium flex items-center transition-colors {% if show == 'waiting' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Waiting</a>
+    <a href="?show=live" class="h-8 px-3 rounded-lg text-[13px] font-medium flex items-center transition-colors {% if show == 'live' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">With the team</a>
+    <a href="?show=mine" class="h-8 px-3 rounded-lg text-[13px] font-medium flex items-center transition-colors {% if show == 'mine' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Mine</a>
+    <a href="?show=all" class="h-8 px-3 rounded-lg text-[13px] font-medium flex items-center transition-colors {% if show == 'all' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">All</a>
+</nav>
+
+<div class="card overflow-hidden">
+    {% if page_obj %}
+    <ul class="divide-y divide-line">
+        {% for t in page_obj %}
+        <li><a href="{% url 'conversations:website-chat-thread' t.pk %}" class="px-5 cell flex items-center gap-4 hover:bg-subtle/60 transition-colors">
+            <span class="w-9 h-9 rounded-xl bg-subtle border border-line flex items-center justify-center shrink-0">
+                <i class="{% if t.channel == 'whatsapp' %}fa-brands fa-whatsapp text-wa{% elif t.channel == 'instagram' %}fa-brands fa-instagram text-ig{% elif t.channel == 'facebook' %}fa-brands fa-facebook-messenger text-[#0084FF]{% else %}fa-solid fa-globe text-muted{% endif %}" aria-hidden="true"></i>
+            </span>
+            <span class="min-w-0 flex-1">
+                <span class="block font-semibold text-ink truncate">{{ t.name|default:"Visitor" }}</span>
+                <span class="block text-[13px] text-muted truncate">{{ t.last.content|truncatechars:90|default:"" }}</span>
+            </span>
+            {% if t.needs_human %}<span class="pill bg-bad/10 text-bad border border-bad/20">Waiting</span>{% endif %}
+            {% if t.human_mode %}<span class="pill bg-ok/10 text-ok border border-ok/20">{% include "crm/_user.html" with u=t.handled_by empty="Team" %}</span>{% endif %}
+            <span class="text-[12px] text-muted shrink-0">{{ t.updated_at|timesince }} ago</span>
+        </a></li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    {% if show == 'waiting' %}
+        {% include "components/_empty_state.html" with icon="fa-comments" title="No chat is waiting" subtitle="All incoming conversations are currently handled." %}
+    {% else %}
+        {% include "components/_empty_state.html" with icon="fa-comments" title="No chats here" subtitle="Chats from your website chat widget appear here." %}
+    {% endif %}
+    {% endif %}
+</div>
+{% include "crm/_pagination.html" %}
+{% endblock %}

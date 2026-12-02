@@ -228,6 +228,14 @@ def overview_analytics(user: Any, days: int = 30) -> dict[str, Any]:
             {"label": "Win Rate", "value": f"{win_rate}%" if win_rate is not None else "—", "delta": None, "dot": "bg-emerald-500", "sub": f"{won_now} won · {lost_now} lost"},
         ],
         "daily_trend": daily_trend,
+        "trend_chart": {"type": "line", "labels": daily_trend["labels"], "datasets": [
+            {"label": "Customers", "data": daily_trend["customers"]},
+            {"label": "Opportunities", "data": daily_trend["opportunities"], "color": "warn"},
+            {"label": "Activities", "data": daily_trend["activities"], "color": "ok"},
+        ]},
+        "pipeline_chart": {"type": "bar", "labels": [label for value, label in Opportunity.Status.choices], "datasets": [
+            {"label": "Value", "data": [float(stage_values.get(value, 0)) for value, _ in Opportunity.Status.choices]},
+        ]},
         "funnel": funnel,
         "source_rows": source_rows,
         "team_board": team_board,

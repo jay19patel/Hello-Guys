@@ -114,8 +114,8 @@ def team():
     )
 
 
-def notify_team(title: str, body: str = "", url: str = "") -> None:
-    """In-app global notification for every team member."""
+def notify_team(title: str, body: str = "", url: str = "", once_per_url: bool = False, category: str = "meta") -> None:
+    """In-app global notification for every team member (once_per_url: see notifications.notify_many)."""
     from core import notifications
 
-    notifications.notify_many(team(), title=title, body=body, url=url, category="meta")
+    notifications.notify_many(team(), title=title, body=body, url=url, category=category, once_per_url=once_per_url)

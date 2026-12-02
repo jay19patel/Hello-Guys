@@ -47,6 +47,7 @@ def test_website_form_creates_customer_and_opportunity_and_alerts_the_team(clien
     assert opp.form_type == "Project Inquiry Modal"
     assert (opp.customer.name, opp.customer.email, opp.customer.source) == ("Asha", "a@x.com", "website_form")
     assert Notification.objects.filter(user=agent, title="New opportunity: Asha").exists()
+    assert not Notification.objects.filter(user=agent, title__startswith="New customer").exists()  # one alert per lead
 
 
 @pytest.mark.parametrize("payload", [

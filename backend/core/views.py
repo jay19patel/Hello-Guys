@@ -2,7 +2,7 @@ from datetime import datetime, time, timedelta
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Count, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect
@@ -315,6 +315,16 @@ class FollowUpChannelListView(CoreViewMixin, ListView):
         )
 
 
+def _todo_fields(data) -> dict:
+    """To-do options shared by the create and edit forms (kind, reminder lead time, repeat)."""
+    out = {"remind_before_minutes": max(0, min(int_or(data.get("remind_before_minutes"), 0), global_followups.MAX_REMIND_MINUTES))}
+    if data.get("kind") in FollowUp.Kind.values:
+        out["kind"] = data["kind"]
+    if data.get("recurrence", "") in FollowUp.Recurrence.values:
+        out["recurrence"] = data.get("recurrence", "")
+    return out
+
+
 class FollowUpListView(CoreViewMixin, ListView):
     """Unified Follow-ups hub: CRM leads, meetings, payments, and general tasks."""
 
@@ -376,10 +386,79 @@ class FollowUpListView(CoreViewMixin, ListView):
             priorities=FollowUp.Priority.choices,
             customers=getattr(self, "_customers", []),
             team_users=team().order_by("username"),
+            kinds=FollowUp.Kind.choices,
+            recurrences=FollowUp.Recurrence.choices,
+            remind_options=global_followups.REMIND_OPTIONS,
+            trend_chart={"type": "line", "labels": analytics["daily_trend"]["labels"], "datasets": [
+                {"label": "Scheduled", "data": analytics["daily_trend"]["scheduled"]},
+                {"label": "Completed", "data": analytics["daily_trend"]["completed"], "color": "ok"},
+            ]},
             default_due=timezone.localtime(default_due).strftime("%Y-%m-%dT%H:%M"),
             **analytics,
             **kwargs,
         )
+
+
+class TodayView(CoreViewMixin, TemplateView):
+    """My Day: overdue + today's to-dos by hour, my PMS tasks and meetings, quick add, and a 14-day chart."""
+
+    template_name = "core/today.html"
+
+    def get_context_data(self, **kwargs):
+        from crm.models import Meeting
+        from pms.models import Task
+
+        user = self.request.user
+        now = timezone.now()
+        tz = timezone.get_current_timezone()
+        day_start = datetime.combine(timezone.localdate(now), time.min, tzinfo=tz)
+        day_end = day_start + timedelta(days=1)
+        mine = FollowUp.objects.filter(Q(assigned_to=user) | Q(assigned_to__isnull=True, created_by=user)).select_related(
+            "channel", "customer", "opportunity")
+        pending = mine.filter(status=FollowUp.Status.PENDING)
+        open_tasks = Task.objects.filter(assignee=user, is_group=False).exclude(
+            status__in=[Task.Status.DONE, Task.Status.CANCELLED]).select_related("project")
+        trend = global_followups.followup_analytics(user)["daily_trend"]
+        return super().get_context_data(
+            overdue=list(pending.filter(due_at__lt=day_start).order_by("due_at")[:20]),
+            today_items=list(pending.filter(due_at__gte=day_start, due_at__lt=day_end).order_by("due_at")),
+            upcoming=list(pending.filter(due_at__gte=day_end, due_at__lt=day_end + timedelta(days=7)).order_by("due_at")[:10]),
+            done_today=mine.filter(status=FollowUp.Status.DONE, completed_at__gte=day_start).count(),
+            tasks_due=list(open_tasks.filter(due_date__lte=timezone.localdate(now)).order_by("due_date", "-priority")[:15]),
+            meetings=list(Meeting.objects.filter(start_at__gte=day_start, start_at__lt=day_end).exclude(
+                status=Meeting.Status.CANCELLED).filter(Q(organizer=user) | Q(organizer__isnull=True)).select_related("customer").order_by("start_at")),
+            trend_chart={"type": "bar", "labels": trend["labels"], "datasets": [
+                {"label": "Scheduled", "data": trend["scheduled"], "color": "muted"},
+                {"label": "Completed", "data": trend["completed"], "color": "ok"},
+            ]},
+            kinds=FollowUp.Kind.choices,
+            recurrences=FollowUp.Recurrence.choices,
+            remind_options=global_followups.REMIND_OPTIONS,
+            now=now,
+            today=timezone.localdate(now),
+            **kwargs,
+        )
+
+
+class QuickTodoView(RoleRequiredMixin, View):
+    """One-line add from My Day: "call Rahul tomorrow 3pm" or "kal 3 baje invoice bhejna"."""
+
+    http_method_names = ["post"]
+    role = edit_role = AGENT
+
+    def post(self, request):
+        text = request.POST.get("text", "").strip()[:500]
+        if not text:
+            messages.error(request, "Type what you need to do.")
+            return redirect_next(request, "core:today")
+        parsed = global_followups.parse_quick_todo(text)
+        fu = global_followups.schedule_follow_up(
+            title=parsed["title"], due_at=parsed["due_at"], kind=parsed["kind"],
+            assigned_to=request.user, created_by=request.user, notify_now=False,
+        )
+        when = timezone.localtime(fu.due_at).strftime("%a %d %b, %I:%M %p")
+        messages.success(request, f"Added \"{fu.title}\" for {when}.")
+        return redirect_next(request, "core:today")
 
 
 class FollowUpCreateView(RoleRequiredMixin, View):
@@ -420,6 +499,7 @@ class FollowUpCreateView(RoleRequiredMixin, View):
 
         priority = request.POST.get("priority", FollowUp.Priority.NORMAL)
         note = request.POST.get("note", "").strip()
+        todo_fields = _todo_fields(request.POST)
         assigned_id = int_or(request.POST.get("assigned_to"))
         assigned_to = (team().filter(pk=assigned_id).first() if assigned_id else None) or (None if customer else request.user)
 
@@ -436,6 +516,7 @@ class FollowUpCreateView(RoleRequiredMixin, View):
                 priority=priority,
                 assigned_to=assigned_to,
                 created_by=request.user,
+                **todo_fields,
             )
             messages.success(request, f"Follow-up scheduled for {customer.name}.")
         else:
@@ -449,8 +530,9 @@ class FollowUpCreateView(RoleRequiredMixin, View):
                 created_by=request.user,
                 related_label=request.POST.get("related_label", "").strip(),
                 related_url=request.POST.get("related_url", "").strip(),
+                **todo_fields,
             )
-            messages.success(request, f"Follow-up \"{title}\" added.")
+            messages.success(request, f"\"{title}\" added to your To-Do.")
         return redirect_next(request, "core:follow-ups")
 
 
@@ -518,6 +600,31 @@ class FollowUpActionView(RoleRequiredMixin, View):
         elif action == "cancel":
             global_followups.cancel_follow_up(fu)
             msg = "Follow-up cancelled."
+        elif action == "delete":
+            global_followups.delete_follow_up(fu)
+            audit.log_event(request, action="followup.delete", target_label=fu.title)
+            msg = f"\"{fu.title}\" deleted."
+        elif action == "update":
+            changes = {k: v for k, v in _todo_fields(data).items() if k != "source"}
+            if title := (data.get("title") or "").strip()[:200]:
+                changes["title"] = title
+            changes["note"] = (data.get("note") or "").strip()[:2000]
+            if data.get("priority") in FollowUp.Priority.values:
+                changes["priority"] = data["priority"]
+            if data.get("channel"):
+                changes["channel"] = FollowUpChannel.objects.filter(pk=int_or(data.get("channel"))).first() or fu.channel
+            if assignee := team().filter(pk=int_or(data.get("assigned_to"))).first():
+                changes["assigned_to"] = assignee
+            try:
+                if data.get("due_at"):
+                    changes["due_at"] = _parse_due_at(data["due_at"])
+                global_followups.update_follow_up(fu, **changes)
+            except (ValueError, ValidationError):
+                if _wants_json(request):
+                    return JsonResponse({"error": "Check the title and due date."}, status=400)
+                messages.error(request, "Not saved. Check the title and due date.")
+                return redirect_next(request, "core:follow-ups")
+            msg = "Saved."
         else:
             if _wants_json(request):
                 return JsonResponse({"error": "Unknown action"}, status=400)
@@ -554,7 +661,8 @@ class QuickSearchAPIView(RoleRequiredMixin, View):
         {"title": "Customers", "sub": "All contacts & accounts", "url": "/crm/customers/", "icon": "fa-solid fa-user-tie"},
         {"title": "CRM Emails", "sub": "Sent & received customer emails", "url": "/crm/emails/", "icon": "fa-solid fa-envelope"},
         {"title": "Meetings", "sub": "Calendar & transcripts", "url": "/crm/meetings/", "icon": "fa-solid fa-calendar-days"},
-        {"title": "Live Chat Inbox", "sub": "Website & Meta handoff inbox", "url": "/crm/inbox/", "icon": "fa-solid fa-comments"},
+        {"title": "Website Chat", "sub": "Website visitors' chats (AI)", "url": "/ai/website-chat/", "icon": "fa-solid fa-globe"},
+        {"title": "Meta Chats", "sub": "WhatsApp & Instagram chats", "url": "/meta/chats/", "icon": "fa-solid fa-comments"},
         {"title": "Projects", "sub": "Internal PMS tasks & milestones", "url": "/pms/", "icon": "fa-solid fa-diagram-project"},
         {"title": "Meta Inbox", "sub": "WhatsApp & Instagram messages", "url": "/meta/", "icon": "fa-solid fa-inbox"},
         {"title": "AI Approvals", "sub": "Review drafted WhatsApp/IG AI replies", "url": "/meta/approvals/", "icon": "fa-solid fa-wand-magic-sparkles"},

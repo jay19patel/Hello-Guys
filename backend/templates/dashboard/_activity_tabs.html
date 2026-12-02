@@ -1,0 +1,9 @@
+{# Tabs across the Meta Activity pages. Expects `tab`: messages | webhooks #}
+<nav class="flex flex-wrap gap-1 bg-subtle border border-line rounded-xl p-1 text-[13px] font-medium self-start" aria-label="Activity">
+    {% with on="bg-surface text-ink shadow-soft font-semibold" off="text-muted hover:text-ink" %}
+    <a href="{% url 'dashboard-messages' %}" class="h-8 px-3 rounded-lg flex items-center gap-1.5 transition-colors {% if tab == 'messages' %}{{ on }}{% else %}{{ off }}{% endif %}" {% if tab == 'messages' %}aria-current="page"{% endif %}><i class="fa-solid fa-list text-[11px]"></i> Message Log</a>
+    {% if is_admin %}
+    <a href="{% url 'dashboard-webhook-logs' %}" class="h-8 px-3 rounded-lg flex items-center gap-1.5 transition-colors {% if tab == 'webhooks' %}{{ on }}{% else %}{{ off }}{% endif %}" {% if tab == 'webhooks' %}aria-current="page"{% endif %}><i class="fa-solid fa-satellite-dish text-[11px]"></i> Webhook Logs</a>
+    {% endif %}
+    {% endwith %}
+</nav>

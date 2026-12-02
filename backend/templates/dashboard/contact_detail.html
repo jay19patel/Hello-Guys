@@ -40,9 +40,6 @@
         <div class="flex items-center justify-between gap-3 px-5 h-14 border-b border-line shrink-0 bg-surface">
             <h2 id="chat-title" class="font-display font-semibold flex items-center gap-2 text-[15px]">
                 Conversation
-                {% if account.ai_auto_reply %}
-                <span class="pill bg-accent/10 text-accent" title="New messages from this contact get an AI reply"><i class="fa-solid fa-robot"></i> AI replying</span>
-                {% endif %}
             </h2>
             {% if window_open %}
             <span class="pill bg-ok/10 text-ok" title="Meta allows free-form replies until {{ window_closes|date:'d M, g:i A' }}"><i class="fa-regular fa-clock"></i> Reply window open · closes {{ window_closes|naturaltime }}</span>
@@ -50,6 +47,11 @@
             <span class="pill bg-warn/10 text-warn" title="The contact last messaged more than 24 hours ago"><i class="fa-regular fa-clock"></i> Reply window closed</span>
             {% endif %}
         </div>
+
+        {% if ai_state %}
+        {% url 'dashboard-account' account.pk as setting_url %}
+        {% include "conversations/_status.html" with state=ai_state handled_by=ai_thread.handled_by ai_on_setting=account.ai_auto_reply approval=account.ai_require_approval setting_label=account.display_name setting_url=setting_url can_act=can_reply %}
+        {% endif %}
 
         <div id="chatScroll" class="flex-1 overflow-y-auto px-4 sm:px-6 py-5 bg-bg/70" data-live="conversation">
             {% if conversation %}
@@ -79,6 +81,7 @@
                             <i class="fa-solid {% if msg.status == 'failed' %}fa-circle-exclamation{% elif msg.status == 'read' %}fa-check-double{% elif msg.status == 'delivered' %}fa-check-double opacity-70{% else %}fa-check{% endif %}" title="{{ msg.get_status_display }}" aria-hidden="true"></i>
                             {% if msg.status == 'failed' %}<span>Not delivered</span>{% else %}<span class="sr-only">{{ msg.get_status_display }}</span>{% endif %}
                         </span>
+                        {% if msg.status == 'failed' and msg.failure_reason %}<span class="text-[11.5px] text-bad text-right break-words">Meta: {{ msg.failure_reason }}</span>{% endif %}
                     </div>
                 </li>
                 {% else %}

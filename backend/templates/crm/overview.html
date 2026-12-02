@@ -36,7 +36,7 @@
         </div>
         <div class="flex flex-wrap gap-2">
             {% for t in waiting_chats|slice:":3" %}
-            <a href="{% url 'crm:inbox-thread' t.pk %}" class="btn btn-ghost btn-sm">{{ t.name|default:"Visitor" }} →</a>
+            <a href="{% url 'conversations:open' t.pk %}" class="btn btn-ghost btn-sm"><i class="{% if t.external_id|slice:':4' == 'web:' %}fa-solid fa-globe{% elif t.external_id|slice:':9' == 'whatsapp:' %}fa-brands fa-whatsapp text-wa{% else %}fa-brands fa-instagram text-ig{% endif %} text-[11px]"></i> {{ t.name|default:"Visitor" }} →</a>
             {% endfor %}
         </div>
     </section>
@@ -128,17 +128,10 @@
 
 <!-- Row 3: Daily Trend Chart + Conversion Funnel -->
 <div class="grid lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-6 items-start">
-    <section class="card p-5 flex flex-col gap-4 min-w-0">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-                <h2 class="font-display text-[16px] font-semibold text-ink">Daily Trend</h2>
-                <p class="text-[12.5px] text-muted">New customers, opportunities &amp; activities over the last 14 days.</p>
-            </div>
-            <div id="crmTrendLegend" class="flex flex-wrap items-center gap-1.5 text-[12px] text-muted"></div>
-        </div>
-        <div id="crmTrendChart" class="relative h-[220px] w-full"></div>
-        {{ daily_trend|json_script:"crm-trend-data" }}
-    </section>
+    <div class="flex flex-col gap-6 min-w-0">
+        {% include "components/_chart.html" with chart_id="crm-trend" chart=trend_chart title="Daily trend · last 14 days" height=220 %}
+        {% include "components/_chart.html" with chart_id="crm-pipeline" chart=pipeline_chart title="Deal value by stage" height=200 %}
+    </div>
 
     <section class="card p-5 flex flex-col gap-4">
         <div>
@@ -284,27 +277,4 @@
         {% endif %}
     </section>
 </div>
-{% endblock %}
-
-{% block scripts %}
-<script>
-(function () {
-    const el = document.getElementById('crmTrendChart');
-    const dataEl = document.getElementById('crm-trend-data');
-    if (!el || !dataEl || !window.renderTrendChart) return;
-    const data = JSON.parse(dataEl.textContent);
-    const sum = a => a.reduce((t, v) => t + v, 0);
-    window.renderTrendChart(el, {
-        labels: data.labels,
-        legendEl: document.getElementById('crmTrendLegend'),
-        height: 220,
-        summary: `CRM activity over ${data.labels.length} days: ${sum(data.customers)} customers, ${sum(data.opportunities)} opportunities, ${sum(data.activities)} activities.`,
-        series: [
-            { label: 'Customers', vals: data.customers, color: 'rgb(var(--accent))' },
-            { label: 'Opportunities', vals: data.opportunities, color: 'rgb(var(--warn))' },
-            { label: 'Activities', vals: data.activities, color: 'rgb(var(--ok))' },
-        ],
-    });
-})();
-</script>
 {% endblock %}

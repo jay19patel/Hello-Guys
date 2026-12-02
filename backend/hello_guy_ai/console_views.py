@@ -12,6 +12,7 @@ from django.core.paginator import Paginator
 from django.db.models import Count, Q, Sum
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 
 from hello_guy_ai.assistants import AIAssistant
 from hello_guy_ai.models import AgentMemory, Document, KnowledgeBase, LLMModel, Run, Thread, Trigger
@@ -300,27 +301,27 @@ def ai_triggers(request: HttpRequest) -> HttpResponse:
         if not request.user.is_superuser:
             return render(request, "403.html", status=403)
         action = request.POST.get("action", "")
-        if action == "create":
+        if action in ("create", "update"):
+            trig = get_object_or_404(Trigger, pk=int_or(request.POST.get("id"), 0)) if action == "update" else Trigger()
             ct_id = int_or(request.POST.get("content_type"), 0)
-            run_as_id = int_or(request.POST.get("run_as"), 0) or request.user.pk
-            trig = Trigger(
-                name=(request.POST.get("name") or "").strip(),
-                agent_id=(request.POST.get("agent_id") or "").strip(),
-                event=request.POST.get("event") or Trigger.Event.SCHEDULED,
-                content_type=ContentType.objects.filter(pk=ct_id).first() if ct_id else None,
-                condition=(request.POST.get("condition") or "").strip(),
-                prompt_template=(request.POST.get("prompt_template") or "").strip(),
-                cron=(request.POST.get("cron") or "").strip(),
-                run_as_id=run_as_id,
-                auto_approve=bool(request.POST.get("auto_approve")),
-                enabled=bool(request.POST.get("enabled")),
-            )
+            trig.name = (request.POST.get("name") or "").strip()
+            trig.agent_id = (request.POST.get("agent_id") or "").strip()
+            trig.event = request.POST.get("event") or Trigger.Event.SCHEDULED
+            trig.content_type = ContentType.objects.filter(pk=ct_id).first() if ct_id else None
+            trig.condition = (request.POST.get("condition") or "").strip()
+            trig.prompt_template = (request.POST.get("prompt_template") or "").strip()
+            trig.cron = (request.POST.get("cron") or "").strip()
+            trig.run_as_id = int_or(request.POST.get("run_as"), 0) or request.user.pk
+            trig.auto_approve = bool(request.POST.get("auto_approve"))
+            trig.enabled = bool(request.POST.get("enabled"))
             try:
                 trig.full_clean()
                 trig.save()
-                messages.success(request, f"Created trigger '{trig.name}'.")
+                messages.success(request, f"{'Saved' if action == 'update' else 'Created'} trigger '{trig.name}'.")
             except ValidationError as exc:
                 messages.error(request, _validation_error_text(exc))
+                if action == "update":
+                    return redirect(f"{reverse('hello_guy_ai_triggers')}?edit={trig.pk}")
             return redirect("hello_guy_ai_triggers")
 
         trig = get_object_or_404(Trigger, pk=int_or(request.POST.get("id"), 0))
@@ -362,6 +363,7 @@ def ai_triggers(request: HttpRequest) -> HttpResponse:
         "content_types": content_types,
         "staff_users": staff_users,
         "events": Trigger.Event.choices,
+        "editing": Trigger.objects.filter(pk=int_or(request.GET.get("edit"), 0)).first(),
     })
 
 
@@ -435,4 +437,91 @@ def ai_thread_detail(request: HttpRequest, thread_id) -> HttpResponse:
         "page_obj": msgs_page,
         "runs": runs_page,
         "runs_page_obj": runs_page,
+    })
+
+
+# Ready-made recurring jobs, so an assistant can work like a team member without hand-writing a trigger.
+SUGGESTED_JOBS = [
+    {
+        "key": "followup_sweep", "agent_id": "sales_assistant", "name": "Daily follow-up sweep", "cron": "0 10 * * 1-5",
+        "summary": "Every weekday at 10 AM: finds silent customers and stale deals and books the next follow-up.",
+        "prompt": (
+            "Daily follow-up sweep ({{ now|date:'D d M' }}). Call customers_needing_attention. For each customer "
+            "(max 8), read get_talking_points, then create ONE follow-up for today or tomorrow with a short suggested "
+            "message in the note (try a different channel if they ignored the last ones). Skip customers that already "
+            "have a pending follow-up. Finish with save_brief summarising who needs what."
+        ),
+    },
+    {
+        "key": "project_watch", "agent_id": "ops_analyst", "name": "Project watch", "cron": "30 9 * * 1-5",
+        "summary": "Every weekday at 9:30 AM: checks project health and flags late or blocked work.",
+        "prompt": (
+            "Project watch ({{ now|date:'D d M' }}). Call project_health. For every at-risk or delayed project, "
+            "list the late tasks and who owns them, and send_global_notification to the team with the 3 most urgent. "
+            "Save a short brief with save_brief."
+        ),
+    },
+]
+
+
+@_staff_view
+def ai_agents(request: HttpRequest) -> HttpResponse:
+    """The AI team: each assistant as an employee card (role, tools, recurring jobs, recent work)."""
+    from datetime import timedelta
+
+    from django.db.models.functions import TruncDate
+    from django.utils import timezone
+
+    from core.models import FollowUp
+    from crm.models import CustomerFact
+    from hello_guy_ai.services.agents import list_agents
+
+    if request.method == "POST":
+        if not request.user.is_superuser:
+            return render(request, "403.html", status=403)
+        job = next((j for j in SUGGESTED_JOBS if j["key"] == request.POST.get("job")), None)
+        if job is None or not AIAssistant.registry().get(job["agent_id"]):
+            messages.error(request, "Unknown job.")
+        elif Trigger.objects.filter(agent_id=job["agent_id"], name=job["name"]).exists():
+            messages.info(request, f"'{job['name']}' is already set up.")
+        else:
+            Trigger.objects.create(name=job["name"], agent_id=job["agent_id"], event=Trigger.Event.SCHEDULED,
+                                   cron=job["cron"], prompt_template=job["prompt"], run_as=request.user)
+            messages.success(request, f"'{job['name']}' added. Pause or edit it under Triggers.")
+        return redirect("hello_guy_ai_agents")
+
+    since = timezone.now() - timedelta(days=7)
+    runs = Run.objects.filter(created_at__gte=since)
+    stats = {
+        row["thread__assistant_id"]: row
+        for row in runs.values("thread__assistant_id").annotate(
+            total=Count("id"), ok=Count("id", filter=Q(status=Run.Status.SUCCEEDED)),
+            failed=Count("id", filter=Q(status=Run.Status.FAILED)), cost=Sum("cost_usd"))
+    }
+    jobs_by_agent: dict[str, list] = {}
+    for trig in Trigger.objects.order_by("-enabled", "name"):
+        jobs_by_agent.setdefault(trig.agent_id, []).append(trig)
+    agents = list_agents(request.user)
+    for agent in agents:
+        agent["stats"] = stats.get(agent["id"], {})
+        agent["jobs"] = jobs_by_agent.get(agent["id"], [])
+        agent["suggested"] = [j for j in SUGGESTED_JOBS if j["agent_id"] == agent["id"]
+                              and not any(t.name == j["name"] for t in agent["jobs"])]
+
+    day0 = timezone.localdate() - timedelta(days=13)
+    per_day = {(r["day"], r["status"]): r["n"] for r in Run.objects.filter(created_at__date__gte=day0)
+               .annotate(day=TruncDate("created_at")).values("day", "status").annotate(n=Count("id"))}
+    days = [day0 + timedelta(days=i) for i in range(14)]
+    return render(request, "hello_guy_ai/agents.html", {
+        "agents": agents,
+        "totals": {
+            "runs": runs.count(),
+            "failed": runs.filter(status=Run.Status.FAILED).count(),
+            "todos": FollowUp.objects.filter(source=FollowUp.Source.AI, created_at__gte=since).count(),
+            "facts": CustomerFact.objects.filter(added_by_ai=True, created_at__gte=since).count(),
+        },
+        "runs_chart": {"type": "bar", "stacked": True, "labels": [d.strftime("%d %b") for d in days], "datasets": [
+            {"label": "Succeeded", "data": [per_day.get((d, Run.Status.SUCCEEDED), 0) for d in days], "color": "ok"},
+            {"label": "Failed", "data": [per_day.get((d, Run.Status.FAILED), 0) for d in days], "color": "bad"},
+        ]},
     })

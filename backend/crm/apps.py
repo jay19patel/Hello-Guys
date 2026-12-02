@@ -7,4 +7,4 @@ class CrmConfig(AppConfig):
     verbose_name = "CRM"
 
     def ready(self) -> None:
-        from crm import signals  # noqa: F401  live-chat alerts
+        from crm import signals  # noqa: F401  auto briefs

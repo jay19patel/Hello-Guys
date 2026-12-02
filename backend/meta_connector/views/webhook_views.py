@@ -90,3 +90,26 @@ def meta_webhook_view(request):
         cleanup_webhook_logs(config)  # at most once a day; keeps the log table from growing forever
 
     return HttpResponse("EVENT_RECEIVED", content_type="text/plain", status=200)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def provider_webhook_view(request, platform: str, account_id: int):
+    """Webhooks from non-Meta channels (meta_connector.providers), e.g. /api/meta/hooks/telegram/3/."""
+    from meta_connector.providers import get_provider
+
+    provider = get_provider(platform)
+    account = PlatformAccount.objects.filter(pk=account_id, platform=platform, is_active=True).first() if provider else None
+    if account is None:
+        return HttpResponse(status=404)
+    if not provider.authentic(account, request):
+        logger.warning("Rejected %s webhook for account %s: bad secret", platform, account_id)
+        return HttpResponseForbidden("Bad secret")
+    try:
+        payload = json.loads(request.body or b"{}")
+    except (ValueError, UnicodeDecodeError):
+        return HttpResponseBadRequest("Invalid JSON")
+    # No request headers stored: they carry the shared secret.
+    log = WebhookLog.objects.create(platform=platform, payload=payload, headers={"account_id": account.pk})
+    process_webhook_payload(log.pk)  # failures are kept on the log for Meta → Webhook Logs → Retry
+    return HttpResponse("ok")

@@ -14,6 +14,14 @@
 {% block sidebar_nav %}
 {% with url_name=request.resolver_match.url_name %}
 <div class="caps px-3 pt-1 pb-1">Core</div>
+<a href="{% url 'core:today' %}"
+    class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'today' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+    <i class="fa-solid fa-sun w-4 text-center shrink-0"></i> My Day
+</a>
+<a href="{% url 'conversations:inbox' %}"
+    class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'inbox' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+    <i class="fa-solid fa-inbox w-4 text-center shrink-0"></i> Inbox
+</a>
 <a href="{% url 'core:overview' %}"
     class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'overview' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
     <i class="fa-solid fa-chart-simple w-4 text-center shrink-0"></i> Overview
@@ -27,7 +35,7 @@
 </a>
 <a href="{% url 'core:follow-ups' %}"
     class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'follow-ups' or url_name == 'reminders' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
-    <i class="fa-regular fa-clock w-4 text-center shrink-0"></i> Follow-ups
+    <i class="fa-regular fa-square-check w-4 text-center shrink-0"></i> To-Do
     {% if core_overdue_count %}<span class="ml-auto pill bg-bad/10 text-bad">{{ core_overdue_count }}</span>{% endif %}
 </a>
 <a href="{% url 'core:notifications-page' %}"

@@ -69,6 +69,11 @@ def make_cached_response(data: Any, request, max_age: int = 120, s_maxage: int =
     return res
 
 
+def website_chat_ai_on() -> bool:
+    """HELLO_GUY_AI["PUBLIC_AI_ENABLED"]: does the AI answer website chat visitors?"""
+    return SiteSettings.get_solo().chat_ai_replies
+
+
 def check_maintenance(endpoint_name: str | None = None) -> Response | None:
     """
     Checks if global maintenance mode is enabled, or if a specific API is disabled.

@@ -88,7 +88,7 @@ def match_customer(*, email: str = "", phone: str = "", instagram_username: str 
 @transaction.atomic
 def get_or_create_customer(*, name: str, email: str = "", phone: str = "", instagram_username: str = "",
                            company: str = "", notes: str = "", contact=None, source: str = Source.MANUAL, created_by=None,
-                           allow_backfill: bool = True) -> Customer:
+                           allow_backfill: bool = True, notify: bool = True) -> Customer:
     """One person = one customer across channels: reuse the customer with the same email, phone, Instagram handle
     or inbox contact (filling in details they lacked), else create one. Links the inbox contact for messaging."""
     ig = (instagram_username or (getattr(contact, "username", "") if contact else "")).strip().lstrip("@")[:100]
@@ -122,7 +122,8 @@ def get_or_create_customer(*, name: str, email: str = "", phone: str = "", insta
                 )
             except Exception:
                 logger.exception("Could not notify staff about customer %s", customer.pk)
-        transaction.on_commit(_notify_new_customer)
+        if notify:  # create_opportunity sends its own "New opportunity" alert instead
+            transaction.on_commit(_notify_new_customer)
     elif allow_backfill and (missing := [field for field, value in details.items() if value and not getattr(customer, field)]):
         for field in missing:
             setattr(customer, field, details[field])
@@ -154,7 +155,7 @@ def create_opportunity(*, title: str, customer: Customer | None = None, name: st
     if customer is None:
         customer = get_or_create_customer(name=name, email=email, phone=phone, company=company, notes=details,
                                           contact=contact, source=source, created_by=created_by,
-                                          allow_backfill=allow_backfill)
+                                          allow_backfill=allow_backfill, notify=False)
     extra_services = list(services_list or [])
     primary_service = service or (extra_services[0] if extra_services else None)
     opportunity = Opportunity.objects.create(
@@ -184,7 +185,7 @@ def create_opportunity(*, title: str, customer: Customer | None = None, name: st
                         opportunity=opportunity,
                         related_label=customer.name,
                         related_url=reverse("crm:opportunity", args=[opportunity.pk]),
-                        notify_now=True,
+                        notify_now=False,  # the "New opportunity" alert covers it; it alerts again when due
                     )
         except Exception:
             logger.exception("Could not schedule the follow-up for opportunity %s", opportunity.pk)
@@ -418,8 +419,9 @@ def add_note(*, user, body: str, customer: Customer, opportunity: Opportunity | 
 @transaction.atomic
 def schedule_follow_up(*, customer: Customer, due_at, note: str = "", opportunity: Opportunity | None = None,
                        channel: str = "WhatsApp", assigned_to=None, created_by=None, title: str = "",
-                       priority: str = FollowUp.Priority.NORMAL) -> FollowUp:
-    """Schedule a unified follow-up linked to the CRM customer/opportunity and log it on the timeline."""
+                       priority: str = FollowUp.Priority.NORMAL, **extra) -> FollowUp:
+    """Schedule a unified follow-up linked to the CRM customer/opportunity and log it on the timeline.
+    `extra` passes to-do fields (kind, remind_before_minutes, recurrence, source) through to core."""
     assignee = assigned_to or (opportunity.assigned_to if opportunity else customer.owner) or default_staff_assignee()
     follow_up = global_followups.schedule_follow_up(
         title=(title or note).strip()[:200] or f"Follow up with {customer.name}",
@@ -434,6 +436,7 @@ def schedule_follow_up(*, customer: Customer, due_at, note: str = "", opportunit
         related_label=customer.name,
         related_url=reverse("crm:opportunity", args=[opportunity.pk]) if opportunity else reverse("crm:customer", args=[customer.pk]),
         notify_now=bool(assignee or created_by),
+        **extra,
     )
     Activity.objects.create(
         customer=customer,

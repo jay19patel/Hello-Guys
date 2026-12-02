@@ -1,0 +1,4 @@
+{# Project health pill. with: health (on_track | at_risk | delayed | "") #}
+{% if health == "delayed" %}<span class="pill bg-bad/10 text-bad border border-bad/25" title="Project or a milestone is past due"><i class="fa-solid fa-circle-exclamation text-[10px]"></i> Delayed</span>
+{% elif health == "at_risk" %}<span class="pill bg-warn/10 text-warn border border-warn/25" title="Some tasks are late"><i class="fa-solid fa-triangle-exclamation text-[10px]"></i> At risk</span>
+{% elif health == "on_track" %}<span class="pill bg-ok/10 text-ok border border-ok/20"><i class="fa-solid fa-circle-check text-[10px]"></i> On track</span>{% endif %}

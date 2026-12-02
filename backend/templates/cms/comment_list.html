@@ -58,11 +58,13 @@
                     <input type="hidden" name="id" value="{{ c.pk }}">
                     <button name="action" value="toggle" class="btn btn-ghost btn-sm">{% if c.is_approved %}Hide{% else %}Approve{% endif %}</button>
                 </form>
+                {% if is_admin %}
                 <form method="post" onsubmit="return confirm('Delete this comment?')">
                     {% csrf_token %}
                     <input type="hidden" name="id" value="{{ c.pk }}">
                     <button name="action" value="delete" class="btn btn-ghost btn-sm text-bad px-2" aria-label="Delete"><i class="fa-solid fa-trash"></i></button>
                 </form>
+                {% endif %}
             </div>
         </div>
         {% endfor %}

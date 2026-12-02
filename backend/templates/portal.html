@@ -57,7 +57,7 @@
             </div>
         </div>
 
-        {% if attention.overdue_followups or attention.today_followups or attention.waiting_chats or attention.pending_approvals or attention.meetings_today %}
+        {% if attention.overdue_followups or attention.today_followups or attention.waiting_web_chats or attention.waiting_meta_chats or attention.pending_approvals or attention.meetings_today %}
         <div class="mb-12 flex flex-wrap items-center justify-center gap-2 text-[12px]">
             <span class="text-[11px] font-semibold uppercase tracking-wider text-muted mr-1">Needs Attention Today</span>
             {% if attention.overdue_followups %}
@@ -66,13 +66,18 @@
             </a>
             {% endif %}
             {% if attention.today_followups %}
-            <a href="{% url 'core:follow-ups' %}?status=today" class="pill bg-accent/10 text-accent hover:bg-accent/15 transition-colors font-semibold">
+            <a href="{% url 'core:today' %}" class="pill bg-accent/10 text-accent hover:bg-accent/15 transition-colors font-semibold">
                 {{ attention.today_followups }} due today
             </a>
             {% endif %}
-            {% if attention.waiting_chats %}
-            <a href="{% url 'crm:inbox' %}" class="pill bg-warn/10 text-warn hover:bg-warn/15 transition-colors font-semibold">
-                {{ attention.waiting_chats }} waiting chat{{ attention.waiting_chats|pluralize }}
+            {% if attention.waiting_meta_chats %}
+            <a href="{% url 'conversations:inbox' %}?show=waiting" class="pill bg-warn/10 text-warn hover:bg-warn/15 transition-colors font-semibold">
+                {{ attention.waiting_meta_chats }} channel chat{{ attention.waiting_meta_chats|pluralize }} waiting
+            </a>
+            {% endif %}
+            {% if attention.waiting_web_chats %}
+            <a href="{% url 'conversations:inbox' %}?channel=web" class="pill bg-warn/10 text-warn hover:bg-warn/15 transition-colors font-semibold">
+                {{ attention.waiting_web_chats }} website chat{{ attention.waiting_web_chats|pluralize }} waiting
             </a>
             {% endif %}
             {% if attention.pending_approvals %}
@@ -149,9 +154,7 @@
             <a href="{{ crm_module.url }}" class="group flex flex-col items-center text-center focus:outline-none">
                 <div class="relative inline-flex items-center justify-center p-2 text-4xl text-emerald-600 dark:text-emerald-400 transition-transform duration-150 group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-accent">
                     <i class="fa-solid fa-address-book"></i>
-                    {% if crm_module.waiting_chats %}
-                    <span class="absolute -top-1 -right-2 min-w-[20px] h-[20px] px-1 rounded-full bg-warn text-white text-[10.5px] font-bold flex items-center justify-center">{{ crm_module.waiting_chats }}</span>
-                    {% elif crm_module.new_count %}
+                    {% if crm_module.new_count %}
                     <span class="absolute -top-1 -right-2 min-w-[20px] h-[20px] px-1 rounded-full bg-ok text-white text-[10.5px] font-bold flex items-center justify-center">{{ crm_module.new_count }}</span>
                     {% endif %}
                 </div>

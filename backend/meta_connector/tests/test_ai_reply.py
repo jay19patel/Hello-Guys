@@ -59,10 +59,43 @@ def test_one_thread_per_contact_and_replies_sent(account, broker, monkeypatch, d
     assert history[-3:] == ["Do you build chatbots?", "Hi Ravi! We build AI chatbots.", "I want a quote"]
 
 
-def test_nothing_queued_when_auto_reply_off(account, broker, django_capture_on_commit_callbacks):
+def test_auto_reply_off_sends_the_chat_to_the_crm_inbox_waiting(account, broker, django_capture_on_commit_callbacks):
     PlatformAccount.objects.filter(pk=account.pk).update(ai_auto_reply=False)
     receive(wa_payload("wamid.3", "hello"), django_capture_on_commit_callbacks)
-    assert not broker.queues.get(ai_reply.CHAT_QUEUE) or not broker.queues[ai_reply.CHAT_QUEUE].queue
+    receive(wa_payload("wamid.4", "anyone there?"), django_capture_on_commit_callbacks)
+    assert not broker.queues.get(ai_reply.CHAT_QUEUE) or not broker.queues[ai_reply.CHAT_QUEUE].queue  # no AI
+    thread = Thread.objects.get()
+    assert thread.needs_human and thread.external_id == f"whatsapp:{account.pk}:919999999999"
+    assert list(thread.messages.values_list("content", flat=True)) == ["hello", "anyone there?"]
+
+
+def test_reply_from_the_meta_contact_page_takes_the_inbox_thread(account, client, django_user_model,
+                                                                  django_capture_on_commit_callbacks):
+    PlatformAccount.objects.filter(pk=account.pk).update(ai_auto_reply=False)
+    receive(wa_payload("wamid.5", "price?"), django_capture_on_commit_callbacks)
+    boss = django_user_model.objects.create_superuser("boss", password="pw")
+    client.force_login(boss)
+    with patch(SEND, return_value=(True, {"messages": [{"id": "wamid.out"}]}, "")):
+        client.post(f"/meta/contacts/{Contact.objects.get().pk}/", {"text": "₹50k, details by email"})
+    thread = Thread.objects.get()
+    assert not thread.needs_human and thread.human_mode and thread.handled_by == boss
+    assert list(thread.messages.values_list("content", flat=True)) == ["price?", "₹50k, details by email"]
+
+
+def test_ai_switches_on_the_account_page_are_admin_only(account, client, django_user_model):
+    from meta_connector.roles import AGENT, set_role
+
+    agent = django_user_model.objects.create_user("agent1", password="pw")
+    set_role(agent, AGENT)
+    client.force_login(agent)
+    assert client.post(f"/meta/accounts/{account.pk}/", {"action": "ai_settings"}).status_code == 403
+    client.force_login(django_user_model.objects.create_superuser("boss", password="pw"))
+    client.post(f"/meta/accounts/{account.pk}/", {"action": "ai_settings"})  # both switches off
+    account.refresh_from_db()
+    assert not account.ai_auto_reply
+    client.post(f"/meta/accounts/{account.pk}/", {"action": "ai_settings", "ai_auto_reply": "on", "ai_require_approval": "on"})
+    account.refresh_from_db()
+    assert account.ai_auto_reply and account.ai_require_approval
 
 
 def test_markdown_is_converted_for_each_platform():
@@ -81,8 +114,11 @@ def test_ai_stays_quiet_for_reactions_and_while_a_human_handles_the_chat(account
     assert ai_reply.skip_reason(incoming("m2", "reaction"), bot) == "not a text message"
     agent = django_user_model.objects.create_user("agent")
     Message.objects.create(platform_account=account, contact=contact, message_id="out1", direction="outgoing",
-                           message_text="I'll help you", sent_by=agent)
-    assert ai_reply.skip_reason(incoming("m3"), bot) == "a team member is handling this chat"
+                           message_text="Sent from the dashboard", sent_by=agent)
+    assert ai_reply.skip_reason(incoming("m3"), bot) is None  # dashboard replies take the chat over instead
+    Message.objects.create(platform_account=account, contact=contact, message_id="out2", direction="outgoing",
+                           message_text="Sent from the phone app", raw_payload={"is_echo": True})
+    assert ai_reply.skip_reason(incoming("m4"), bot) == "a team member is handling this chat"
 
 
 def test_team_is_alerted_when_the_ai_cannot_answer(account, monkeypatch, django_user_model):
@@ -112,3 +148,56 @@ def test_webhook_goes_to_the_durable_queue_and_is_processed_by_the_worker(client
     tasks.process_webhook(log.pk)  # what the worker runs
     log.refresh_from_db()
     assert log.processed
+
+
+def test_contact_page_shows_who_answers_and_takes_or_hands_back(account, client, django_user_model,
+                                                                 django_capture_on_commit_callbacks):
+    receive(wa_payload("wamid.9", "hi"), django_capture_on_commit_callbacks)
+    contact = Contact.objects.get()
+    boss = django_user_model.objects.create_superuser("boss", password="pw")
+    client.force_login(boss)
+    url = f"/meta/contacts/{contact.pk}/"
+    assert "AI answers" in client.get(url).content.decode()
+
+    client.post(url, {"action": "take"})
+    thread = Thread.objects.get()
+    assert thread.human_mode and thread.handled_by == boss
+    assert "You are handling it" in client.get(url).content.decode()
+    # "open this chat" links (notifications, CRM) open WhatsApp chats on this page
+    assert client.get(f"/chats/{thread.pk}/").url == url
+    assert client.get("/meta/chats/", {"show": "team"}).content.decode().count(f"/meta/contacts/{contact.pk}/") == 1
+
+    client.post(url, {"action": "release"})
+    thread.refresh_from_db()
+    assert not thread.human_mode and not thread.needs_human
+
+
+def test_one_unread_alert_per_chat_not_per_message(account, django_user_model, django_capture_on_commit_callbacks):
+    from core.models import GlobalNotification
+    from meta_connector.roles import AGENT, set_role
+
+    agent = django_user_model.objects.create_user("agent1")
+    set_role(agent, AGENT)
+    PlatformAccount.objects.filter(pk=account.pk).update(ai_auto_reply=False)
+    for i, text in enumerate(["hi", "hello?", "anyone?"]):
+        receive(wa_payload(f"wamid.n{i}", text), django_capture_on_commit_callbacks)
+    alerts = list(GlobalNotification.objects.filter(user=agent).values_list("title", flat=True))
+    assert len(alerts) == 1 and alerts[0].startswith("Chat waiting")  # not 1 + 3 "New message"
+
+    GlobalNotification.objects.filter(user=agent).update(is_read=True)  # read it: the next message alerts again
+    receive(wa_payload("wamid.n9", "still there?"), django_capture_on_commit_callbacks)
+    assert GlobalNotification.objects.filter(user=agent, is_read=False).count() == 1
+
+
+def test_ai_on_answers_again_right_after_hand_back(account, client, django_user_model, django_capture_on_commit_callbacks):
+    receive(wa_payload("wamid.h1", "hi"), django_capture_on_commit_callbacks)
+    contact = Contact.objects.get()
+    client.force_login(django_user_model.objects.create_superuser("boss", password="pw"))
+    url = f"/meta/contacts/{contact.pk}/"
+    with patch(SEND, return_value=(True, {"messages": [{"id": "wamid.o1"}]}, "")):
+        client.post(url, {"text": "Hello from the team"})  # replying = taking over
+    assert Thread.objects.get().human_mode
+    msg = Message.objects.create(platform_account=account, contact=contact, message_id="wamid.h2", message_text="ok?")
+    assert ai_reply.skip_reason(msg, chat.public_user()) == "handed to the team"
+    client.post(url, {"action": "release"})
+    assert ai_reply.skip_reason(msg, chat.public_user()) is None  # no hidden 60-minute pause

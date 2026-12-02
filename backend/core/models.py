@@ -79,8 +79,31 @@ class FollowUp(models.Model):
         HIGH = "high", "High"
         URGENT = "urgent", "Urgent"
 
+    class Kind(models.TextChoices):
+        TODO = "todo", "To-do"
+        FOLLOW_UP = "follow_up", "Follow-up"
+        CALL = "call", "Call"
+        MEETING = "meeting", "Meeting prep"
+        PAYMENT = "payment", "Payment"
+
+    class Source(models.TextChoices):
+        MANUAL = "manual", "Manual"
+        AI = "ai", "AI"
+        TRIGGER = "trigger", "Automation"
+
+    class Recurrence(models.TextChoices):
+        NONE = "", "Does not repeat"
+        DAILY = "daily", "Every day"
+        WEEKDAYS = "weekdays", "Every weekday"
+        WEEKLY = "weekly", "Every week"
+        MONTHLY = "monthly", "Every month"
+
     title = models.CharField(max_length=200)
     note = models.TextField(blank=True, max_length=2000)
+    kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.FOLLOW_UP, db_index=True)
+    source = models.CharField(max_length=16, choices=Source.choices, default=Source.MANUAL)
+    remind_before_minutes = models.PositiveSmallIntegerField(default=0, help_text="Notify this many minutes before due")
+    recurrence = models.CharField(max_length=16, choices=Recurrence.choices, blank=True, default="")
     channel = models.ForeignKey(
         FollowUpChannel,
         on_delete=models.SET_NULL,

@@ -85,6 +85,36 @@
         </section>
         {% endif %}
 
+        {% if not task.is_group %}
+        <section id="time" class="card overflow-hidden scroll-mt-20" aria-labelledby="time-title">
+            <h2 id="time-title" class="px-5 py-3.5 border-b border-line font-display font-semibold text-[16px]">Time log <span class="text-muted font-normal text-[13px] tabular-nums">· {{ task.actual_hours }} of {{ task.expected_hours }} h</span></h2>
+            {% if time_logs %}
+            <ul class="divide-y divide-line text-[13.5px]">
+                {% for log in time_logs %}
+                <li class="px-5 py-2.5 flex items-center gap-3">
+                    <span class="w-16 tabular-nums font-semibold">{{ log.hours }} h</span>
+                    <span class="flex-1 min-w-0 truncate">{{ log.note|default:"—" }}</span>
+                    <span class="text-[12px] text-muted whitespace-nowrap">{% include "pms/_user.html" with u=log.user %} · {{ log.date|date:"d M" }}</span>
+                    {% if log.user_id == request.user.pk or can_delete %}
+                    <form method="post" onsubmit="return confirm('Remove this time entry?')">{% csrf_token %}<input type="hidden" name="action" value="delete_log"><input type="hidden" name="log_id" value="{{ log.pk }}">
+                        <button class="btn btn-ghost btn-sm text-bad" aria-label="Remove time entry"><i class="fa-solid fa-trash-can text-[12px]"></i></button></form>
+                    {% endif %}
+                </li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+            {% if can_edit %}
+            <form method="post" class="px-5 py-3 border-t border-line flex flex-wrap items-end gap-2">
+                {% csrf_token %}<input type="hidden" name="action" value="log_time">
+                <div class="field w-24"><label for="log-h" class="caps">Hours</label><input id="log-h" type="number" name="hours" min="0.05" max="24" step="0.25" required></div>
+                <div class="field"><label for="log-d" class="caps">Date</label><input id="log-d" type="date" name="date" value="{{ today|date:'Y-m-d' }}"></div>
+                <div class="field flex-1 min-w-[160px]"><label for="log-n" class="caps">What you did</label><input id="log-n" name="note" maxlength="255"></div>
+                <button class="btn btn-ghost btn-sm h-9"><i class="fa-solid fa-plus"></i> Log time</button>
+            </form>
+            {% endif %}
+        </section>
+        {% endif %}
+
         {% if can_edit %}
         <section class="card p-5">
             <h2 class="font-display font-semibold text-[16px]">Edit task</h2>
@@ -101,6 +131,18 @@
     </div>
 
     <aside class="flex flex-col gap-5">
+        {% if open_blockers or blocks %}
+        <section class="card p-5 text-[13.5px] flex flex-col gap-2 {% if open_blockers %}border-warn/40{% endif %}">
+            {% if open_blockers %}
+            <h2 class="caps text-warn">Waiting on</h2>
+            {% for b in open_blockers %}<a href="{% url 'pms:task' b.pk %}" class="text-accent hover:underline">{{ b.title }}</a>{% endfor %}
+            {% endif %}
+            {% if blocks %}
+            <h2 class="caps {% if open_blockers %}pt-2{% endif %}">Blocking</h2>
+            {% for b in blocks %}<a href="{% url 'pms:task' b.pk %}" class="text-accent hover:underline">{{ b.title }}</a>{% endfor %}
+            {% endif %}
+        </section>
+        {% endif %}
         <section class="card p-5 text-[13.5px] flex flex-col gap-2.5">
             <h2 class="caps">Details</h2>
             <div class="flex justify-between gap-2"><span class="text-muted">Project</span><a href="{% url 'pms:project' project.pk %}" class="font-medium text-accent hover:underline">{{ project.name }}</a></div>
@@ -108,6 +150,9 @@
             <div class="flex justify-between gap-2"><span class="text-muted">Assignee</span><span>{% include "pms/_user.html" with u=task.assignee %}</span></div>
             <div class="flex justify-between gap-2"><span class="text-muted">Due date</span><span>{% include "pms/_due.html" with due=task.due_date status=task.status today=today %}</span></div>
             <div class="flex justify-between gap-2"><span class="text-muted">Hours</span><span class="tabular-nums">{{ task.actual_hours }} / {{ task.expected_hours }} h</span></div>
+            {% if task.milestone %}<div class="flex justify-between gap-2"><span class="text-muted">Milestone</span><span>{{ task.milestone.title }}</span></div>{% endif %}
+            {% if task.started_at %}<div class="flex justify-between gap-2"><span class="text-muted">Started</span><span>{{ task.started_at|date:"d M Y" }}</span></div>{% endif %}
+            {% if task.completed_at %}<div class="flex justify-between gap-2"><span class="text-muted">Finished</span><span>{{ task.completed_at|date:"d M Y" }}</span></div>{% endif %}
             <div class="flex justify-between gap-2"><span class="text-muted">Created</span><span class="text-muted">{{ task.created_at|date:"d M Y" }}</span></div>
         </section>
 

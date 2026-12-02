@@ -32,6 +32,13 @@ class SiteSettings(TimeStampedModel):
     meta_title = models.CharField(max_length=200, default='NJTechStudio | AI Automation & Web Development')
     meta_description = models.TextField(default='High-performance web apps, AI integrations, ERP solutions, and custom automated systems.')
 
+    # Website chat (AI → Website Chat): same switch as a WhatsApp/Instagram account's "AI replies"
+    chat_ai_replies = models.BooleanField(
+        "AI replies on website chat",
+        default=True,
+        help_text=_("Off: visitors' messages wait for your team in AI → Website Chat → Waiting."),
+    )
+
     # Maintenance Mode & Offline CMS
     maintenance_mode = models.BooleanField(
         default=False,

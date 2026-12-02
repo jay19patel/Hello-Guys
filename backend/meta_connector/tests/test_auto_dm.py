@@ -114,3 +114,12 @@ class AccountPageTests(TestCase):
         self.assertContains(resp, 'WA Support')
         self.assertContains(resp, 'Total Messages')
         self.assertContains(resp, 'Phone ID: 999888')
+
+
+def test_autodm_rule_rejects_non_instagram_account(db):
+    import pytest
+    from django.core.exceptions import ValidationError
+
+    wa = PlatformAccount.objects.create(platform='whatsapp', display_name='WA', phone_number_id='P1')
+    with pytest.raises(ValidationError):
+        AutoDMRule(platform_account=wa, message='hi').full_clean()

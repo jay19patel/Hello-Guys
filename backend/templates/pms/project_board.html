@@ -1,0 +1,80 @@
+{% extends "pms/base.html" %}
+{% block page_title %}{{ project.name }} · Board{% endblock %}
+
+{% block content %}
+<header class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3 min-w-0">
+        <a href="{% url 'pms:project' project.pk %}" class="btn btn-ghost btn-sm" aria-label="Back to project"><i class="fa-solid fa-arrow-left"></i></a>
+        <div class="min-w-0">
+            <h1 class="font-display text-[24px] leading-[30px] font-bold tracking-tight text-ink truncate">{{ project.name }}</h1>
+            <p class="text-[13px] text-muted">{% if can_edit %}Drag a card to change its status, or use its menu.{% else %}Read-only board.{% endif %}</p>
+        </div>
+    </div>
+    {% if can_edit %}<a href="{% url 'pms:task-create' project.pk %}" class="btn btn-primary"><i class="fa-solid fa-plus"></i> New task</a>{% endif %}
+</header>
+
+<div class="flex gap-4 overflow-x-auto pb-2 -mx-4 px-4 snap-x" id="board" data-move-url="{% url 'pms:project-board' project.pk %}">
+    {% for col in columns %}
+    <section class="snap-start shrink-0 w-[280px] flex flex-col gap-2 rounded-2xl bg-subtle/60 border border-line p-2.5"
+             data-status="{{ col.status }}" aria-labelledby="col-{{ col.status }}">
+        <h2 id="col-{{ col.status }}" class="px-1.5 py-1 flex items-center justify-between text-[13px] font-semibold text-ink">
+            {{ col.label }} <span class="pill bg-surface border border-line text-[11px] tabular-nums" data-count>{{ col.tasks|length }}</span>
+        </h2>
+        <ul class="flex flex-col gap-2 min-h-[60px]" data-drop>
+            {% for t in col.tasks %}
+            <li class="card p-3 flex flex-col gap-1.5 {% if can_edit %}cursor-grab{% endif %}" {% if can_edit %}draggable="true"{% endif %} data-task="{{ t.pk }}">
+                <a href="{% url 'pms:task' t.pk %}" class="text-[13.5px] font-medium text-ink hover:text-accent">{{ t.title }}</a>
+                <div class="flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted">
+                    {% include "pms/_priority.html" with priority=t.priority label=t.get_priority_display %}
+                    {% if t.due_date %}<span class="tabular-nums {% if t.is_late %}text-bad font-semibold{% endif %}">{% if t.is_late %}Late · {% endif %}{{ t.due_date|date:"d M" }}</span>{% endif %}
+                    {% if t.milestone %}<span><i class="fa-solid fa-flag text-[10px]"></i> {{ t.milestone.title }}</span>{% endif %}
+                    {% if t.assignee %}<span class="ml-auto">{% include "pms/_user.html" with u=t.assignee %}</span>{% endif %}
+                </div>
+                {% if can_edit %}
+                <form method="post" class="flex">{% csrf_token %}
+                    <input type="hidden" name="action" value="move"><input type="hidden" name="task_id" value="{{ t.pk }}">
+                    <label for="mv-{{ t.pk }}" class="sr-only">Move {{ t.title }}</label>
+                    <select id="mv-{{ t.pk }}" name="status" onchange="this.form.submit()" class="text-[11.5px] bg-transparent text-muted focus:outline-none">
+                        {% for c in columns %}<option value="{{ c.status }}" {% if c.status == col.status %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
+                    </select>
+                </form>
+                {% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endfor %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if can_edit %}
+<script>
+(function () {
+    const board = document.getElementById('board');
+    const csrf = document.querySelector('[name=csrfmiddlewaretoken]')?.value;
+    let dragged = null;
+    board.addEventListener('dragstart', e => { dragged = e.target.closest('[data-task]'); e.dataTransfer.effectAllowed = 'move'; });
+    board.querySelectorAll('[data-status]').forEach(col => {
+        col.addEventListener('dragover', e => { e.preventDefault(); col.classList.add('ring-2', 'ring-accent/40'); });
+        col.addEventListener('dragleave', () => col.classList.remove('ring-2', 'ring-accent/40'));
+        col.addEventListener('drop', async e => {
+            e.preventDefault();
+            col.classList.remove('ring-2', 'ring-accent/40');
+            if (!dragged || dragged.closest('[data-status]') === col) return;
+            const from = dragged.closest('[data-status]');
+            col.querySelector('[data-drop]').appendChild(dragged);
+            const sel = dragged.querySelector('select[name=status]');
+            if (sel) sel.value = col.dataset.status;
+            [from, col].forEach(c => c.querySelector('[data-count]').textContent = c.querySelectorAll('[data-task]').length);
+            const body = new URLSearchParams({ action: 'move', task_id: dragged.dataset.task, status: col.dataset.status, csrfmiddlewaretoken: csrf });
+            const res = await fetch(board.dataset.moveUrl, { method: 'POST', body, headers: { Accept: 'application/json' } });
+            const data = res.ok ? await res.json() : null;
+            if (!data) { location.reload(); return; }
+            if (data.blocked_by.length) alert('Heads up: still waiting on ' + data.blocked_by.join(', '));
+        });
+    });
+})();
+</script>
+{% endif %}
+{% endblock %}

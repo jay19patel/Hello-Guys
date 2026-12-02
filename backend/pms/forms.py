@@ -57,13 +57,16 @@ class TaskForm(forms.ModelForm):
             "priority",
             "assignee",
             "due_date",
+            "milestone",
             "expected_hours",
             "actual_hours",
+            "blocked_by",
             "description",
         ]
         widgets = {
             "due_date": DATE_INPUT,
             "description": forms.Textarea(attrs={"rows": 3}),
+            "blocked_by": forms.SelectMultiple(attrs={"size": 4}),
         }
 
     def __init__(self, *args, project: Project, **kwargs):
@@ -77,3 +80,10 @@ class TaskForm(forms.ModelForm):
             parent_qs = parent_qs.exclude(pk__in=excluded)
         self.fields["parent"].queryset = parent_qs
         self.fields["parent"].empty_label = "— Top level —"
+        self.fields["milestone"].queryset = project.milestones.all() if project.pk else project.milestones.none()
+        self.fields["milestone"].empty_label = "— No milestone —"
+        blockers = Task.objects.filter(project=project, is_group=False).order_by("created_at", "pk")
+        if self.instance.pk:
+            blockers = blockers.exclude(pk=self.instance.pk)
+        self.fields["blocked_by"].queryset = blockers
+        self.fields["blocked_by"].required = False

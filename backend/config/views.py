@@ -52,7 +52,9 @@ class HubPortalView(RoleRequiredMixin, TemplateView):
             overdue=Count('id', filter=Q(due_at__lt=now)),
             today=Count('id', filter=Q(due_at__gte=today_start, due_at__lt=today_end)),
         )
-        waiting_chats = Thread.objects.filter(needs_human=True).count()
+        waiting = Thread.objects.filter(needs_human=True).exclude(external_id="")
+        waiting_web = waiting.filter(external_id__startswith="web:").count()  # AI → Website Chat
+        waiting_meta = waiting.exclude(external_id__startswith="web:").count()  # Meta → Chats
         meetings_today = Meeting.objects.filter(
             status=Meeting.Status.SCHEDULED,
             start_at__gte=now - timedelta(hours=1),
@@ -77,7 +79,6 @@ class HubPortalView(RoleRequiredMixin, TemplateView):
             crm_module={
                 **opportunities,
                 'customers_count': Customer.objects.count(),
-                'waiting_chats': waiting_chats,
                 'url': '/crm/',
             },
             cms_module={
@@ -112,7 +113,8 @@ class HubPortalView(RoleRequiredMixin, TemplateView):
             attention={
                 'overdue_followups': fu_agg['overdue'] or 0,
                 'today_followups': fu_agg['today'] or 0,
-                'waiting_chats': waiting_chats,
+                'waiting_web_chats': waiting_web,
+                'waiting_meta_chats': waiting_meta,
                 'pending_approvals': pending_approvals,
                 'meetings_today': meetings_today,
             },

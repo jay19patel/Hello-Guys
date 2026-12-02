@@ -39,15 +39,15 @@ def test_every_page_renders_for_admin(admin_client, data):
         reverse("crm:opportunities"), reverse("crm:opportunities") + "?status=all&q=x",
         reverse("crm:opportunity", args=[data["opportunity"].pk]),
         reverse("crm:customers"), reverse("crm:customer", args=[data["customer"].pk]),
-        reverse("crm:inbox"), reverse("crm:inbox") + "?show=all",
-        reverse("crm:inbox-thread", args=[data["thread"].pk]),
+        reverse("conversations:inbox"), reverse("conversations:inbox") + "?show=all&channel=web",
+        reverse("conversations:website-chat-thread", args=[data["thread"].pk]), reverse("dashboard-chats"),
         reverse("crm:settings"),
         reverse("crm:opportunity-create"), reverse("crm:customer-create"),
         reverse("crm:customer-create") + f"?thread={data['thread'].pk}",
     ]
     for url in urls:
         assert admin_client.get(url).status_code == 200, url
-    res = admin_client.get(reverse("crm:inbox-thread", args=[data["thread"].pk]) + "?format=json")
+    res = admin_client.get(reverse("conversations:website-chat-thread", args=[data["thread"].pk]) + "?format=json")
     assert res.status_code == 200 and res.json()["human"] is False
 
 
@@ -86,7 +86,7 @@ def test_next_redirects_stay_on_this_site(admin_client, data):
 
 
 def test_bad_numbers_in_requests_do_not_crash(admin_client, data):
-    assert admin_client.get(reverse("crm:inbox-thread", args=[data["thread"].pk]) + "?format=json&after=abc").status_code == 200
+    assert admin_client.get(reverse("conversations:website-chat-thread", args=[data["thread"].pk]) + "?format=json&after=abc").status_code == 200
     assert admin_client.post(reverse("crm:follow-up-create"), {"customer_id": "abc"}).status_code == 404
 
 
