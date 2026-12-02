@@ -112,7 +112,7 @@ def model_key_for(obj) -> str:
     return f"{meta.app_label}.{meta.model_name}"
 
 
-def resolve_target(model_key: str, object_id: str):
+def resolve_target(model_key: str, object_id: str, *, user=None):
     """Resolve an allow-listed target object from 'app_label.model' and primary key."""
     key = (model_key or "").strip().lower()
     if key not in ALLOWED_BRIEF_TARGETS:
@@ -122,6 +122,17 @@ def resolve_target(model_key: str, object_id: str):
     obj = ct.get_object_for_this_type(pk=object_id)
     if obj is None:
         raise ObjectDoesNotExist(f"{key}:{object_id} not found")
+    if user is not None:
+        if key == "pms.project":
+            from pms.models import Project
+
+            if not Project.objects.visible_to(user).filter(pk=obj.pk).exists():
+                raise PermissionError("You do not have access to this project.")
+        elif key == "pms.task":
+            from pms.models import Project
+
+            if not Project.objects.visible_to(user).filter(pk=obj.project_id).exists():
+                raise PermissionError("You do not have access to this project.")
     return obj
 
 
@@ -354,6 +365,11 @@ def convert_step_to_followup(brief: Brief, index: int, *, user, due_at=None) -> 
     if index < 0 or index >= len(steps) or not isinstance(steps[index], dict):
         raise IndexError("Plan step index out of range.")
     item = steps[index]
+    existing_fu_id = item.get("followup_id")
+    if existing_fu_id:
+        existing_fu = FollowUp.objects.filter(pk=existing_fu_id).first()
+        if existing_fu is not None:
+            return existing_fu
     when = due_at or (timezone.now() + timedelta(hours=4))
     prio = item.get("priority") if item.get("priority") in ("low", "normal", "high", "urgent") else "normal"
 
@@ -413,10 +429,9 @@ def create_meeting_prep(
     if meeting.description:
         points.append(f"Agenda / Notes: {meeting.description[:240]}")
     if customer is not None:
-        open_opps = list(
-            Opportunity.objects.filter(customer=customer, status__in=Opportunity.OPEN).order_by("-created_at")[:5]
-        )
-        metrics["open_deals"] = len(open_opps)
+        open_opps_qs = Opportunity.objects.filter(customer=customer, status__in=Opportunity.OPEN)
+        metrics["open_deals"] = open_opps_qs.count()
+        open_opps = list(open_opps_qs.order_by("-created_at")[:5])
         if open_opps:
             deal_summary = ", ".join(f"{o.title} ({o.get_status_display()})" for o in open_opps[:3])
             points.append(f"Active CRM deals: {deal_summary}")
@@ -427,10 +442,9 @@ def create_meeting_prep(
         for act in recent_acts[:2]:
             points.append(f"Recent CRM activity ({act.get_kind_display()}): {act.body[:180]}")
 
-        pending_fu = list(
-            FollowUp.objects.filter(customer=customer, status=FollowUp.Status.PENDING).order_by("due_at")[:4]
-        )
-        metrics["pending_followups"] = len(pending_fu)
+        pending_fu_qs = FollowUp.objects.filter(customer=customer, status=FollowUp.Status.PENDING)
+        metrics["pending_followups"] = pending_fu_qs.count()
+        pending_fu = list(pending_fu_qs.order_by("due_at")[:4])
         for fu in pending_fu:
             plan_steps.append({"step": f"Confirm pending follow-up: {fu.title}", "priority": fu.priority})
 
@@ -442,12 +456,11 @@ def create_meeting_prep(
         )
         if last_mtg:
             points.append(f"Last meeting ({timezone.localtime(last_mtg.start_at):%d %b}) outcome: {last_mtg.outcome[:240]}")
-        overdue_tasks = list(
-            Task.objects.filter(project__customer=customer, due_date__lt=timezone.localdate())
-            .exclude(status__in=(Task.Status.DONE, Task.Status.CANCELLED))
-            .order_by("due_date")[:5]
+        overdue_tasks_qs = Task.objects.filter(project__customer=customer, due_date__lt=timezone.localdate()).exclude(
+            status__in=(Task.Status.DONE, Task.Status.CANCELLED)
         )
-        metrics["overdue_tasks"] = len(overdue_tasks)
+        metrics["overdue_tasks"] = overdue_tasks_qs.count()
+        overdue_tasks = list(overdue_tasks_qs.order_by("due_date")[:5])
         for t in overdue_tasks:
             plan_steps.append({"step": f"Issue: overdue task [{t.code}] {t.title} (due {t.due_date:%d %b})", "priority": "urgent"})
 
@@ -645,26 +658,29 @@ def create_daily_workspace_brief(
     day_start = datetime.combine(today, time.min, tzinfo=tz)
     day_end = day_start + timedelta(days=1)
 
-    overdue_fus = list(
-        FollowUp.objects.filter(status=FollowUp.Status.PENDING, due_at__lt=now).order_by("due_at")[:5]
-    )
-    today_fus = list(
-        FollowUp.objects.filter(status=FollowUp.Status.PENDING, due_at__gte=day_start, due_at__lt=day_end).order_by("due_at")[:5]
-    )
+    overdue_qs = FollowUp.objects.filter(status=FollowUp.Status.PENDING, due_at__lt=now)
+    overdue_count = overdue_qs.count()
+    overdue_fus = list(overdue_qs.order_by("due_at")[:5])
+
+    today_qs = FollowUp.objects.filter(status=FollowUp.Status.PENDING, due_at__gte=day_start, due_at__lt=day_end)
+    today_fu_count = today_qs.count()
+    today_fus = list(today_qs.order_by("due_at")[:5])
+
     completed_today = FollowUp.objects.filter(status=FollowUp.Status.DONE, completed_at__gte=day_start, completed_at__lt=day_end).count()
-    meetings_today = list(
-        Meeting.objects.filter(status=Meeting.Status.SCHEDULED, start_at__gte=day_start, start_at__lt=day_end).order_by("start_at")[:5]
-    )
+    meetings_qs = Meeting.objects.filter(status=Meeting.Status.SCHEDULED, start_at__gte=day_start, start_at__lt=day_end)
+    meetings_count = meetings_qs.count()
+    meetings_today = list(meetings_qs.order_by("start_at")[:5])
+
     open_opps = Opportunity.objects.filter(status__in=Opportunity.OPEN).count()
-    due_tasks = list(
-        Task.objects.exclude(status__in=(Task.Status.DONE, Task.Status.CANCELLED)).filter(due_date__lte=today).order_by("due_date")[:5]
-    )
+    due_tasks_qs = Task.objects.exclude(status__in=(Task.Status.DONE, Task.Status.CANCELLED)).filter(due_date__lte=today)
+    due_tasks_count = due_tasks_qs.count()
+    due_tasks = list(due_tasks_qs.order_by("due_date")[:5])
     waiting_chats = Thread.objects.filter(needs_human=True).count()
 
     points = [
-        f"Follow-ups: {len(overdue_fus)} overdue, {len(today_fus)} due today, {completed_today} completed today.",
-        f"CRM: {open_opps} open opportunities · {len(meetings_today)} meeting(s) today · {waiting_chats} waiting chat(s).",
-        f"Projects: {len(due_tasks)} task(s) due or overdue.",
+        f"Follow-ups: {overdue_count} overdue, {today_fu_count} due today, {completed_today} completed today.",
+        f"CRM: {open_opps} open opportunities · {meetings_count} meeting(s) today · {waiting_chats} waiting chat(s).",
+        f"Projects: {due_tasks_count} task(s) due or overdue.",
     ]
 
     plan_steps: list[dict[str, Any]] = []
@@ -685,8 +701,8 @@ def create_daily_workspace_brief(
     is_eod = category_name.lower().startswith("eod")
     prefix = "EOD Recap" if is_eod else "Daily Action Plan"
     summary = (
-        f"{len(meetings_today)} meeting(s) · {len(overdue_fus)} overdue follow-up(s) · "
-        f"{len(due_tasks)} task(s) due · {completed_today} completed today."
+        f"{meetings_count} meeting(s) · {overdue_count} overdue follow-up(s) · "
+        f"{due_tasks_count} task(s) due · {completed_today} completed today."
     )
 
     return create_brief(
@@ -698,12 +714,12 @@ def create_daily_workspace_brief(
         key_points=points,
         next_plan=plan_steps,
         metrics={
-            "meetings_today": len(meetings_today),
-            "overdue_followups": len(overdue_fus),
-            "today_followups": len(today_fus),
+            "meetings_today": meetings_count,
+            "overdue_followups": overdue_count,
+            "today_followups": today_fu_count,
             "completed_today": completed_today,
             "open_deals": open_opps,
-            "tasks_due": len(due_tasks),
+            "tasks_due": due_tasks_count,
         },
         brief_date=today,
         for_user=user,

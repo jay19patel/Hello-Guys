@@ -1,6 +1,7 @@
 """Custom CMS Studio views replacing Django Admin for all CMS models."""
 
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.db.models import Q
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
@@ -8,6 +9,9 @@ from django.urls import reverse
 from django.utils.text import slugify
 from django.views import View
 from django.views.generic import CreateView, ListView, TemplateView, UpdateView
+
+from core.roles import ADMIN, AGENT, VIEWER, RoleRequiredMixin, has_role
+from core.safety import int_or, redirect_next
 
 from cms.forms import (
     AboutBlockForm,
@@ -40,9 +44,17 @@ from cms.models import (
     WorkflowStep,
     YouTubeVideo,
 )
-from meta_connector.roles import ADMIN, AGENT, VIEWER, RoleRequiredMixin
-
 PAGE_SIZE = 25
+
+
+def _unique_slug(model_cls, title: str, *, fallback: str = "item", max_len: int = 200) -> str:
+    base = (slugify(title) or fallback)[:max_len]
+    slug, n = base, 2
+    while model_cls.objects.filter(slug=slug).exists():
+        suffix = f"-{n}"
+        slug = f"{base[: max_len - len(suffix)]}{suffix}"
+        n += 1
+    return slug
 
 
 class CMSView(RoleRequiredMixin):
@@ -136,7 +148,7 @@ class BlogPostListView(CMSView, ListView):
         )
 
     def post(self, request: HttpRequest, *args, **kwargs) -> HttpResponse:
-        post_obj = get_object_or_404(BlogPost, pk=request.POST.get("id"))
+        post_obj = get_object_or_404(BlogPost, pk=int_or(request.POST.get("id"), 0))
         action = request.POST.get("action")
         if action == "toggle-publish":
             post_obj.is_published = not post_obj.is_published
@@ -144,6 +156,8 @@ class BlogPostListView(CMSView, ListView):
             state = "published" if post_obj.is_published else "unpublished"
             messages.success(request, f"'{post_obj.title}' {state}.")
         elif action == "delete":
+            if not has_role(request.user, ADMIN):
+                raise PermissionDenied("Only Admins can delete blog posts.")
             title = post_obj.title
             post_obj.delete()
             messages.success(request, f"Deleted blog post '{title}'.")
@@ -157,7 +171,7 @@ class BlogPostCreateView(CMSView, CreateView):
 
     def form_valid(self, form):
         if not form.instance.slug:
-            form.instance.slug = slugify(form.instance.title)
+            form.instance.slug = _unique_slug(BlogPost, form.instance.title, fallback="post")
         messages.success(self.request, f"Created '{form.instance.title}'.")
         return super().form_valid(form)
 
@@ -217,7 +231,7 @@ class BlogCommentListView(CMSView, ListView):
         )
 
     def post(self, request: HttpRequest, *args, **kwargs) -> HttpResponse:
-        comment = get_object_or_404(BlogComment, pk=request.POST.get("id"))
+        comment = get_object_or_404(BlogComment, pk=int_or(request.POST.get("id"), 0))
         action = request.POST.get("action")
         if action == "toggle":
             comment.is_approved = not comment.is_approved
@@ -227,10 +241,11 @@ class BlogCommentListView(CMSView, ListView):
                 f"Comment {'approved' if comment.is_approved else 'hidden'}.",
             )
         elif action == "delete":
+            if not has_role(request.user, ADMIN):
+                raise PermissionDenied("Only Admins can delete comments.")
             comment.delete()
             messages.success(request, "Comment deleted.")
-        next_url = request.POST.get("next") or reverse("cms_studio:comments")
-        return redirect(next_url)
+        return redirect_next(request, "cms_studio:comments")
 
 
 # ---------------------------------------------------------------------------
@@ -268,7 +283,7 @@ class ProjectListView(CMSView, ListView):
         )
 
     def post(self, request: HttpRequest, *args, **kwargs) -> HttpResponse:
-        proj = get_object_or_404(Project, pk=request.POST.get("id"))
+        proj = get_object_or_404(Project, pk=int_or(request.POST.get("id"), 0))
         action = request.POST.get("action")
         if action == "toggle-active":
             proj.is_active = not proj.is_active
@@ -279,6 +294,8 @@ class ProjectListView(CMSView, ListView):
             proj.save(update_fields=["featured"])
             messages.success(request, f"'{proj.title}' {'featured' if proj.featured else 'unfeatured'}.")
         elif action == "delete":
+            if not has_role(request.user, ADMIN):
+                raise PermissionDenied("Only Admins can delete projects.")
             title = proj.title
             proj.delete()
             messages.success(request, f"Deleted project '{title}'.")
@@ -291,6 +308,8 @@ class ProjectCreateView(CMSView, CreateView):
     template_name = "cms/form.html"
 
     def form_valid(self, form):
+        if not form.instance.slug:
+            form.instance.slug = _unique_slug(Project, form.instance.title, fallback="project")
         messages.success(self.request, f"Created project '{form.instance.title}'.")
         return super().form_valid(form)
 
@@ -341,7 +360,9 @@ class ProjectSectionActionView(CMSView, View):
             else:
                 messages.error(request, "Could not add section: check required fields.")
         elif action == "delete-section":
-            section = get_object_or_404(ProjectSection, pk=request.POST.get("section_id"), project=project)
+            if not has_role(request.user, ADMIN):
+                raise PermissionDenied("Only Admins can delete project sections.")
+            section = get_object_or_404(ProjectSection, pk=int_or(request.POST.get("section_id"), 0), project=project)
             section.delete()
             messages.success(request, "Section removed.")
         return redirect("cms_studio:project-edit", pk=project.pk)
@@ -467,13 +488,15 @@ class CMSModelListView(CMSModelMixin, ListView):
 
     def post(self, request: HttpRequest, *args, **kwargs) -> HttpResponse:
         cfg = self.get_cfg()
-        obj = get_object_or_404(cfg["model"], pk=request.POST.get("id"))
+        obj = get_object_or_404(cfg["model"], pk=int_or(request.POST.get("id"), 0))
         action = request.POST.get("action")
         if action == "toggle-active" and hasattr(obj, "is_active"):
             obj.is_active = not obj.is_active
             obj.save(update_fields=["is_active"])
             messages.success(request, f"{cfg['singular']} updated.")
         elif action == "delete":
+            if not has_role(request.user, ADMIN):
+                raise PermissionDenied("Only Admins can delete CMS records.")
             obj.delete()
             messages.success(request, f"{cfg['singular']} deleted.")
         return redirect(request.get_full_path())

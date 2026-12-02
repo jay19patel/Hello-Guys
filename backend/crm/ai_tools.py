@@ -12,7 +12,7 @@ from django.db.models import Count, Model, Q
 from django.utils import timezone as dj_tz
 
 from crm import services
-from crm.models import Customer, Meeting, Opportunity, Service, Source
+from crm.models import Customer, EmailMessage, Meeting, Opportunity, Proposal, Service, Source
 from hello_guy_ai import ToolError, current_context, tool
 from hello_guy_ai.services.scheduling import resolve_requested_slot, zone
 
@@ -20,6 +20,7 @@ MAX_LIMIT = 50
 OPPORTUNITY_FIELDS = (
     "reference",
     "title",
+    "customer_id",
     "customer__name",
     "customer__email",
     "service__name",
@@ -89,7 +90,7 @@ def get_opportunity(reference: str) -> dict:
         "source": opp.source,
         "form_type": opp.form_type,
         "created_at": opp.created_at,
-        "customer": {"name": c.name, "email": c.email, "phone": c.phone, "company": c.company},
+        "customer": {"id": c.pk, "name": c.name, "email": c.email, "phone": c.phone, "company": c.company},
         "assigned_to": opp.assigned_to.get_username() if opp.assigned_to else None,
         "activity": list(opp.activities.values("kind", "body", "created_at")[:20]),
     }
@@ -190,6 +191,7 @@ def create_inquiry(
         thread=thread,
         contact=contact,
         default_followup=slot_dt is None,
+        allow_backfill=bool(getattr(ctx.user, "is_staff", False) or contact is not None),
     )
 
     out: dict[str, Any] = {
@@ -232,6 +234,16 @@ def create_inquiry(
 
 
 @tool
+def list_crm_services(active_only: bool = True) -> list[dict]:
+    """List the CRM services configured for customer opportunities and estimates."""
+    _require("view", Service)
+    qs = Service.objects.order_by("name")
+    if active_only:
+        qs = qs.filter(is_active=True)
+    return list(qs.values("id", "name", "description", "is_active"))
+
+
+@tool
 def list_customers(query: str = "", limit: int = 10) -> list[dict]:
     """List customers by name, with how many open opportunities each has. query matches name, company, email,
     phone or Instagram username."""
@@ -248,6 +260,8 @@ def list_customers(query: str = "", limit: int = 10) -> list[dict]:
     qs = qs.annotate(open_opportunities=Count("opportunities", filter=Q(opportunities__status__in=Opportunity.OPEN)))
     return [
         {
+            "id": c.pk,
+            "customer_id": c.pk,
             "name": c.name,
             "company": c.company,
             "email": c.email,
@@ -262,12 +276,15 @@ def list_customers(query: str = "", limit: int = 10) -> list[dict]:
 @tool
 def list_meetings(upcoming_only: bool = True, limit: int = 10) -> list[dict]:
     """List scheduled CRM meetings with customers."""
+    from datetime import timedelta
+
     _require("view", Meeting)
     qs = Meeting.objects.select_related("customer", "opportunity").order_by("start_at")
     if upcoming_only:
-        qs = qs.filter(status=Meeting.Status.SCHEDULED)
+        qs = qs.filter(status=Meeting.Status.SCHEDULED, end_at__gte=dj_tz.now() - timedelta(hours=2))
     return [
         {
+            "id": m.pk,
             "title": m.title,
             "customer": m.customer.name if m.customer else None,
             "start_at": m.start_at.isoformat(),
@@ -278,9 +295,42 @@ def list_meetings(upcoming_only: bool = True, limit: int = 10) -> list[dict]:
     ]
 
 
+def _resolve_meeting_customer(customer_name: str, opportunity_reference: str) -> tuple[Customer | None, Opportunity | None]:
+    opp = None
+    if (opportunity_reference or "").strip():
+        opp = Opportunity.objects.select_related("customer").filter(reference=opportunity_reference.strip()).first()
+        if opp is None:
+            raise ToolError(f"No opportunity {opportunity_reference!r}. Call list_opportunities first.")
+    customer = opp.customer if opp else None
+    if customer is None and (customer_name or "").strip():
+        matches = list(Customer.objects.filter(name__icontains=customer_name.strip())[:5])
+        if not matches:
+            raise ToolError(f"Customer '{customer_name}' not found. Call list_customers first to get the exact name.")
+        if len(matches) > 1:
+            exact = [c for c in matches if c.name.lower() == customer_name.strip().lower()]
+            if len(exact) == 1:
+                customer = exact[0]
+            else:
+                names = ", ".join(f"{c.name} (#{c.pk})" for c in matches)
+                raise ToolError(f"Multiple customers match '{customer_name}': {names}. Pass opportunity_reference or exact name.")
+        else:
+            customer = matches[0]
+    return customer, opp
+
+
 def _confirm_meeting(args: dict) -> str:
-    who = f" with {args.get('customer_name')}" if args.get("customer_name") else ""
-    ref = f" (opportunity {args.get('opportunity_reference')})" if args.get("opportunity_reference") else ""
+    cust = None
+    opp = None
+    ref_arg = (args.get("opportunity_reference") or "").strip()
+    if ref_arg:
+        opp = Opportunity.objects.select_related("customer").filter(reference=ref_arg).first()
+        cust = opp.customer if opp else None
+    elif (args.get("customer_name") or "").strip():
+        cust = Customer.objects.filter(name__icontains=args["customer_name"].strip()).first()
+    who = f" with {cust.name} ({cust.email or 'no email'})" if cust else (
+        f" with {args.get('customer_name')}" if args.get("customer_name") else ""
+    )
+    ref = f" (opportunity {ref_arg})" if ref_arg else ""
     when = args.get("start_at") or "tomorrow, same time"
     return (f"Schedule CRM meeting '{args.get('title')}'{who}{ref} at {when} ({args.get('duration_minutes') or 30} min)? "
             "The customer gets a Google Calendar invite if Google is connected.")
@@ -306,37 +356,43 @@ def create_meeting(
     from google_workspace.models import GoogleAccount
 
     _require("add", Meeting)
-    opp = None
-    if opportunity_reference.strip():
-        opp = Opportunity.objects.select_related("customer").filter(reference=opportunity_reference.strip()).first()
-        if opp is None:
-            raise ToolError(f"No opportunity {opportunity_reference!r}. Call list_opportunities first.")
-    customer = opp.customer if opp else None
-    if customer is None and customer_name.strip():
-        customer = Customer.objects.filter(name__icontains=customer_name.strip()).first()
-        if customer is None:
-            raise ToolError(f"Customer '{customer_name}' not found. Call list_customers first to get the exact name.")
+    if not (title or "").strip():
+        raise ToolError("Meeting title is required.")
+    customer, opp = _resolve_meeting_customer(customer_name, opportunity_reference)
 
+    ctx = current_context()
+    tz = zone(ctx.timezone)
     dt = parse_datetime(start_at.strip()) if start_at.strip() else None
     if dt is None:
         dt = dj_tz.now() + timedelta(days=1)
     if dj_tz.is_naive(dt):
-        dt = dj_tz.make_aware(dt, dj_tz.get_current_timezone())
+        dt = dj_tz.make_aware(dt, tz)
 
     mins = max(15, min(int(duration_minutes or 30), 480))
-    user = current_context().user
-    meeting_obj = Meeting.objects.create(
+    user = ctx.user
+    meeting_obj = Meeting(
         title=title.strip()[:200],
         description=description.strip()[:5000],
         customer=customer,
         opportunity=opp,
         start_at=dt,
         end_at=dt + timedelta(minutes=mins),
+        timezone=tz.key,
         attendees=[customer.email] if customer and customer.email else [],
         organizer=user if getattr(user, "is_staff", False) else None,
     )
+    meeting_obj.full_clean()
+    meeting_obj.save()
     if GoogleAccount.get_solo().is_connected:
         google.sync_meeting(meeting_obj)
+    if customer is not None:
+        services.add_note(
+            user=user,
+            customer=customer,
+            opportunity=opp,
+            kind="meeting",
+            body=f"Scheduled meeting '{meeting_obj.title}' at {meeting_obj.start_at.astimezone(tz):%d %b %Y, %I:%M %p}.",
+        )
     return {
         "id": meeting_obj.pk,
         "title": meeting_obj.title,
@@ -350,7 +406,11 @@ def create_meeting(
 
 
 def _confirm_email(args: dict) -> str:
-    return f"Send email to {args.get('to_email') or 'customer'}\nSubject: {args.get('subject')}\n\n{args.get('body', '')[:400]}"
+    cust = Customer.objects.filter(pk=args.get("customer_id")).first()
+    target = (args.get("to_email") or (cust.email if cust else "") or "").strip() or "<missing email>"
+    body = args.get("body") or ""
+    suffix = "…" if len(body) > 400 else ""
+    return f"Send email to {target}\nSubject: {args.get('subject')}\n\n{body[:400]}{suffix}"
 
 
 @tool(requires_confirmation=True, confirm_prompt=_confirm_email)
@@ -364,29 +424,47 @@ def send_customer_email(
     """Send an email to a CRM customer (via Gmail API if connected, else SMTP) and log it. Needs approval."""
     from crm import email_service
 
-    _require("change", Customer)
+    _require("add", EmailMessage)
     customer = Customer.objects.filter(pk=customer_id).first()
     if customer is None:
         raise ToolError(f"No customer #{customer_id}.")
+    clean_subject = (subject or "").replace("\r", " ").replace("\n", " ").strip()
+    target = (to_email or "").replace("\r", "").replace("\n", "").strip() or (customer.email or "").strip()
+    if not target:
+        raise ToolError("Customer has no email address.")
+    try:
+        validate_email(target)
+    except Exception:
+        raise ToolError(f"Invalid recipient email address: {target!r}") from None
     opp = Opportunity.objects.filter(reference=opportunity_reference.strip(), customer=customer).first() if opportunity_reference.strip() else None
     try:
         msg = email_service.send_crm_email(
             customer=customer,
-            to_email=to_email or customer.email,
-            subject=subject,
+            to_email=target,
+            subject=clean_subject,
             body=body,
             opportunity=opp,
             user=current_context().user,
         )
     except Exception as exc:
-        raise ToolError(str(exc)) from None
+        raise ToolError(f"Could not send email: {type(exc).__name__}") from None
     return {"email_id": msg.pk, "to": msg.recipient, "subject": msg.subject, "status": "sent"}
 
 
 def _confirm_estimate(args: dict) -> str:
     items = args.get("line_items") or []
-    total = sum(float(i.get("hours") or 0) * float(i.get("rate") or 0) for i in items if isinstance(i, dict))
-    lines = "\n".join(f"- {i.get('title')}: {i.get('hours')}h × {i.get('rate')}" for i in items[:12] if isinstance(i, dict))
+    total = 0.0
+    lines_list = []
+    for i in items[:12]:
+        if not isinstance(i, dict):
+            continue
+        try:
+            h, r = float(i.get("hours") or 0), float(i.get("rate") or 0)
+            total += h * r
+        except (TypeError, ValueError):
+            pass
+        lines_list.append(f"- {i.get('title')}: {i.get('hours')}h × {i.get('rate')}")
+    lines = "\n".join(lines_list)
     return f"Save estimate draft for {args.get('reference')} — total {args.get('currency') or 'INR'} {total:,.0f}?\n{lines}"
 
 
@@ -402,40 +480,49 @@ def save_estimate(
     line_items: [{"title": "Milestone or module", "hours": 40, "rate": 1500}] (rate per hour in `currency`).
     assumptions: scope, exclusions, and what the client must provide. Nothing is sent to the customer."""
     from datetime import timedelta
-    from decimal import Decimal, InvalidOperation
+    from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+
+    from django.db import transaction
 
     _require("change", Opportunity)
+    _require("add", Proposal)
     opp = Opportunity.objects.select_related("customer").filter(reference=reference.strip()).first()
     if opp is None:
         raise ToolError(f"No opportunity {reference!r}. Call list_opportunities first.")
-    rows, total = [], Decimal("0")
+    rows, total, total_hours = [], Decimal("0"), Decimal("0")
     for item in line_items or []:
+        if not isinstance(item, dict):
+            raise ToolError("Each line item must be an object with title, hours, and rate.")
         try:
             hours, rate = Decimal(str(item.get("hours") or 0)), Decimal(str(item.get("rate") or 0))
         except (InvalidOperation, AttributeError):
             raise ToolError("Each line item needs numeric hours and rate.") from None
         title = str(item.get("title") or "").strip()
-        if not title or hours <= 0 or rate < 0:
-            raise ToolError("Each line item needs a title, hours > 0 and a rate ≥ 0.")
-        rows.append(f"- {title}: {hours}h × {rate} = {hours * rate:,.0f}")
-        total += hours * rate
+        if not title or not hours.is_finite() or not rate.is_finite() or hours <= 0 or rate < 0:
+            raise ToolError("Each line item needs a title, finite hours > 0 and finite rate ≥ 0.")
+        line_total = (hours * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        rows.append(f"- {title}: {hours}h × {rate} = {line_total:,.0f}")
+        total += line_total
+        total_hours += hours
     if not rows:
         raise ToolError("Give at least one line item.")
+    total = total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     notes = "\n".join(rows) + (f"\n\nAssumptions:\n{assumptions.strip()}" if assumptions.strip() else "")
-    prop = services.add_proposal(
-        opportunity=opp,
-        title=f"Estimate · {opp.title}"[:200],
-        amount=total,
-        currency=currency,
-        valid_until=dj_tz.localdate() + timedelta(days=max(1, min(int(valid_days), 90))),
-        notes=notes,
-        user=current_context().user,
-    )
-    # add_proposal only fills an empty value; a fresh estimate should replace an old one
-    opp.estimated_value, opp.currency = total, currency
-    opp.save(update_fields=["estimated_value", "currency", "updated_at"])
+    with transaction.atomic():
+        prop = services.add_proposal(
+            opportunity=opp,
+            title=f"Estimate · {opp.title}"[:200],
+            amount=total,
+            currency=currency,
+            valid_until=dj_tz.localdate() + timedelta(days=max(1, min(int(valid_days), 90))),
+            notes=notes,
+            user=current_context().user,
+        )
+        # add_proposal only fills an empty value; a fresh estimate should replace an old one
+        opp.estimated_value, opp.currency = total, currency
+        opp.save(update_fields=["estimated_value", "currency", "updated_at"])
     return {"proposal_id": prop.pk, "status": prop.status, "total": f"{total:,.2f}", "currency": currency,
-            "hours": float(sum(Decimal(str(i.get("hours") or 0)) for i in line_items))}
+            "hours": float(total_hours)}
 
 
 def _confirm_doc(args: dict) -> str:
@@ -452,9 +539,10 @@ def create_requirements_doc(
     of work) as a Google Doc in the customer's Drive folder, and log it on the opportunity. `content` is the full
     plain-text document with numbered sections. Needs Google Workspace connected."""
     from google_workspace import services as google
-    from google_workspace.models import GoogleAccount
+    from google_workspace.models import GoogleAccount, GoogleFile
 
     _require("change", Opportunity)
+    _require("add", GoogleFile)
     opp = Opportunity.objects.select_related("customer").filter(reference=reference.strip()).first()
     if opp is None:
         raise ToolError(f"No opportunity {reference!r}. Call list_opportunities first.")

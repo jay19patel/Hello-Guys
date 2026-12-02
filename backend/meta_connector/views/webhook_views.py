@@ -35,10 +35,8 @@ def meta_webhook_view(request):
             token_matches = bool(expected_token) and hmac.compare_digest(hub_verify_token, expected_token)
 
             if not token_matches:
-                token_matches = PlatformAccount.objects.filter(
-                    verify_token=hub_verify_token,
-                    is_active=True
-                ).exists()
+                active_tokens = PlatformAccount.objects.filter(is_active=True).exclude(verify_token='').values_list('verify_token', flat=True)
+                token_matches = any(hmac.compare_digest(hub_verify_token, tok) for tok in active_tokens)
 
             if token_matches and hub_challenge:
                 logger.info("Meta webhook verification challenge succeeded.")

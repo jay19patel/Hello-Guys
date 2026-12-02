@@ -9,12 +9,14 @@ Usage:
 
 from __future__ import annotations
 
+import asyncio
+import hmac
 import logging
 import os
 import sys
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 if str(BACKEND_DIR) not in sys.path:
@@ -43,11 +45,18 @@ async def create_transcription(
     file: UploadFile = File(...),
     model: str = Form("whisper-1"),
     language: str = Form(""),
+    authorization: str = Header(""),
 ) -> dict[str, str]:
     """OpenAI-compatible /v1/audio/transcriptions endpoint backed by MLX Whisper."""
+    expected_key = (os.environ.get("STT_API_KEY") or "").strip()
+    if expected_key:
+        token = authorization.removeprefix("Bearer ").strip()
+        if not token or not hmac.compare_digest(token, expected_key):
+            raise HTTPException(status_code=401, detail="Invalid or missing STT API key.")
     audio_bytes = await file.read()
     try:
-        result = transcribe_audio(
+        result = await asyncio.to_thread(
+            transcribe_audio,
             audio_bytes,
             filename=file.filename or "audio.webm",
             language=language,

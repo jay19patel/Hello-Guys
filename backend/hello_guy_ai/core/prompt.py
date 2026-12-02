@@ -4,6 +4,7 @@ Stored messages stay clean; memory and retrieved context are added here, per tur
 (same idea as Flow's FlowSession._build_prompt_messages).
 """
 
+import json
 import logging
 from collections.abc import Callable
 
@@ -69,14 +70,18 @@ class PromptBuilder:
         now = timezone.now().astimezone(tz)
         return f"\n\nCurrent date and time: {now:%A, %Y-%m-%d %H:%M} (timezone {tz.key})."
 
+    @staticmethod
+    def _msg_chars(m: Message) -> int:
+        return len(m.content or "") + (len(json.dumps(m.tool_calls)) if m.tool_calls else 0)
+
     def _history(self) -> list[dict]:
         recent = list(self.thread.messages.order_by("-id")[: ai_settings.HISTORY_LIMIT])[::-1]
-        # Character budget (no tokenizer dependency): drop the oldest turns until it fits.
+        # Character budget (includes serialized tool_calls args): drop oldest turns until it fits.
         # Never trims the current question or what follows it (this turn's tool calls).
-        size = sum(len(m.content) for m in recent)
+        size = sum(self._msg_chars(m) for m in recent)
         last_user = max((i for i, m in enumerate(recent) if m.role == Message.Role.USER), default=0)
         while last_user > 0 and size > ai_settings.HISTORY_MAX_CHARS:
-            size -= len(recent.pop(0).content)
+            size -= self._msg_chars(recent.pop(0))
             last_user -= 1
         while recent and recent[0].role != Message.Role.USER:
             recent.pop(0)
@@ -90,8 +95,13 @@ class PromptBuilder:
             knowledge_base_id__in=self.spec.knowledge_base_ids, status=Document.Status.READY
         ).exists():
             return ""
+        last_user = max(i for i, m in enumerate(history) if m["role"] == "user")
+        query = history[last_user]["content"]
         try:
             query = self._standalone_query(history)
+        except Exception:  # query rewrite failed: fall back to raw user question for retrieval
+            logger.warning("RAG query rewrite failed for agent %s; using raw query", self.spec.key, exc_info=True)
+        try:
             chunks = self.rag.search(self.spec.knowledge_base_ids, query, self.spec.rag_top_k, self.spec.rag_min_score)
         except Exception:  # embeddings/Milvus down: answer without context rather than fail the turn
             logger.exception("Retrieval failed for agent %s; continuing without context", self.spec.key)

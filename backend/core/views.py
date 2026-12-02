@@ -117,9 +117,17 @@ class NotificationMarkReadView(_JsonLoginRequiredMixin, View):
     http_method_names = ["post"]
 
     def post(self, request):
-        payload = json_body(request)
+        import json as _json
+
+        raw_body = request.body.decode("utf-8") if request.body else "{}"
+        try:
+            payload = _json.loads(raw_body or "{}")
+        except (ValueError, UnicodeDecodeError):
+            return JsonResponse({"error": "Invalid JSON body."}, status=400)
+        if not isinstance(payload, dict):
+            return JsonResponse({"error": "Expected a JSON object."}, status=400)
         ids = payload.get("ids")
-        if ids is not None and not (isinstance(ids, list) and all(isinstance(i, int) for i in ids)):
+        if ids is not None and not (isinstance(ids, list) and all(type(i) is int for i in ids)):
             return JsonResponse({"error": "ids must be a list of integers."}, status=400)
         updated = global_notifications.mark_read(request.user, ids=ids)
         return JsonResponse({
@@ -204,6 +212,7 @@ class NotificationPageView(CoreViewMixin, ListView):
     template_name = "core/notifications.html"
     context_object_name = "notifications_list"
     paginate_by = 25
+    edit_role = VIEWER
 
     def get_queryset(self):
         global_followups.notify_due_follow_ups(self.request.user)
@@ -499,7 +508,10 @@ class FollowUpActionView(RoleRequiredMixin, View):
                     custom_due = _parse_due_at(data.get("due_at", ""))
                     msg = "Follow-up rescheduled."
                 except ValueError:
-                    msg = f"Follow-up snoozed +{max(1, min(hours, 24 * 30))}h."
+                    if _wants_json(request):
+                        return JsonResponse({"error": "Invalid due_at datetime format."}, status=400)
+                    messages.error(request, "Invalid due_at datetime format.")
+                    return redirect_next(request, "core:follow-ups")
             else:
                 msg = f"Follow-up snoozed +{max(1, min(hours, 24 * 30))}h."
             global_followups.snooze_follow_up(fu, hours=hours, due_at=custom_due)
@@ -901,7 +913,27 @@ class BriefListView(CoreViewMixin, ListView):
 
     def get_queryset(self):
         core_briefs.ensure_default_categories()
-        qs = Brief.objects.select_related("category").order_by("-is_pinned", "-brief_date", "-created_at")
+        qs = Brief.objects.select_related("category", "target_content_type").order_by("-is_pinned", "-brief_date", "-created_at")
+        if not has_role(self.request.user, ADMIN):
+            from django.contrib.contenttypes.models import ContentType
+            from pms.models import Project, Task
+
+            visible_proj_ids = [
+                str(pk) for pk in Project.objects.visible_to(self.request.user).values_list("pk", flat=True)
+            ]
+            visible_task_ids = [
+                str(pk)
+                for pk in Task.objects.filter(
+                    project_id__in=Project.objects.visible_to(self.request.user).values("pk")
+                ).values_list("pk", flat=True)
+            ]
+            proj_ct = ContentType.objects.get_for_model(Project)
+            task_ct = ContentType.objects.get_for_model(Task)
+            qs = qs.exclude(
+                Q(target_content_type=proj_ct) & ~Q(target_object_id__in=visible_proj_ids)
+            ).exclude(
+                Q(target_content_type=task_ct) & ~Q(target_object_id__in=visible_task_ids)
+            )
         q = self.request.GET.get("q", "").strip()
         cat = self.request.GET.get("category", "").strip()
         src = self.request.GET.get("source", "").strip()
@@ -1073,14 +1105,34 @@ class BriefDetailView(CoreViewMixin, TemplateView):
     template_name = "core/brief_detail.html"
 
     def dispatch(self, request, *args, **kwargs):
-        self.brief = get_object_or_404(Brief.objects.select_related("category"), pk=kwargs["pk"])
-        return super().dispatch(request, *args, **kwargs)
+        resp = super().dispatch(request, *args, **kwargs)
+        return resp
+
+    def _get_brief(self):
+        if not hasattr(self, "_cached_brief"):
+            obj = get_object_or_404(Brief.objects.select_related("category"), pk=self.kwargs["pk"])
+            if not has_role(self.request.user, ADMIN) and obj.target_content_type_id:
+                ct = obj.target_content_type
+                model_key = f"{ct.app_label}.{ct.model}"
+                if model_key in ("pms.project", "pms.task"):
+                    try:
+                        core_briefs.resolve_target(model_key, obj.target_object_id, user=self.request.user)
+                    except PermissionError:
+                        raise PermissionDenied("You do not have access to this project brief.")
+                    except Exception:
+                        pass
+            self._cached_brief = obj
+        return self._cached_brief
+
+    @property
+    def brief(self):
+        return self._get_brief()
 
     def post(self, request, *args, **kwargs):
         if not has_role(request.user, AGENT):
             raise PermissionDenied("This needs the Agent or Admin role.")
         action = request.POST.get("action", "")
-        obj = self.brief
+        obj = self._get_brief()
 
         if action == "toggle-step":
             idx = int_or(request.POST.get("step_index"), -1)
@@ -1118,7 +1170,7 @@ class BriefDetailView(CoreViewMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         return super().get_context_data(
-            brief=self.brief,
+            brief=self._get_brief(),
             status_choices=Brief.Status.choices,
             **kwargs,
         )
@@ -1135,7 +1187,9 @@ class BriefGenerateView(RoleRequiredMixin, View):
         object_id = (request.POST.get("object_id") or "").strip()
         if model_key and object_id:
             try:
-                target = core_briefs.resolve_target(model_key, object_id)
+                target = core_briefs.resolve_target(model_key, object_id, user=request.user)
+            except PermissionError:
+                raise PermissionDenied("You do not have access to this record.")
             except Exception:
                 messages.error(request, "Could not find target record to generate brief.")
                 return redirect_next(request, "core:briefs")

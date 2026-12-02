@@ -218,10 +218,26 @@ def _run_specialist_sync(
     prompt: str,
 ) -> str:
     """Execute one specialist agent turn synchronously inside worker thread."""
+    from hello_guy_ai.exceptions import NotAllowed
+    from hello_guy_ai.services import chat
+
+    try:
+        chat.check_can_run(user, agent_id)
+        chat.check_daily_quota(user)
+    except NotAllowed as exc:
+        return str(exc)
+
     thread = threads.get(agent_id)
     if thread is None:
         thread = Thread.objects.create(created_by=user, assistant_id=agent_id, name=f"Live Call · {agent_name}")
         threads[agent_id] = thread
+
+    chat.fail_stale_runs(thread)
+    active = chat.active_run(thread)
+    if active is not None:
+        if active.status == Run.Status.PAUSED:
+            return "An action is waiting for your approval in the AI console."
+        return "I am still finishing the previous request."
 
     run = Run.objects.create(thread=thread, status=Run.Status.QUEUED)
     Message.objects.create(thread=thread, role="user", content=prompt, run=run)
@@ -245,11 +261,11 @@ async def _publish_room_event(room: Any, payload: dict[str, Any]) -> None:
 
 
 def _resolve_meeting_user(room_name: str) -> Any:
-    """Resolve staff user for a LiveKit meeting room."""
-    user = User.objects.filter(is_staff=True, is_active=True).order_by("id").first()
-    if user is None:
-        user = User.objects.filter(is_active=True).order_by("id").first()
-    return user
+    """Resolve the verified active staff user encoded in `meeting-<pk>-<suffix>`."""
+    parts = (room_name or "").split("-", 2)
+    if len(parts) != 3 or parts[0] != "meeting" or not parts[1].isascii() or not parts[1].isdigit():
+        return None
+    return User.objects.filter(pk=int(parts[1]), is_staff=True, is_active=True).first()
 
 
 server = AgentServer()

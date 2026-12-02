@@ -8,13 +8,14 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Count, F, Q, RestrictedError, Sum
 from django.db.models.functions import Coalesce
+from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import CreateView, DetailView, ListView
 
-from core.safety import ActionsMixin
-from meta_connector.roles import ADMIN, AGENT, RoleRequiredMixin, get_role, has_role
+from core.roles import ADMIN, AGENT, RoleRequiredMixin, get_role, has_role
+from core.safety import ActionsMixin, int_or
 from pms import services
 from pms.forms import ProjectForm, TaskForm
 from pms.models import Project, Task
@@ -105,7 +106,7 @@ class ProjectDetailView(PMSView, ActionsMixin, DetailView):
     context_object_name = "project"
 
     def get_queryset(self):
-        return Project.objects.visible_to(self.request.user).select_related("owner").prefetch_related("members")
+        return Project.objects.visible_to(self.request.user).select_related("owner", "customer", "opportunity").prefetch_related("members")
 
     def get_context_data(self, **kwargs):
         project = self.object
@@ -163,7 +164,8 @@ class ProjectDetailView(PMSView, ActionsMixin, DetailView):
         anchor = self.request.POST.get("parent", "").strip()
         parent = None
         if anchor:
-            parent = Task.objects.filter(project=self.object, pk=anchor).first()
+            anchor_id = int_or(anchor, 0)
+            parent = Task.objects.filter(project=self.object, pk=anchor_id).first() if anchor_id else None
             if parent is None:
                 return self.rerender(
                     bulk_error="Selected parent task was not found in this project.",

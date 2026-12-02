@@ -386,11 +386,13 @@ class BlogPostEngagementAPIView(APIView):
         return super().get_throttles() if self.request.method == 'POST' else []
 
     def get_post(self, slug: str) -> BlogPost | None:
+        pk = int(slug) if slug.isascii() and slug.isdigit() else -1
         return BlogPost.objects.filter(slug=slug, is_published=True).first() or \
-               BlogPost.objects.filter(pk=int(slug) if slug.isdigit() else -1, is_published=True).first()
+               BlogPost.objects.filter(pk=pk, is_published=True).first()
 
     def _engagement_response(self, post: BlogPost, visitor_hash: str, visitor_name: str, *, liked: bool | None = None) -> Response:
-        likes_count = BlogLike.objects.filter(post=post).count()
+        post.refresh_from_db(fields=['likes_count'])
+        likes_count = max(post.likes_count, BlogLike.objects.filter(post=post).count())
         if liked is None:
             liked = BlogLike.objects.filter(post=post, author_hash=visitor_hash).exists()
         comments = BlogComment.objects.filter(post=post, is_approved=True).order_by('created_at')
@@ -422,10 +424,11 @@ class BlogPostEngagementAPIView(APIView):
 
         if action == 'like':
             like, created = BlogLike.objects.get_or_create(post=post, author_hash=visitor_hash)  # race-safe
-            if not created:
+            if created:
+                BlogPost.objects.filter(pk=post.pk).update(likes_count=F('likes_count') + 1)
+            else:
                 like.delete()
-            total_likes = BlogLike.objects.filter(post=post).count()
-            BlogPost.objects.filter(pk=post.pk).update(likes_count=total_likes)
+                BlogPost.objects.filter(pk=post.pk, likes_count__gt=0).update(likes_count=F('likes_count') - 1)
             return self._engagement_response(post, visitor_hash, visitor_name, liked=created)
 
         if action == 'comment':

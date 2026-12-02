@@ -322,7 +322,7 @@ class Command(BaseCommand):
         for category, names in SKILLS.items():
             for order, name in enumerate(names):
                 TechSkill.objects.update_or_create(
-                    name=name, defaults={"category": category, "proficiency_order": order, "is_active": True}
+                    name=name, category=category, defaults={"proficiency_order": order, "is_active": True}
                 )
         for i, (name, role, text) in enumerate(TESTIMONIALS):
             Testimonial.objects.update_or_create(

@@ -1,6 +1,8 @@
+import hashlib
 import logging
 import traceback
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+from django.db import IntegrityError
 from django.utils import timezone
 from meta_connector.models import WebhookLog, PlatformAccount, Contact, Message
 from meta_connector.services.profile_service import ProfileService
@@ -8,6 +10,41 @@ from meta_connector.services.auto_dm_service import AutoDMService
 from meta_connector.signals import message_received
 
 logger = logging.getLogger(__name__)
+
+
+_WA_STATUS_RANK = {
+    Message.STATUS_SENT: 1,
+    Message.STATUS_DELIVERED: 2,
+    Message.STATUS_READ: 3,
+    Message.STATUS_FAILED: 3,
+}
+_WA_STATUS_MAP = {
+    'sent': Message.STATUS_SENT,
+    'delivered': Message.STATUS_DELIVERED,
+    'read': Message.STATUS_READ,
+    'failed': Message.STATUS_FAILED,
+}
+
+
+def _safe_get_or_create_contact(account: PlatformAccount, platform_user_id: str, defaults: dict):
+    try:
+        return Contact.objects.get_or_create(
+            platform_account=account,
+            platform_user_id=platform_user_id,
+            defaults=defaults,
+        )
+    except IntegrityError:
+        return Contact.objects.get(platform_account=account, platform_user_id=platform_user_id), False
+
+
+def _safe_decimal(val) -> Decimal | None:
+    if val in (None, ''):
+        return None
+    try:
+        dec = Decimal(str(val))
+        return dec if dec.is_finite() else None
+    except (InvalidOperation, ValueError, TypeError):
+        return None
 
 
 def _received(message: Message | None) -> None:
@@ -94,18 +131,17 @@ def _process_whatsapp_webhook(payload: dict, webhook_log: WebhookLog):
             statuses = value.get('statuses', [])
             for st in statuses:
                 wamid = st.get('id')
-                status_name = st.get('status')
-                if wamid and status_name:
-                    mapped_status = {
-                        'sent': Message.STATUS_SENT,
-                        'delivered': Message.STATUS_DELIVERED,
-                        'read': Message.STATUS_READ,
-                        'failed': Message.STATUS_FAILED,
-                    }.get(status_name.lower(), Message.STATUS_DELIVERED)
-                    Message.objects.filter(message_id=wamid).update(
-                        status=mapped_status,
-                        updated_at=timezone.now()
-                    )
+                status_name = str(st.get('status') or '').lower()
+                mapped_status = _WA_STATUS_MAP.get(status_name)
+                if wamid and mapped_status:
+                    msg_obj = Message.objects.filter(message_id=wamid).only('id', 'status', 'raw_payload').first()
+                    if msg_obj and _WA_STATUS_RANK[mapped_status] >= _WA_STATUS_RANK.get(msg_obj.status, 0):
+                        updates = {'status': mapped_status, 'updated_at': timezone.now()}
+                        if mapped_status == Message.STATUS_FAILED and st.get('errors'):
+                            payload_copy = dict(msg_obj.raw_payload or {})
+                            payload_copy['status_errors'] = st.get('errors')
+                            updates['raw_payload'] = payload_copy
+                        Message.objects.filter(pk=msg_obj.pk).update(**updates)
 
             # 2. Map contacts for names
             wa_names = {}
@@ -128,15 +164,14 @@ def _process_whatsapp_webhook(payload: dict, webhook_log: WebhookLog):
                     continue
 
                 from_number = str(msg.get('from', '')).strip()
+                if not from_number:
+                    continue
                 contact_name = wa_names.get(from_number, '')
 
-                contact, _ = Contact.objects.get_or_create(
-                    platform_account=account,
-                    platform_user_id=from_number,
-                    defaults={
-                        'phone': from_number,
-                        'name': contact_name,
-                    }
+                contact, _ = _safe_get_or_create_contact(
+                    account,
+                    from_number,
+                    {'phone': from_number, 'name': contact_name},
                 )
                 if contact_name and not contact.name:
                     contact.name = contact_name
@@ -187,8 +222,8 @@ def _process_whatsapp_webhook(payload: dict, webhook_log: WebhookLog):
                     msg_type = Message.TYPE_STICKER
                 elif msg_type == 'location':
                     loc_data = msg.get('location', {})
-                    lat = Decimal(str(loc_data.get('latitude', 0))) if loc_data.get('latitude') else None
-                    lon = Decimal(str(loc_data.get('longitude', 0))) if loc_data.get('longitude') else None
+                    lat = _safe_decimal(loc_data.get('latitude'))
+                    lon = _safe_decimal(loc_data.get('longitude'))
                     text_content = loc_data.get('name') or loc_data.get('address') or "Location Shared"
                     msg_type = Message.TYPE_LOCATION
                 elif msg_type == 'reaction':
@@ -283,26 +318,30 @@ def _process_instagram_webhook(payload: dict, webhook_log: WebhookLog):
             sender_id = str(item.get('sender', {}).get('id', '')).strip()
 
             # Echo = something the business sent (Instagram app on the phone, or our own API send).
-            if (item.get('message') or {}).get('is_echo') or sender_id == account.instagram_id:
+            if (item.get('message') or {}).get('is_echo') or (account.instagram_id and sender_id == account.instagram_id):
                 _save_instagram_echo(account, item)
+                continue
+
+            if not sender_id:
                 continue
 
             msg = item.get('message')
             if not msg:
                 reaction = item.get('reaction')
-                if reaction:
-                    mid = reaction.get('mid') or f"ig_rx_{timezone.now().timestamp()}"
-                    if not Message.objects.filter(message_id=mid).exists():
-                        contact, _ = Contact.objects.get_or_create(
-                            platform_account=account,
-                            platform_user_id=sender_id,
-                            defaults={'username': sender_id}
-                        )
+                if reaction and reaction.get('action', 'react') != 'unreact':
+                    target_mid = str(reaction.get('mid') or '')
+                    rx_ts = str(item.get('timestamp') or '')
+                    rx_key = hashlib.sha256(
+                        f"{account.pk}:{sender_id}:{target_mid}:{reaction.get('emoji', '')}:{rx_ts}".encode("utf-8")
+                    ).hexdigest()[:32]
+                    rx_id = f"ig_rx_{rx_key}"
+                    if not Message.objects.filter(message_id=rx_id).exists():
+                        contact, _ = _safe_get_or_create_contact(account, sender_id, {'username': sender_id})
                         contact.update_last_message_time()
                         Message.create_once(
                             platform_account=account,
                             contact=contact,
-                            message_id=mid,
+                            message_id=rx_id,
                             direction=Message.DIRECTION_INCOMING,
                             message_type=Message.TYPE_REACTION,
                             message_text=reaction.get('emoji', ''),
@@ -320,11 +359,7 @@ def _process_instagram_webhook(payload: dict, webhook_log: WebhookLog):
                 logger.info("Instagram duplicate message skipped: %s", mid)
                 continue
 
-            contact, created = Contact.objects.get_or_create(
-                platform_account=account,
-                platform_user_id=sender_id,
-                defaults={'username': sender_id}
-            )
+            contact, created = _safe_get_or_create_contact(account, sender_id, {'username': sender_id})
             contact.update_last_message_time()
 
             # Enrich profile (name, username, profile_pic_url) from Meta Graph API

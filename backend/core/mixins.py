@@ -7,13 +7,14 @@ from typing import Any
 
 from django.http import StreamingHttpResponse
 
-_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "\n")
 
 
 def safe_csv_cell(value: Any) -> str:
     """Neutralize spreadsheet formula injection while keeping values readable."""
     text = "" if value is None else str(value)
-    if text and text[0] in _CSV_FORMULA_PREFIXES:
+    stripped = text.lstrip(" \t\r\n")
+    if text and (text[0] in _CSV_FORMULA_PREFIXES or (stripped and stripped[0] in _CSV_FORMULA_PREFIXES)):
         return f"'{text}"
     return text
 

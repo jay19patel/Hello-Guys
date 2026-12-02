@@ -29,7 +29,10 @@ def parse_transcript_text(raw_text: str) -> list[dict[str, str]]:
 
     for raw_line in lines:
         line = raw_line.strip()
-        if not line or line == "WEBVTT" or line.isdigit():
+        if not line:
+            current_ts = ""
+            continue
+        if line == "WEBVTT" or line.isdigit():
             continue
         if match := _VTT_TIME_RE.match(line):
             current_ts = _clean_timestamp(match.group("start"))

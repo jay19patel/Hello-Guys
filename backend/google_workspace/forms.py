@@ -30,8 +30,13 @@ class GoogleCredentialsForm(forms.ModelForm):
 
     def save(self, commit=True):
         account = super().save(commit=False)
+        creds_changed = "client_id" in self.changed_data or bool(self.cleaned_data.get("new_client_secret", "").strip())
         if secret := self.cleaned_data.get("new_client_secret", "").strip():
             account.client_secret = secret
+        if creds_changed:
+            # A previous OAuth client's refresh token cannot be used cleanly with new client credentials.
+            account.refresh_token_encrypted = ""
+            account.last_error = ""
         if commit:
             account.save()
         return account

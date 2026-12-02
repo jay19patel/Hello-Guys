@@ -60,16 +60,24 @@ def get_or_create_channel(
     cleaned = (name or "").strip()[:60]
     if not cleaned:
         raise ValueError("Channel name is required.")
-    slug = slugify(cleaned)[:60] or "custom"
-    channel, created = FollowUpChannel.objects.get_or_create(
-        slug=slug,
-        defaults={
-            "name": cleaned,
-            "icon": (icon or "fa-solid fa-bolt")[:60],
-            "color": (color or "indigo")[:20],
-            "created_by": user if getattr(user, "is_authenticated", False) else None,
-        },
-    )
+    slug = slugify(cleaned)[:60]
+    if not slug:
+        import hashlib
+
+        slug = f"custom-{hashlib.sha256(cleaned.encode('utf-8')).hexdigest()[:10]}"
+    existing = FollowUpChannel.objects.filter(slug=slug).first() or FollowUpChannel.objects.filter(name__iexact=cleaned).first()
+    if existing is not None:
+        channel, created = existing, False
+    else:
+        channel, created = FollowUpChannel.objects.get_or_create(
+            slug=slug,
+            defaults={
+                "name": cleaned,
+                "icon": (icon or "fa-solid fa-bolt")[:60],
+                "color": (color or "indigo")[:20],
+                "created_by": user if getattr(user, "is_authenticated", False) else None,
+            },
+        )
     if not created and not channel.is_active:
         channel.is_active = True
         channel.save(update_fields=["is_active"])

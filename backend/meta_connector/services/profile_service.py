@@ -51,13 +51,13 @@ class ProfileService:
 
         igsid = str(contact.platform_user_id).strip()
         url = f"{MetaConfig.get_solo().graph_base_url}/{igsid}"
-        params = {
-            'fields': 'name,username,profile_pic',
-            'access_token': token
-        }
-
         try:
-            response = requests.get(url, params=params, timeout=5)
+            response = requests.get(
+                url,
+                params={'fields': 'name,username,profile_pic'},
+                headers={'Authorization': f'Bearer {token}'},
+                timeout=5,
+            )
             if response.status_code == 200:
                 data = response.json()
                 updated_fields = []
@@ -86,7 +86,7 @@ class ProfileService:
                 logger.warning("Could not fetch Instagram profile for %s (HTTP %s): %s", igsid, response.status_code, response.text)
                 return False
         except Exception as exc:
-            logger.warning("Error fetching Instagram profile for %s: %s", igsid, exc)
+            logger.warning("Error fetching Instagram profile for %s: %s", igsid, type(exc).__name__)
             return False
 
     @classmethod

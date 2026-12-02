@@ -101,7 +101,7 @@ class OpportunityListView(CRMView, ListView):
             qs = qs.filter(status__in=Opportunity.OPEN)
         elif status in Opportunity.Status.values:
             qs = qs.filter(status=status)
-        if service.isdigit():
+        if service.isascii() and service.isdigit():
             qs = qs.filter(Q(service_id=service) | Q(services__id=service)).distinct()
         if get.get("mine"):
             qs = qs.filter(assigned_to=self.request.user)
@@ -181,7 +181,7 @@ class OpportunityCreateView(CRMView, CreateView):
 
     def get_context_data(self, **kwargs):
         customer = self.request.GET.get("customer", "")
-        back = reverse("crm:customer", args=[customer]) if customer.isdigit() else reverse("crm:opportunities")
+        back = reverse("crm:customer", args=[int(customer)]) if (customer.isascii() and customer.isdigit()) else reverse("crm:opportunities")
         return super().get_context_data(back=back, **kwargs)
 
 
@@ -312,6 +312,7 @@ class OpportunityDetailView(CRMView, CRMActionsMixin, DetailView):
             messages.success(self.request, "Email sent and logged.")
         except Exception as exc:
             messages.error(self.request, f"Email failed: {exc}")
+            return self.rerender(email_form=form)
         return redirect("crm:opportunity", self.object.pk)
 
     def post_sync_emails(self):
@@ -400,8 +401,13 @@ class CustomerCreateView(CRMView, CreateView):
     extra_context = {"title": "New customer"}
 
     def dispatch(self, request, *args, **kwargs):
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
         thread_id = request.GET.get("thread") or request.POST.get("thread")
-        self.thread = Thread.objects.filter(pk=thread_id).first() if thread_id else None
+        try:
+            self.thread = Thread.objects.filter(pk=thread_id).first() if thread_id else None
+        except (ValueError, DjangoValidationError):
+            self.thread = None
         self.contact = services.contact_for_thread(self.thread) if self.thread else None
         return super().dispatch(request, *args, **kwargs)
 
@@ -507,7 +513,7 @@ class CustomerDetailView(CRMView, CRMActionsMixin, DetailView):
             return self.done("Email sent and logged.")
         except Exception as exc:
             messages.error(self.request, f"Email failed: {exc}")
-            return self.done()
+            return self.rerender(email_form=form)
 
     def post_sync_emails(self):
         try:
@@ -722,7 +728,7 @@ class MeetingListView(CRMView, ListView):
     paginate_by = PAGE_SIZE
 
     def get(self, request, *args, **kwargs):
-        if GoogleAccount.get_solo().is_connected and cache.add("crm_meetings_auto_sync", 1, timeout=300):
+        if has_role(request.user, AGENT) and GoogleAccount.get_solo().is_connected and cache.add("crm_meetings_auto_sync", 1, timeout=300):
             try:
                 google.import_calendar_events()
             except google.GoogleError as exc:
@@ -954,8 +960,9 @@ class MeetingDetailView(CRMView, CRMActionsMixin, DetailView):
 
     def post_complete(self):
         form = MeetingOutcomeForm(self.request.POST)
-        if form.is_valid():
-            self.object.outcome = form.cleaned_data["outcome"]
+        if not form.is_valid():
+            return self.rerender(outcome_form=form)
+        self.object.outcome = form.cleaned_data["outcome"]
         self.object.status = Meeting.Status.DONE
         self.object.save(update_fields=["status", "outcome", "updated_at"])
         if self.object.customer_id:
@@ -973,6 +980,8 @@ class MeetingDetailView(CRMView, CRMActionsMixin, DetailView):
         self.object.save(update_fields=["status", "updated_at"])
         if GoogleAccount.get_solo().is_connected and self.object.google_event_id:
             google.sync_meeting(self.object)
+            if self.object.sync_error:
+                messages.warning(self.request, f"Cancelled in CRM, but Google sync failed: {self.object.sync_error}")
         if self.object.customer_id:
             services.add_note(
                 user=self.request.user,
@@ -1008,6 +1017,8 @@ class MeetingDetailView(CRMView, CRMActionsMixin, DetailView):
         except ValueError as exc:
             messages.error(self.request, str(exc))
             return self.done()
+        if decision == "accepted" and self.object.sync_error:
+            messages.warning(self.request, f"Rescheduled in CRM, but Google sync failed: {self.object.sync_error}")
         label = "accepted and rescheduled" if decision == "accepted" else "declined"
         return self.done(f"Proposed time {label}.")
 
@@ -1031,6 +1042,9 @@ class MeetingDetailView(CRMView, CRMActionsMixin, DetailView):
             messages.error(self.request, "Link a customer to this meeting first to save to their Google Drive folder.")
             return self.done()
         transcript = get_object_or_404(MeetingTranscript, pk=int_or(self.request.POST.get("transcript_id"), 0), meeting=self.object)
+        if transcript.google_doc_id:
+            messages.info(self.request, "Transcript is already saved in Google Drive.")
+            return self.done()
         content_parts = [f"# {transcript.title or self.object.title}"]
         if transcript.summary:
             content_parts.append(f"\n## Summary\n{transcript.summary}")
@@ -1049,6 +1063,9 @@ class MeetingDetailView(CRMView, CRMActionsMixin, DetailView):
     def post_delete_transcript(self):
         self.require(ADMIN)
         transcript = get_object_or_404(MeetingTranscript, pk=int_or(self.request.POST.get("transcript_id"), 0), meeting=self.object)
+        if transcript.google_doc_id:
+            messages.info(self.request, "Transcript is already saved in Google Drive.")
+            return self.done()
         transcript.delete()
         return self.done("Transcript deleted.")
 
@@ -1093,17 +1110,29 @@ class MeetingTranscriptAPIView(APIView):
         if source not in MeetingTranscript.Source.values:
             source = MeetingTranscript.Source.MANUAL
 
+        raw_segments = payload.get("segments")
+        if raw_segments is not None:
+            if not isinstance(raw_segments, list) or not all(isinstance(s, dict) for s in raw_segments):
+                return JsonResponse({"error": "segments must be a list of objects."}, status=400)
+        raw_duration = payload.get("duration_seconds")
+        duration = None
+        if raw_duration is not None and raw_duration != "":
+            duration = int_or(raw_duration, -1)
+            if duration < 0:
+                return JsonResponse({"error": "duration_seconds must be a non-negative integer."}, status=400)
+            duration = duration or None
+
         transcript = meetings_svc.create_transcript(
             meeting,
             raw_text,
             title=(payload.get("title") or "").strip(),
             source=source,
-            segments=payload.get("segments") if isinstance(payload.get("segments"), list) else None,
+            segments=raw_segments,
             summary=(payload.get("summary") or "").strip(),
             action_items=payload.get("action_items") if isinstance(payload.get("action_items"), list) else None,
             key_decisions=payload.get("key_decisions") if isinstance(payload.get("key_decisions"), list) else None,
             language=(payload.get("language") or "en")[:20],
-            duration_seconds=int_or(payload.get("duration_seconds"), 0) or None,
+            duration_seconds=duration,
             user=request.user,
         )
         return JsonResponse(
@@ -1149,6 +1178,7 @@ class LeadCreateAPIView(APIView):
             name=data["name"], email=data["email"], phone=data.get("phone", ""),
             title=data.get("subject") or data["message"].split("\n")[0][:120], details=data["message"],
             source=Source.WEBSITE_FORM, form_type=data.get("inquiry_type", ""),
+            allow_backfill=False,
         )
         return Response({"status": "ok", "inquiry_id": opportunity.reference,
                          "message": "Thank you! Your project inquiry has been received. We will get back to you shortly."},

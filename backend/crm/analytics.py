@@ -75,8 +75,21 @@ def overview_analytics(user: Any, days: int = 30) -> dict[str, Any]:
     won_now, lost_now = opp_agg["won_now"] or 0, opp_agg["lost_now"] or 0
     win_rate = round((won_now / (won_now + lost_now)) * 100) if (won_now + lost_now) > 0 else None
 
-    all_opps_vals = list(Opportunity.objects.only("status", "estimated_value", "won_value", "updated_at"))
+    all_opps_vals = list(Opportunity.objects.only("status", "estimated_value", "won_value", "currency", "updated_at"))
     open_vals = [o for o in all_opps_vals if o.status in Opportunity.OPEN]
+    currencies = sorted({o.currency for o in all_opps_vals if o.effective_value})
+    by_currency: dict[str, dict[str, Decimal]] = {}
+    for o in all_opps_vals:
+        cur = o.currency or "INR"
+        bucket = by_currency.setdefault(
+            cur,
+            {"pipeline": Decimal("0.00"), "weighted": Decimal("0.00"), "won_total": Decimal("0.00")},
+        )
+        if o.status in Opportunity.OPEN:
+            bucket["pipeline"] += o.effective_value
+            bucket["weighted"] += o.weighted_value
+        elif o.status == Opportunity.Status.WON:
+            bucket["won_total"] += o.effective_value
     pipeline_value = sum((o.effective_value for o in open_vals), Decimal("0.00"))
     weighted_pipeline_value = sum((o.weighted_value for o in open_vals), Decimal("0.00"))
     won_value_period = sum(
@@ -166,7 +179,7 @@ def overview_analytics(user: Any, days: int = 30) -> dict[str, Any]:
             })
 
     # Team leaderboard in 3 grouped queries instead of 4*N queries
-    users = list(get_user_model().objects.filter(is_active=True)[:8])
+    users = list(get_user_model().objects.filter(is_active=True, is_staff=True).order_by("-is_superuser", "first_name", "username")[:8])
     user_ids = [u.pk for u in users]
     act_by_u = dict(Activity.objects.filter(created_by_id__in=user_ids, created_at__gte=since).values_list("created_by_id").annotate(c=Count("id")))
     fu_by_u = dict(FollowUp.objects.filter(customer__isnull=False, assigned_to_id__in=user_ids, status=FollowUp.Status.DONE).values_list("assigned_to_id").annotate(c=Count("id")))
@@ -229,6 +242,8 @@ def overview_analytics(user: Any, days: int = 30) -> dict[str, Any]:
             "collected": pay_agg["collected"] or Decimal("0.00"),
             "pending_pay": pay_agg["pending"] or Decimal("0.00"),
             "overdue_pay": pay_agg["overdue"] or Decimal("0.00"),
+            "by_currency": by_currency,
+            "mixed_currencies": len(currencies) > 1,
         },
         "stale_opps": opportunities.filter(status__in=Opportunity.OPEN, updated_at__lt=now - timedelta(days=7)).count(),
         "pending_approvals": PendingAIReply.objects.filter(status=PendingAIReply.STATUS_PENDING).count(),

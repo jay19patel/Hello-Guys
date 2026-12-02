@@ -36,8 +36,8 @@ class ContactDetailView(RoleRequiredMixin, DetailView):
             return redirect('crm:customer', pk=customer.pk)
         if action == 'link_customer':
             from crm.models import Customer
-            customer_id = request.POST.get('customer_id')
-            customer = Customer.objects.filter(pk=customer_id).first() if str(customer_id).isdigit() else None
+            customer_id = request.POST.get('customer_id') or ''
+            customer = Customer.objects.filter(pk=int(customer_id)).first() if (customer_id.isascii() and customer_id.isdigit()) else None
             if customer:
                 customer.contacts.add(contact)
                 messages.success(request, f"Linked {contact} to {customer.name}.")
@@ -46,10 +46,11 @@ class ContactDetailView(RoleRequiredMixin, DetailView):
             return redirect('dashboard-contact', pk=pk)
 
         text = request.POST.get('text', '').strip()
+        max_len = 4096 if contact.platform == contact.platform_account.PLATFORM_WHATSAPP else 1000
         if not text:
             messages.error(request, "Type a message first.")
-        elif len(text) > 1000:
-            messages.error(request, "Message is too long (max 1000 characters).")
+        elif len(text) > max_len:
+            messages.error(request, f"Message is too long (max {max_len} characters).")
         else:
             try:
                 send_message(contact, text, sent_by=request.user)
@@ -69,7 +70,7 @@ class ContactDetailView(RoleRequiredMixin, DetailView):
             comments=Count('id', filter=Q(message_type=Message.TYPE_COMMENT)),
         )
         last_dm = (contact.messages.filter(direction=Message.DIRECTION_INCOMING)
-                   .exclude(message_type=Message.TYPE_COMMENT).order_by('-created_at').first())
+                   .exclude(message_type__in=(Message.TYPE_COMMENT, Message.TYPE_REACTION)).order_by('-created_at').first())
         window_closes = last_dm.created_at + REPLY_WINDOW if last_dm else None
         crm_customer = contact.crm_customers.first()
         from crm.models import Customer

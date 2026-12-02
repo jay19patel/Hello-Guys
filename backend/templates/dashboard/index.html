@@ -432,7 +432,7 @@ document.addEventListener('click', e => {
             r.addEventListener('mouseleave', () => { hb.setAttribute('visibility', 'hidden'); hideTip(); });
         });
         document.getElementById('dailyTable').innerHTML = daily.days.map((d, i) =>
-            `<tr><td class="px-5 py-2">${fmtDay(d)}</td><td class="px-5 py-2 text-right">${daily.instagram[i]}</td><td class="px-5 py-2 text-right">${daily.whatsapp[i]}</td><td class="px-5 py-2 text-right font-semibold">${totals[i]}</td></tr>`).reverse().join('');
+            `<tr><td class="px-5 py-2">${esc(fmtDay(d))}</td><td class="px-5 py-2 text-right">${Number(daily.instagram[i]) || 0}</td><td class="px-5 py-2 text-right">${Number(daily.whatsapp[i]) || 0}</td><td class="px-5 py-2 text-right font-semibold">${Number(totals[i]) || 0}</td></tr>`).reverse().join('');
     }
 
     function drawHeatmap() {
@@ -440,7 +440,7 @@ document.addEventListener('click', e => {
         const step = v => v === 0 ? 0 : Math.max(1, Math.ceil((v / max) * 6));
         let h = '<div class="grid gap-[3px]" style="grid-template-columns: 40px repeat(24, minmax(0, 1fr))">';
         hm.grid.forEach((row, d) => {
-            h += `<div class="text-[12px] text-muted flex items-center">${hm.weekdays[d]}</div>`;
+            h += `<div class="text-[12px] text-muted flex items-center">${esc(hm.weekdays[d])}</div>`;
             row.forEach((v, hr) => { h += `<div class="cell-hm aspect-square rounded-[4px] transition-transform hover:scale-125 hover:relative hover:z-10" data-d="${d}" data-h="${hr}" style="background:var(--s${step(v)})"></div>`; });
         });
         h += '<div></div>';

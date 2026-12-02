@@ -17,6 +17,11 @@ from hello_guy_ai.assistants import AIAssistant
 from hello_guy_ai.models import AgentMemory, Document, KnowledgeBase, LLMModel, Run, Thread, Trigger
 
 
+from django.db import transaction
+
+from core.safety import int_or
+
+
 def _staff_view(fn: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
     """Require an authenticated staff or superuser account."""
 
@@ -30,17 +35,48 @@ def _staff_view(fn: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
     return wrapper
 
 
+def _superuser_view(fn: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
+    """Require an authenticated superuser (Admin) account."""
+
+    @login_required
+    @wraps(fn)
+    def wrapper(request: HttpRequest, *args, **kwargs) -> HttpResponse:
+        if not request.user.is_superuser:
+            return render(request, "403.html", status=403)
+        return fn(request, *args, **kwargs)
+
+    return wrapper
+
+
 def _validation_error_text(exc: ValidationError) -> str:
     if hasattr(exc, "message_dict"):
         return "; ".join(f"{field}: {', '.join(errs)}" for field, errs in exc.message_dict.items())
     return "; ".join(exc.messages)
 
 
-@_staff_view
+def _reindex_if_embedding_changed(request: HttpRequest, before: str) -> None:
+    from hello_guy_ai.services.rag import embedding_config
+
+    after = embedding_config()[0]
+    if after == before:
+        return
+    from hello_guy_ai.tasks.actors import reindex_knowledge
+
+    transaction.on_commit(reindex_knowledge.send)
+    messages.warning(
+        request,
+        f"Embedding model changed ({before} -> {after}): every knowledge document is being re-indexed.",
+    )
+
+
+@_superuser_view
 def ai_models(request: HttpRequest) -> HttpResponse:
     """List, add, activate, and delete Chat & Embedding LLMModel configurations."""
+    from hello_guy_ai.services.rag import embedding_config
+
     if request.method == "POST":
         action = request.POST.get("action", "")
+        before_embed = embedding_config()[0]
         if action == "create":
             model = LLMModel(
                 name=(request.POST.get("name") or "").strip(),
@@ -63,24 +99,28 @@ def ai_models(request: HttpRequest) -> HttpResponse:
             try:
                 model.full_clean()
                 model.save()
+                _reindex_if_embedding_changed(request, before_embed)
                 messages.success(request, f"Saved LLM model '{model.name}'.")
             except ValidationError as exc:
                 messages.error(request, _validation_error_text(exc))
             return redirect("hello_guy_ai_models")
 
-        obj = get_object_or_404(LLMModel, pk=request.POST.get("id"))
+        obj = get_object_or_404(LLMModel, pk=int_or(request.POST.get("id"), 0))
         if action == "set-default":
             obj.is_default = True
             obj.enabled = True
             obj.save()
+            _reindex_if_embedding_changed(request, before_embed)
             messages.success(request, f"'{obj.name}' is now the default {obj.get_kind_display()} model.")
         elif action == "toggle-enabled":
             obj.enabled = not obj.enabled
             obj.save(update_fields=["enabled"])
+            _reindex_if_embedding_changed(request, before_embed)
             messages.success(request, f"'{obj.name}' {'enabled' if obj.enabled else 'disabled'}.")
         elif action == "delete":
             name = obj.name
             obj.delete()
+            _reindex_if_embedding_changed(request, before_embed)
             messages.success(request, f"Deleted LLM model '{name}'.")
         return redirect("hello_guy_ai_models")
 
@@ -99,6 +139,8 @@ def ai_knowledge(request: HttpRequest) -> HttpResponse:
     """Manage RAG Knowledge Bases and Documents (upload, re-index, delete)."""
     if request.method == "POST":
         action = request.POST.get("action", "")
+        if action in ("create-kb", "toggle-kb", "delete-doc") and not request.user.is_superuser:
+            return render(request, "403.html", status=403)
         if action == "create-kb":
             kb = KnowledgeBase(
                 slug=(request.POST.get("slug") or "").strip(),
@@ -115,14 +157,14 @@ def ai_knowledge(request: HttpRequest) -> HttpResponse:
             return redirect("hello_guy_ai_knowledge")
 
         if action == "toggle-kb":
-            kb = get_object_or_404(KnowledgeBase, pk=request.POST.get("id"))
+            kb = get_object_or_404(KnowledgeBase, pk=int_or(request.POST.get("id"), 0))
             kb.enabled = not kb.enabled
             kb.save(update_fields=["enabled"])
             messages.success(request, f"Knowledge base '{kb.name}' {'enabled' if kb.enabled else 'paused'}.")
             return redirect("hello_guy_ai_knowledge")
 
         if action == "upload-doc":
-            kb = get_object_or_404(KnowledgeBase, pk=request.POST.get("knowledge_base"))
+            kb = get_object_or_404(KnowledgeBase, pk=int_or(request.POST.get("knowledge_base"), 0))
             uploaded = request.FILES.get("file")
             title = (request.POST.get("title") or (uploaded.name if uploaded else "")).strip()
             doc = Document(
@@ -144,7 +186,7 @@ def ai_knowledge(request: HttpRequest) -> HttpResponse:
                 messages.warning(request, f"Uploaded '{doc.title}', but indexing queue failed: {exc}")
             return redirect("hello_guy_ai_knowledge")
 
-        doc = get_object_or_404(Document, pk=request.POST.get("id"))
+        doc = get_object_or_404(Document, pk=int_or(request.POST.get("id"), 0))
         if action == "reindex-doc":
             doc.status = Document.Status.PENDING
             doc.error = ""
@@ -198,6 +240,8 @@ def ai_knowledge(request: HttpRequest) -> HttpResponse:
 def ai_memory(request: HttpRequest) -> HttpResponse:
     """View, create, toggle, and delete durable AgentMemory facts."""
     if request.method == "POST":
+        if not request.user.is_superuser:
+            return render(request, "403.html", status=403)
         action = request.POST.get("action", "")
         if action == "create":
             scope = request.POST.get("scope") or AgentMemory.Scope.AGENT
@@ -217,7 +261,7 @@ def ai_memory(request: HttpRequest) -> HttpResponse:
             messages.success(request, "Added agent memory.")
             return redirect("hello_guy_ai_memory")
 
-        mem = get_object_or_404(AgentMemory, pk=request.POST.get("id"))
+        mem = get_object_or_404(AgentMemory, pk=int_or(request.POST.get("id"), 0))
         if action == "toggle":
             mem.is_active = not mem.is_active
             mem.save(update_fields=["is_active"])
@@ -253,10 +297,12 @@ def ai_memory(request: HttpRequest) -> HttpResponse:
 def ai_triggers(request: HttpRequest) -> HttpResponse:
     """Manage event-driven and scheduled cron Triggers."""
     if request.method == "POST":
+        if not request.user.is_superuser:
+            return render(request, "403.html", status=403)
         action = request.POST.get("action", "")
         if action == "create":
-            ct_id = (request.POST.get("content_type") or "").strip()
-            run_as_id = request.POST.get("run_as") or request.user.pk
+            ct_id = int_or(request.POST.get("content_type"), 0)
+            run_as_id = int_or(request.POST.get("run_as"), 0) or request.user.pk
             trig = Trigger(
                 name=(request.POST.get("name") or "").strip(),
                 agent_id=(request.POST.get("agent_id") or "").strip(),
@@ -277,7 +323,7 @@ def ai_triggers(request: HttpRequest) -> HttpResponse:
                 messages.error(request, _validation_error_text(exc))
             return redirect("hello_guy_ai_triggers")
 
-        trig = get_object_or_404(Trigger, pk=request.POST.get("id"))
+        trig = get_object_or_404(Trigger, pk=int_or(request.POST.get("id"), 0))
         if action == "toggle":
             trig.enabled = not trig.enabled
             trig.save(update_fields=["enabled"])
@@ -323,6 +369,8 @@ def ai_triggers(request: HttpRequest) -> HttpResponse:
 def ai_threads(request: HttpRequest) -> HttpResponse:
     """Inspect all AI chat threads (internal, website, Meta, trigger) with filters and delete."""
     if request.method == "POST" and request.POST.get("action") == "delete":
+        if not request.user.is_superuser:
+            return render(request, "403.html", status=403)
         thread = get_object_or_404(Thread, pk=request.POST.get("id"))
         if thread.runs.filter(status__in=Run.ACTIVE).exists():
             messages.error(request, "Cannot delete a thread while a run is active or paused.")

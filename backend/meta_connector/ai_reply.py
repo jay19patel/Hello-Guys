@@ -56,11 +56,24 @@ def skip_reason(message: Message, bot) -> str | None:
     if Thread.objects.filter(Q(human_mode=True) | Q(needs_human=True),
                              external_id=thread_key(message.platform_account, contact)).exists():
         return "handed to the team"
+    pause_mins = getattr(settings, 'META_AI_HUMAN_PAUSE_MINUTES', 60)
+    human_pause = timedelta(minutes=pause_mins) if pause_mins else None
+    max_per_hour = getattr(settings, 'META_AI_MAX_REPLIES_PER_HOUR', 10)
     outgoing = Message.objects.filter(contact=contact, direction=Message.DIRECTION_OUTGOING)
-    if HUMAN_PAUSE and outgoing.filter(created_at__gte=now - HUMAN_PAUSE, sent_by__isnull=False).exclude(
-            sent_by=bot).exists():
+    # Count both staff dashboard sends and non-auto-DM phone-app echoes as human handling.
+    if human_pause and (
+        outgoing.filter(created_at__gte=now - human_pause, sent_by__isnull=False).exclude(sent_by=bot).exists()
+        or outgoing.filter(created_at__gte=now - human_pause, sent_by__isnull=True, raw_payload__is_echo=True)
+        .exclude(raw_payload__auto_dm=True)
+        .exists()
+    ):
         return "a team member is handling this chat"
-    if outgoing.filter(sent_by=bot, created_at__gte=now - timedelta(hours=1)).count() >= MAX_REPLIES_PER_HOUR:
+    recent_sent = outgoing.filter(sent_by=bot, created_at__gte=now - timedelta(hours=1)).count()
+    recent_queued = PendingAIReply.objects.filter(
+        contact=contact,
+        created_at__gte=now - timedelta(hours=1),
+    ).exclude(status=PendingAIReply.STATUS_REJECTED).count()
+    if recent_sent + recent_queued >= max_per_hour:
         return "hourly AI reply limit reached"
     return None
 
@@ -111,10 +124,15 @@ def reply_with_ai(message_id: int) -> None:
 
     if ai_chat.wants_human_handoff(msg.message_text):
         thread = ai_chat.external_thread(bot, ai_settings.PUBLIC_AGENT, thread_key(account, contact), f"{account.platform}: {label}")
-        ai_chat.post_live_message(thread, msg.message_text)
-        ai_chat.maybe_request_human(thread, msg.message_text)
+        ai_chat.post_live_message(thread, msg.message_text[: ai_chat.MAX_MESSAGE_CHARS])
+        ai_chat.maybe_request_human(thread, msg.message_text[: ai_chat.MAX_MESSAGE_CHARS])
+        try:
+            send_message(contact, "Got it — I'm connecting you with our team now. Someone will reply here shortly.", sent_by=bot)
+        except SendError as exc:
+            logger.warning("Handoff ack to %s contact #%s failed: %s", account.platform, contact.pk, exc)
         return
-    answer = reply(thread_key(account, contact), msg.message_text, f"{account.platform}: {label}")
+    inbound_text = (msg.message_text or "")[: ai_chat.MAX_MESSAGE_CHARS]
+    answer = reply(thread_key(account, contact), inbound_text, f"{account.platform}: {label}")
     if not answer:
         notify_team(f"AI could not answer {label}", f"Their message: {msg.message_text[:300]}", url)
         return

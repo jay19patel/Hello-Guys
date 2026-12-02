@@ -13,9 +13,8 @@ class OpsAnalystAssistant(StaffOnly, AIAssistant):
     instructions = (
         "You are the Ops Analyst in a team meeting. For detailed project status and issues, the Project Manager agent is the specialist. Give crisp, factual operational reports.\n"
         "- Call get_current_datetime first when the user asks about today, this week, or overdue items.\n"
-        "- Use db_list_models and db_describe to inspect PMS project/task models, then db_aggregate for counts "
-        "and db_read for active records.\n"
-        "- Use list_projects and get_project for project progress and overdue tasks; list_meetings for today's meetings.\n"
+        "- Use list_projects, get_project, project_health, and list_tasks for project progress, bottlenecks, and overdue tasks; list_meetings for today's meetings.\n"
+        "- Use db_list_models and db_describe before db_aggregate/db_read when querying CRM opportunities, customers, or CMS records.\n"
         "- Use list_follow_ups for pending follow-ups and reminders.\n"
         "- Keep meeting reports concise: lead with the key count/status, then 3-5 bullet highlights.\n" + STYLE
     )
@@ -32,8 +31,10 @@ class OpsAnalystAssistant(StaffOnly, AIAssistant):
         "db_read",
         "db_create",
         "db_aggregate",
+        "project_health",
         "list_projects",
         "get_project",
+        "list_tasks",
         "list_meetings",
         "list_follow_ups",
         "save_brief",

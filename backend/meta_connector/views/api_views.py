@@ -126,14 +126,14 @@ class SendMessageAPIView(APIView):
             sent_by=request.user,
         )
 
-        response_serializer = MessageSerializer(message_obj)
+        response_data = MessageSerializer(message_obj).data if message_obj is not None else None
         if success:
-            return Response(response_serializer.data, status=status.HTTP_201_CREATED)
+            return Response(response_data, status=status.HTTP_201_CREATED)
         else:
             return Response(
                 {
                     'error': error_message,
-                    'message_details': response_serializer.data
+                    'message_details': response_data
                 },
                 status=status.HTTP_502_BAD_GATEWAY
             )

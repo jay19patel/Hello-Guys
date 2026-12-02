@@ -132,6 +132,24 @@ class ProjectSectionForm(forms.ModelForm):
         }
 
 
+def _parse_str_list(val) -> list:
+    if not val:
+        return []
+    if isinstance(val, list):
+        return val
+    if isinstance(val, str):
+        import json
+
+        try:
+            parsed = json.loads(val)
+            if isinstance(parsed, list):
+                return parsed
+        except Exception:
+            pass
+        return [x.strip() for x in val.split(",") if x.strip()]
+    return []
+
+
 class SolutionForm(forms.ModelForm):
     class Meta:
         model = Solution
@@ -154,6 +172,15 @@ class SolutionForm(forms.ModelForm):
             "description": forms.Textarea(attrs={"rows": 4}),
             "tech_stack": forms.Textarea(attrs={"rows": 2}),
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["slug"].required = False
+        if "tech_stack" in self.fields:
+            self.fields["tech_stack"].required = False
+
+    def clean_tech_stack(self):
+        return _parse_str_list(self.cleaned_data.get("tech_stack"))
 
 
 class TechSkillForm(forms.ModelForm):

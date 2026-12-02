@@ -56,7 +56,7 @@ def sanitize_headers(headers_dict: dict) -> dict:
     Removes sensitive authorization headers before logging to WebhookLog.
     """
     sanitized = {}
-    sensitive_keys = {'authorization', 'x-hub-signature-256', 'cookie', 'token'}
+    sensitive_keys = {'authorization', 'proxy-authorization', 'x-hub-signature-256', 'x-hub-signature', 'cookie', 'token', 'x-api-key'}
     for key, value in headers_dict.items():
         if key.lower() in sensitive_keys:
             sanitized[key] = '[REDACTED]'

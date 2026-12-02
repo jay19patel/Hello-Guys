@@ -67,8 +67,14 @@ def insights_context(days: int) -> dict:
         'days': [d.isoformat() for d in day_list],
         'instagram': [per_day.get((d, 'instagram'), 0) for d in day_list],
         'whatsapp': [per_day.get((d, 'whatsapp'), 0) for d in day_list],
+        'facebook': [per_day.get((d, 'facebook'), 0) for d in day_list],
     }
-    totals_by_channel = {'instagram': sum(daily['instagram']), 'whatsapp': sum(daily['whatsapp'])}
+    totals_by_channel = {
+        'instagram': sum(daily['instagram']),
+        'whatsapp': sum(daily['whatsapp']),
+    }
+    if fb_total := sum(daily['facebook']):
+        totals_by_channel['facebook'] = fb_total
 
     # Per account.
     in_period = Q(messages__created_at__gte=start)
@@ -136,10 +142,11 @@ def _insights(days, cur, before, daily, by_channel, grid, accounts, autodm):
 
     leader = max(by_channel, key=by_channel.get)
     if by_channel[leader]:
-        out.append(('fa-brands fa-instagram' if leader == 'instagram' else 'fa-brands fa-whatsapp',
+        icon_map = {'instagram': 'fa-brands fa-instagram', 'whatsapp': 'fa-brands fa-whatsapp', 'facebook': 'fa-brands fa-facebook-messenger'}
+        out.append((icon_map.get(leader, 'fa-regular fa-comments'),
                     f"{leader.title()} brings {_pct(by_channel[leader], total)}% of your messages."))
 
-    day_totals = [i + w for i, w in zip(daily['instagram'], daily['whatsapp'])]
+    day_totals = [i + w + f for i, w, f in zip(daily['instagram'], daily['whatsapp'], daily['facebook'])]
     best = max(range(len(day_totals)), key=day_totals.__getitem__)
     best_day = datetime.fromisoformat(daily['days'][best]).strftime('%a, %d %b')
     out.append(('fa-regular fa-calendar', f"Busiest day was {best_day} with {day_totals[best]} messages."))

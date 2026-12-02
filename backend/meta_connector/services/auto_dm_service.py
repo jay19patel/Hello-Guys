@@ -67,6 +67,8 @@ class AutoDMService:
 
         if not rule.is_enabled:
             return log(AutoDMLog.STATUS_SKIPPED, "Auto-DM is off for this post.")
+        if contact.is_blocked:
+            return log(AutoDMLog.STATUS_SKIPPED, "Contact is blocked.")
         if not rule.matches(text):
             return log(AutoDMLog.STATUS_SKIPPED, "Comment has none of the keywords.")
         if AutoDMLog.objects.filter(platform_account=account, media_id=media_id, contact=contact,

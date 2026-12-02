@@ -94,7 +94,7 @@ def get_blog_post(slug: str) -> dict:
         "published_at": post.published_at,
         "views": post.views_count,
         "likes": post.likes_count,
-        "comments": post.comments.count(),
+        "comments": post.comments.filter(is_approved=True).count(),
         "content": post.content,
     }
 
@@ -147,7 +147,7 @@ def _confirm_draft(args: dict) -> str:
 @tool(requires_confirmation=True, confirm_prompt=_confirm_draft)
 def create_blog_draft(title: str, content: str, category: str = "Tutorial") -> dict:
     """Save a new blog post as an unpublished DRAFT. content is the full article in Markdown.
-    Needs the user's approval. The user publishes it later from the admin."""
+    Needs the user's approval. The user publishes it later from the CMS Studio."""
     _require("add", BlogPost)
     if not title.strip() or not content.strip():
         raise ToolError("title and content are required.")
@@ -158,7 +158,13 @@ def create_blog_draft(title: str, content: str, category: str = "Tutorial") -> d
     post = BlogPost.objects.create(
         title=title.strip()[:200], slug=slug, content=content, category=category.strip()[:60] or "Tutorial", is_published=False
     )
-    return {"slug": post.slug, "title": post.title, "is_published": False, "admin_url": f"/admin/cms/blogpost/{post.pk}/change/"}
+    return {
+        "slug": post.slug,
+        "title": post.title,
+        "is_published": False,
+        "studio_url": f"/cms/blog/{post.pk}/",
+        "admin_url": f"/cms/blog/{post.pk}/",
+    }
 
 
 @tool

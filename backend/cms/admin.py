@@ -200,8 +200,11 @@ class TechSkillAdmin(admin.ModelAdmin):
 
     @admin.display(description="Icon")
     def icon_preview(self, obj):
-        if obj.icon_url:
-            return format_html('<img src="{}" width="20" height="20" style="vertical-align:middle;" />', obj.icon_url)
+        from core.safety import safe_url
+
+        url = safe_url(obj.icon_url)
+        if url:
+            return format_html('<img src="{}" width="20" height="20" style="vertical-align:middle;" />', url)
         return "—"
 
 

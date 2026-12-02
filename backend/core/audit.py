@@ -1,7 +1,10 @@
 """Platform-wide audit logging helper usable by any app."""
 
+import ipaddress
 import logging
 from typing import Any
+
+from django.conf import settings
 
 from core.models import AuditLog
 from core.safety import safe_url
@@ -9,11 +12,27 @@ from core.safety import safe_url
 logger = logging.getLogger(__name__)
 
 
+def _valid_ip(raw: str) -> str | None:
+    candidate = (raw or "").strip()[:45]
+    if not candidate:
+        return None
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return None
+
+
 def _client_ip(request) -> str | None:
+    num_proxies = max(0, int(getattr(settings, "NUM_PROXIES", 0) or 0))
     xff = (request.META.get("HTTP_X_FORWARDED_FOR") or "").strip()
-    if xff:
-        return xff.split(",")[0].strip()[:45] or None
-    return (request.META.get("REMOTE_ADDR") or "").strip()[:45] or None
+    if xff and num_proxies > 0:
+        parts = [p.strip() for p in xff.split(",") if p.strip()]
+        if parts:
+            idx = max(0, len(parts) - num_proxies)
+            ip = _valid_ip(parts[idx])
+            if ip:
+                return ip
+    return _valid_ip(request.META.get("REMOTE_ADDR") or "")
 
 
 def log_event(

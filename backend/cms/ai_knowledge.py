@@ -45,7 +45,17 @@ class ProjectSource(KnowledgeSource):
         return obj.live_url
 
     def get_text(self, obj):
-        sections = [_lines(s.title, s.content) for s in obj.sections.all()]
+        sections = [
+            _lines(
+                s.title,
+                s.content,
+                " | ".join(str(h) for h in (s.headers or [])) if s.headers else "",
+                "\n".join(" | ".join(str(cell) for cell in row) for row in (s.rows or []) if isinstance(row, list))
+                if s.rows
+                else "",
+            )
+            for s in obj.sections.all()
+        ]
         return _lines(
             obj.subtitle,
             f"Category: {obj.category} | Client: {obj.client} | Status: {obj.status}",

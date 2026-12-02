@@ -61,6 +61,12 @@ class ApprovalActionView(RoleRequiredMixin, View):
             return redirect(next_url)
 
         if action == 'approve':
+            if item.contact.is_blocked:
+                messages.error(request, "Contact is blocked.")
+                return redirect(next_url)
+            if not item.platform_account.is_active:
+                messages.error(request, "Platform account is inactive.")
+                return redirect(next_url)
             text = (request.POST.get('reply_text') or item.draft_text).strip()
             if not text:
                 messages.error(request, "Reply text cannot be empty.")
@@ -69,16 +75,22 @@ class ApprovalActionView(RoleRequiredMixin, View):
             if len(text) > limit:
                 messages.error(request, f"Reply is too long for {item.platform_account.get_platform_display()} ({len(text)}/{limit} characters).")
                 return redirect(next_url)
+            # Recover stale 'sending' rows older than 5 minutes before CAS claim.
+            stale_cutoff = timezone.now() - timezone.timedelta(minutes=5)
+            PendingAIReply.objects.filter(
+                pk=item.pk, status=PendingAIReply.STATUS_SENDING, reviewed_at__lt=stale_cutoff
+            ).update(status=PendingAIReply.STATUS_FAILED, error="Previous send attempt timed out.")
             # Compare-and-set claim so a double click / second agent cannot send twice.
+            now = timezone.now()
             claimed = PendingAIReply.objects.filter(
                 pk=item.pk, status__in=(PendingAIReply.STATUS_PENDING, PendingAIReply.STATUS_FAILED),
-            ).update(status=PendingAIReply.STATUS_SENDING)
+            ).update(status=PendingAIReply.STATUS_SENDING, reviewed_by=request.user, reviewed_at=now)
             if not claimed:
                 messages.info(request, "This AI draft was already reviewed.")
                 return redirect(next_url)
             item.edited_text = text if text != item.draft_text else ''
             item.reviewed_by = request.user
-            item.reviewed_at = timezone.now()
+            item.reviewed_at = now
             try:
                 sent_msg = send_message(item.contact, text, sent_by=request.user)
                 item.status = PendingAIReply.STATUS_APPROVED

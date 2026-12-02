@@ -135,15 +135,21 @@ class AgentRunner:
     def _resume(self) -> None:
         questions = self.run.questions or []
         answers = self.run.answers or {}
-        denied = False
+        decisions = {q["key"]: str(answers.get(q["key"], "deny")).strip() for q in questions}
+        denied = any(ans.lower() == "deny" for ans in decisions.values())
         with self._ctx():
             for q in questions:
-                answer = str(answers.get(q["key"], "deny")).strip()
-                if answer.lower() == "approve":
-                    content = self._approved(q)
-                elif answer.lower() == "deny":
-                    content, denied = DENIED, True
+                answer = decisions[q["key"]]
+                if answer.lower() == "deny":
+                    content = DENIED
                     self.events.publish("tool_end", {"id": q["key"], "name": q["tool"], "denied": True})
+                elif answer.lower() == "approve":
+                    if denied:
+                        # Avoid partial irreversible side effects when another action in the batch was denied.
+                        content = json.dumps({"status": "cancelled", "message": "Skipped because another action was denied."})
+                        self.events.publish("tool_end", {"id": q["key"], "name": q["tool"], "denied": True})
+                    else:
+                        content = self._approved(q)
                 else:
                     content = json.dumps(
                         {
@@ -156,7 +162,13 @@ class AgentRunner:
                     self.events.publish("tool_end", {"id": q["key"], "name": q["tool"], "redirected": True})
                 self._save_tool(q["key"], q["tool"], content)
         Run.objects.filter(pk=self.run.pk).update(questions=None, answers=None)
-        if denied:  # the user rejected an action: end the turn without another model call
+        if denied:  # the user rejected an action: close turn cleanly without dangling tool rows
+            Message.objects.create(
+                thread=self.thread,
+                run=self.run,
+                role=Message.Role.ASSISTANT,
+                content="Understood — I cancelled the declined action.",
+            )
             return self._finish(None)
         self._loop(self._prompt())
 

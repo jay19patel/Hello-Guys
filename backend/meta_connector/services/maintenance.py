@@ -1,5 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
 import logging
-import threading
 from datetime import timedelta
 from django.apps import apps
 from django.db import connection
@@ -36,6 +36,9 @@ STUCK_AFTER = timedelta(minutes=2)
 SIGNATURE_ALERT_WINDOW = timedelta(hours=24)
 
 
+_WEBHOOK_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="webhook")
+
+
 def process_in_background(webhook_log_id: int) -> None:
     from meta_connector.services.webhook_processor import process_webhook_payload
 
@@ -55,7 +58,7 @@ def process_in_background(webhook_log_id: int) -> None:
             logger.exception("Background processing of WebhookLog #%s crashed", webhook_log_id)
         finally:
             connection.close()  # threads get their own DB connection; close it
-    threading.Thread(target=run, daemon=True, name=f"webhook-{webhook_log_id}").start()
+    _WEBHOOK_POOL.submit(run)
 
 
 def problem_webhooks():

@@ -38,8 +38,13 @@ def visitor_replied(sender, thread, message, **kwargs):
 
 @receiver(post_save, sender=Meeting, dispatch_uid="crm_meeting_auto_brief")
 def create_brief_on_meeting_schedule(sender, instance, created=False, raw=False, **kwargs):
-    """Automatically generate a Meeting Prep brief whenever a new CRM meeting is scheduled."""
+    """Automatically generate a Meeting Prep brief whenever a new upcoming CRM meeting is scheduled."""
     if not created or raw:
+        return
+    from datetime import timedelta
+    from django.utils import timezone
+
+    if instance.end_at and instance.end_at < timezone.now() - timedelta(hours=2):
         return
     try:
         from core.briefs import create_meeting_prep

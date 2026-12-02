@@ -32,8 +32,13 @@ class AutoDMRule(models.Model):
         return f"{self.platform_account.display_name} - {self.media_id or 'Default'}"
 
     def matches(self, text: str) -> bool:
+        import re
+
         words = [k.strip().lower() for k in self.keywords.split(',') if k.strip()]
-        return not words or any(w in (text or '').lower() for w in words)
+        if not words:
+            return True
+        haystack = (text or '').lower()
+        return any(re.search(rf'(?<!\w){re.escape(w)}(?!\w)', haystack) for w in words)
 
 
 class AutoDMLog(models.Model):

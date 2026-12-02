@@ -25,3 +25,20 @@ redis>=5.2.0
 
 # Scheduling (triggers)
 croniter>=5.0.0
+
+# Google Workspace
+google-api-python-client>=2.202.0
+google-auth>=2.63.1
+google-auth-oauthlib>=1.5.0
+httplib2>=0.32.1
+
+# Voice & LiveKit Meeting Agent
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+groq>=0.11.0
+edge-tts>=7.0.0
+livekit-api>=1.0.0
+livekit-agents>=1.0.0
+livekit-plugins-openai>=1.0.0
+livekit-plugins-silero>=1.0.0
+python-multipart>=0.0.12

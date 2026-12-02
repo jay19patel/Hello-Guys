@@ -87,7 +87,8 @@ def match_customer(*, email: str = "", phone: str = "", instagram_username: str 
 
 @transaction.atomic
 def get_or_create_customer(*, name: str, email: str = "", phone: str = "", instagram_username: str = "",
-                           company: str = "", notes: str = "", contact=None, source: str = Source.MANUAL, created_by=None) -> Customer:
+                           company: str = "", notes: str = "", contact=None, source: str = Source.MANUAL, created_by=None,
+                           allow_backfill: bool = True) -> Customer:
     """One person = one customer across channels: reuse the customer with the same email, phone, Instagram handle
     or inbox contact (filling in details they lacked), else create one. Links the inbox contact for messaging."""
     ig = (instagram_username or (getattr(contact, "username", "") if contact else "")).strip().lstrip("@")[:100]
@@ -122,7 +123,7 @@ def get_or_create_customer(*, name: str, email: str = "", phone: str = "", insta
             except Exception:
                 logger.exception("Could not notify staff about customer %s", customer.pk)
         transaction.on_commit(_notify_new_customer)
-    elif missing := [field for field, value in details.items() if value and not getattr(customer, field)]:
+    elif allow_backfill and (missing := [field for field, value in details.items() if value and not getattr(customer, field)]):
         for field in missing:
             setattr(customer, field, details[field])
         customer.save(update_fields=[*missing, "updated_at"])
@@ -142,7 +143,7 @@ def default_staff_assignee():
 def create_opportunity(*, title: str, customer: Customer | None = None, name: str = "", email: str = "",
                        phone: str = "", company: str = "", details: str = "", service=None, services_list=None,
                        source: str = Source.MANUAL, form_type: str = "", thread=None, contact=None,
-                       created_by=None, default_followup: bool = True) -> Opportunity:
+                       created_by=None, default_followup: bool = True, allow_backfill: bool = True) -> Opportunity:
     """Record what a customer is interested in and alert the team.
 
     Pass `customer`, or the person's details (name, email, phone, or the chat `thread`) to find or create them.
@@ -152,7 +153,8 @@ def create_opportunity(*, title: str, customer: Customer | None = None, name: st
         contact = contact or contact_for_thread(thread)
     if customer is None:
         customer = get_or_create_customer(name=name, email=email, phone=phone, company=company, notes=details,
-                                          contact=contact, source=source, created_by=created_by)
+                                          contact=contact, source=source, created_by=created_by,
+                                          allow_backfill=allow_backfill)
     extra_services = list(services_list or [])
     primary_service = service or (extra_services[0] if extra_services else None)
     opportunity = Opportunity.objects.create(

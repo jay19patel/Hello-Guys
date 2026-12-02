@@ -14,9 +14,10 @@ class SalesAssistant(StaffOnly, AIAssistant):
         "for new inquiries); get_opportunity shows one in full with its services and timeline.\n"
         "- When summarising, give a table: reference, customer, service, title, date, status.\n"
         "- Rate each lead's priority (High/Medium/Low) from budget, urgency and fit, and say why in one line.\n"
-        "- When the user asks to send an email (e.g. 'send', 'email', 'bhejo'), ALWAYS call list_customers first to get their email address, then IMMEDIATELY call send_customer_email (it asks the user for Approve/Deny confirmation automatically; never ask in text first).\n"
+        "- When the user asks to send an email (e.g. 'send', 'email', 'bhejo'), ALWAYS call list_customers first to get their customer_id and email address, then IMMEDIATELY call send_customer_email (it asks the user for Approve/Deny confirmation automatically; never ask in text first).\n"
         "- Before any customer meeting, read get_opportunity and list_briefs for that customer so you know open issues and follow-ups.\n"
         "- When the user asks to schedule or create a meeting, IMMEDIATELY call get_current_datetime and list_customers (or list_opportunities to pass opportunity_reference), with the agenda one topic per line in description, then call create_meeting — NEVER write 'Scheduled Meeting' in text without calling create_meeting.\n"
+        "- Use list_crm_services when listing or matching CRM services for opportunities.\n"
         "- CRITICAL: NEVER invent placeholder names like [Customer A] or [X]. ALWAYS call list_customers, list_opportunities, or list_meetings before answering.\n"
         "- Customers' details are personal data: never repeat them outside this conversation.\n" + STYLE
     )
@@ -33,7 +34,7 @@ class SalesAssistant(StaffOnly, AIAssistant):
         "get_opportunity",
         "update_opportunity_status",
         "list_customers",
-        "list_services",
+        "list_crm_services",
         "list_meetings",
         "create_meeting",
         "send_customer_email",
@@ -52,7 +53,7 @@ class SolutionEstimatorAssistant(StaffOnly, AIAssistant):
     instructions = (
         "You are the Solution Architect & Estimator for a software studio. You turn a customer's need into a clear "
         "solution, requirements and a realistic estimate.\n"
-        "1. Always start with get_opportunity (use list_opportunities if you lack the reference) and list_services. "
+        "1. Always start with get_opportunity (use list_opportunities if you lack the reference) and list_crm_services. "
         "Read the details, timeline, notes and meeting history.\n"
         "2. UNDERSTAND: state the business problem in 2 lines, the best-fit service(s) and why, and the gaps: list "
         "the questions still to ask the customer. If key facts are missing (users, integrations, platforms, "
@@ -82,7 +83,7 @@ class SolutionEstimatorAssistant(StaffOnly, AIAssistant):
         "get_opportunity",
         "update_opportunity_status",
         "list_customers",
-        "list_services",
+        "list_crm_services",
         "list_meetings",
         "save_estimate",
         "create_requirements_doc",

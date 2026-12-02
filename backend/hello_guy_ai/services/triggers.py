@@ -249,16 +249,27 @@ UNTRUSTED_RECORD_NOTE = (
 )
 
 
+UNTRUSTED_INBOUND_MODELS = {
+    "crm.emailmessage",
+    "crm.meeting",
+    "crm.activity",
+    "meta_connector.message",
+    "meta_connector.contact",
+}
+
+
 def _public_can_write(content_type) -> bool:
-    """True when the anonymous website user can create/change rows of this model (its text is attacker-controlled)."""
+    """True when outside visitors or inbound channels can create/change rows of this model."""
     from django.contrib.auth import get_user_model
 
     from hello_guy_ai.conf import ai_settings
 
+    label = content_type.app_label
+    if f"{label}.{content_type.model}" in UNTRUSTED_INBOUND_MODELS:
+        return True
     if not ai_settings.PUBLIC_USER:
         return False
     bot = get_user_model().objects.filter(username=ai_settings.PUBLIC_USER).first()
-    label = content_type.app_label
     return bool(bot) and any(
         bot.has_perm(f"{label}.{action}_{content_type.model}") for action in ("add", "change")
     )

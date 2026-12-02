@@ -63,10 +63,18 @@ def create_follow_up(
         raise ToolError("Give the follow-up a title.")
 
     if not is_staff:
-        # Public website visitors: one follow-up per run, no arbitrary channels, no priority escalation.
+        # Public website visitors: respect inquiries maintenance, one follow-up per run, no custom channels/priority.
+        from cms.views import check_maintenance
         from hello_guy_ai.models import Message
 
-        if ctx.run_id and Message.objects.filter(run_id=ctx.run_id, name="create_follow_up").exists():
+        if check_maintenance("inquiries") is not None:
+            raise ToolError("Inquiry intake is currently paused for maintenance.")
+        if (
+            ctx.run_id
+            and Message.objects.filter(run_id=ctx.run_id, name="create_follow_up")
+            .exclude(content__startswith="Error:")
+            .exists()
+        ):
             raise ToolError("A follow-up was already created in this reply. Do not create another one.")
         priority = "normal"
         channel = (
@@ -77,12 +85,13 @@ def create_follow_up(
     tz = zone(ctx.timezone)
     now = timezone.now()
     due_str = (due_at or "").strip()
+    date_part = due_str.split("T", 1)[0].split(" ", 1)[0] if due_str else ""
     day_before = False
     if due_str:
         date_only = ("T" not in due_str and " " not in due_str) or not time_specified
         try:
             if date_only:
-                parsed_due, day_before = resolve_requested_slot(date_str=due_str.split("T")[0], tz=tz, now=now)
+                parsed_due, day_before = resolve_requested_slot(date_str=date_part, tz=tz, now=now)
             else:
                 parsed_due = plan(due_at=due_str, recurrence=None, tz=tz, now=now)
         except ValueError as exc:
@@ -94,7 +103,7 @@ def create_follow_up(
 
     clean_note = (note or "").strip()
     if day_before and "time" not in clean_note.lower():
-        clean_note = f"No time specified for {due_str.split('T')[0]} — follow up to confirm preferred time. {clean_note}".strip()
+        clean_note = f"No time specified for {date_part} — follow up to confirm preferred time. {clean_note}".strip()
 
     assigned_to = user if is_staff else (default_staff_assignee() or user)
     customer, opportunity = _resolve_crm_target(ctx, opportunity_reference) if is_staff else (None, None)
@@ -209,7 +218,9 @@ def save_brief(
     target_obj = None
     if (target_model or "").strip() and (target_id or "").strip():
         try:
-            target_obj = core_briefs.resolve_target(target_model, target_id)
+            target_obj = core_briefs.resolve_target(target_model, target_id, user=user)
+        except PermissionError as exc:
+            raise ToolError(str(exc)) from None
         except Exception as exc:
             raise ToolError(f"Could not resolve target record: {exc}") from None
     elif (opportunity_reference or "").strip():
@@ -260,11 +271,27 @@ def list_briefs(
         qs = qs.filter(app_scope=app_scope.strip())
     if (target_model or "").strip() and (target_id or "").strip():
         try:
-            obj = core_briefs.resolve_target(target_model, target_id)
+            obj = core_briefs.resolve_target(target_model, target_id, user=user)
             rows = list(core_briefs.briefs_for(obj, limit=max(1, min(int(limit), 25))))
+        except PermissionError as exc:
+            raise ToolError(str(exc)) from None
         except Exception:
             rows = []
     else:
+        if not getattr(user, "is_superuser", False):
+            from django.contrib.contenttypes.models import ContentType
+            from pms.models import Project, Task
+
+            visible_proj_ids = [str(pk) for pk in Project.objects.visible_to(user).values_list("pk", flat=True)]
+            visible_task_ids = [
+                str(pk)
+                for pk in Task.objects.filter(project_id__in=Project.objects.visible_to(user).values("pk")).values_list("pk", flat=True)
+            ]
+            proj_ct = ContentType.objects.get_for_model(Project)
+            task_ct = ContentType.objects.get_for_model(Task)
+            qs = qs.exclude(Q(target_content_type=proj_ct) & ~Q(target_object_id__in=visible_proj_ids)).exclude(
+                Q(target_content_type=task_ct) & ~Q(target_object_id__in=visible_task_ids)
+            )
         rows = list(qs[: max(1, min(int(limit), 25))])
 
     return [

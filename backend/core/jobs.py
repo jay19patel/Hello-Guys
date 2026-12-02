@@ -205,7 +205,8 @@ def inspect_queues() -> dict[str, Any]:
         try:
             pending = int(r.llen(f"dramatiq:{q}") or 0)
             delayed = int(r.llen(f"dramatiq:{q}.DQ") or 0)
-            failed = int(r.llen(f"dramatiq:{q}.XQ") or 0)
+            # Dramatiq stores dead-letter messages (.XQ) in a Sorted Set, not a List.
+            failed = int(r.zcard(f"dramatiq:{q}.XQ") or 0)
         except Exception:
             pending = delayed = failed = 0
         queues.append({
@@ -240,13 +241,20 @@ def scheduled_jobs_status() -> list[dict[str, Any]]:
     )
 
     sched_hb = get_heartbeat("hello_guy_scheduler", r)
-    leader_active = bool(r and r.exists("hello_guy_ai:scheduler:leader"))
+    try:
+        leader_active = bool(r and r.exists("hello_guy_ai:scheduler:leader"))
+    except Exception:
+        leader_active = False
+    try:
+        sched_recent = bool(sched_hb and now - sched_hb < timedelta(minutes=2))
+    except TypeError:
+        sched_recent = False
     rows.append({
         "key": "due_followups",
         "name": "Due Follow-ups Notifier",
         "schedule": "Every 15s (hello_guy_scheduler)",
         "category": "Core",
-        "active": leader_active or bool(sched_hb and now - sched_hb < timedelta(minutes=2)),
+        "active": leader_active or sched_recent,
         "last_run": sched_hb or last_runs.get("due_followups"),
         "summary": f"{FollowUp.objects.filter(status=FollowUp.Status.PENDING, due_at__lte=now, notified_at__isnull=True).count()} due awaiting alert",
         "can_run": True,
@@ -375,9 +383,13 @@ def run_scheduled_job(key: str, *, request_or_user=None) -> str:
         reconcile_knowledge.send()
         msg = "Queued AI Knowledge reconcile job."
     elif key.startswith("trigger:"):
-        tid = int(key.split(":", 1)[1])
+        from core.safety import int_or
+        from hello_guy_ai.models import Trigger
         from hello_guy_ai.tasks.actors import fire_trigger
 
+        tid = int_or(key.split(":", 1)[1], 0)
+        if not tid or not Trigger.objects.filter(pk=tid).exists():
+            raise ValueError(f"Unknown scheduled trigger: {key}")
         fire_trigger.send(tid)
         msg = f"Queued scheduled AI trigger #{tid}."
     else:
@@ -396,8 +408,11 @@ def run_scheduled_job(key: str, *, request_or_user=None) -> str:
 
 def _file_mb(path: Path) -> float | None:
     try:
-        if path.exists():
+        if path.is_file():
             return round(path.stat().st_size / (1024 * 1024), 2)
+        if path.is_dir():
+            total = sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
+            return round(total / (1024 * 1024), 2)
     except OSError:
         pass
     return None
@@ -419,42 +434,52 @@ def system_health_snapshot() -> dict[str, Any]:
         db_ok = False
     db_ms = round((time.monotonic() - t0) * 1000, 1)
 
-    db_path = Path(str(settings.DATABASES["default"].get("NAME", "")))
-    db_mb = _file_mb(db_path)
+    engine_name = str(settings.DATABASES["default"].get("ENGINE", ""))
+    db_path = Path(str(settings.DATABASES["default"].get("NAME", ""))) if "sqlite" in engine_name else None
+    db_mb = _file_mb(db_path) if db_path else None
     wal_mb = _file_mb(Path(f"{db_path}-wal")) if db_path else None
 
     queues_info = inspect_queues()
     r = _redis_client()
     sched_hb = get_heartbeat("hello_guy_scheduler", r)
-    sched_ok = bool(r and r.exists("hello_guy_ai:scheduler:leader")) or bool(
-        sched_hb and timezone.now() - sched_hb < timedelta(minutes=2)
-    )
+    try:
+        leader_exists = bool(r and r.exists("hello_guy_ai:scheduler:leader"))
+    except Exception:
+        leader_exists = False
+    try:
+        sched_recent = bool(sched_hb and timezone.now() - sched_hb < timedelta(minutes=2))
+    except TypeError:
+        sched_recent = False
+    sched_ok = leader_exists or sched_recent
     google_hb = get_heartbeat("google_sync", r)
 
-    chat_model = LLMModel.objects.filter(kind=LLMModel.Kind.CHAT, enabled=True, is_default=True).first()
-    embed_model = LLMModel.objects.filter(kind=LLMModel.Kind.EMBEDDING, enabled=True, is_default=True).first()
-    g_acc = GoogleAccount.get_solo()
-    failed_webhooks = problem_webhooks().count()
-    failed_docs = Document.objects.filter(status=Document.Status.FAILED).count()
-    active_runs = Run.objects.filter(status__in=[Run.Status.RUNNING, Run.Status.PAUSED]).count()
-    failed_jobs_24h = JobRunLog.objects.filter(
-        status=JobRunLog.Status.FAILED,
-        started_at__gte=timezone.now() - timedelta(hours=24),
-    ).count()
+    chat_model = embed_model = g_acc = None
+    failed_webhooks = failed_docs = active_runs = failed_jobs_24h = 0
+    if db_ok:
+        chat_model = LLMModel.objects.filter(kind=LLMModel.Kind.CHAT, enabled=True, is_default=True).first()
+        embed_model = LLMModel.objects.filter(kind=LLMModel.Kind.EMBEDDING, enabled=True, is_default=True).first()
+        g_acc = GoogleAccount.get_solo()
+        failed_webhooks = problem_webhooks().count()
+        failed_docs = Document.objects.filter(status=Document.Status.FAILED).count()
+        active_runs = Run.objects.filter(status__in=[Run.Status.RUNNING, Run.Status.PAUSED]).count()
+        failed_jobs_24h = JobRunLog.objects.filter(
+            status=JobRunLog.Status.FAILED,
+            started_at__gte=timezone.now() - timedelta(hours=24),
+        ).count()
 
     milvus_path = Path(settings.BASE_DIR) / "data" / "milvus.db"
-    milvus_mb = _file_mb(milvus_path) if milvus_path.is_file() else None
+    milvus_mb = _file_mb(milvus_path)
 
     return {
         "db": {"ok": db_ok, "latency_ms": db_ms, "size_mb": db_mb, "wal_mb": wal_mb},
         "redis": {"ok": queues_info["redis_ok"], "workers_online": queues_info["workers_online"]},
         "scheduler": {"ok": sched_ok, "last_tick": sched_hb},
         "google_sync": {
-            "ok": g_acc.is_connected and not g_acc.last_error,
+            "ok": bool(g_acc and g_acc.is_connected and not g_acc.last_error),
             "last_tick": google_hb,
-            "connected": g_acc.is_connected,
-            "email": g_acc.email,
-            "error": g_acc.last_error,
+            "connected": bool(g_acc and g_acc.is_connected),
+            "email": g_acc.email if g_acc else "",
+            "error": g_acc.last_error if g_acc else "Database unavailable",
         },
         "ai": {
             "chat_model": chat_model,

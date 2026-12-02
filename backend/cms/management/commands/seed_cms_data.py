@@ -185,14 +185,20 @@ class Command(BaseCommand):
                 # Ingest sections if present
                 sections = item.get("sections", [])
                 for s_idx, sec in enumerate(sections):
+                    title = sec.get("title") or sec.get("heading") or f"Section {s_idx + 1}"
+                    content = sec.get("content", "")
+                    if not content and sec.get("items"):
+                        content = "\n".join(f"- {item}" for item in sec.get("items", []))
                     ProjectSection.objects.update_or_create(
                         project=proj_obj,
-                        heading=sec.get("heading", f"Section {s_idx+1}"),
+                        title=title,
                         defaults={
                             "section_type": sec.get("type", "text"),
-                            "items": sec.get("items", []),
+                            "content": content,
+                            "headers": sec.get("headers", []),
+                            "rows": sec.get("rows", []),
                             "order": s_idx,
-                        }
+                        },
                     )
             self.stdout.write(f"  [OK] {len(proj_data)} Projects ingested.")
 

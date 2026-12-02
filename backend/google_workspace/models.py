@@ -51,11 +51,11 @@ class GoogleAccount(models.Model):
 
     @property
     def is_configured(self) -> bool:
-        return bool(self.client_id and self.client_secret_encrypted)
+        return bool(self.client_id and self.client_secret)
 
     @property
     def is_connected(self) -> bool:
-        return bool(self.refresh_token_encrypted)
+        return bool(self.refresh_token)
 
 
 class GoogleFile(models.Model):

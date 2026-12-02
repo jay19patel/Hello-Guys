@@ -32,7 +32,7 @@ class ContentWriterAssistant(StaffOnly, AIAssistant):
         "2. Write in a confident, practical, developer-friendly voice: a hook, clear H2/H3 sections, code where useful, "
         "and a short takeaway. 800-1500 words unless asked otherwise.\n"
         "3. Save work only with create_blog_draft (it stays unpublished and needs approval). Before calling it, "
-        "say in one sentence what you will save. Afterwards give the admin link.\n" + STYLE
+        "say in one sentence what you will save. Afterwards give the CMS Studio edit link.\n" + STYLE
     )
     suggestions = [
         "Suggest 5 new blog topics we haven't covered yet",
@@ -158,7 +158,7 @@ class WebsiteAssistant(AIAssistant):
         return super().can_run(user) and (user.is_staff or user.get_username() == ai_settings.PUBLIC_USER)
 
 
-class HelloGuyAssistant(AIAssistant):
+class HelloGuyAssistant(StaffOnly, AIAssistant):
     id = "hello_guy"
     name = "Hello Guy"
     show_in_list = False

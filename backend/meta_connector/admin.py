@@ -21,7 +21,8 @@ class PlatformAccountAdmin(admin.ModelAdmin):
     list_display = ('id', 'display_name', 'platform_badge', 'phone_number_id', 'instagram_id', 'is_active', 'ai_auto_reply', 'created_at')
     list_filter = ('platform', 'is_active', 'created_at')
     search_fields = ('display_name', 'phone_number_id', 'instagram_id')
-    readonly_fields = ('access_token_encrypted', 'created_at', 'updated_at')
+    exclude = ('access_token_encrypted',)
+    readonly_fields = ('created_at', 'updated_at')
 
     def platform_badge(self, obj):
         color = "#25D366" if obj.platform == 'whatsapp' else "#E1306C"
@@ -41,10 +42,13 @@ class ContactAdmin(admin.ModelAdmin):
     readonly_fields = ('first_seen', 'last_message_at', 'avatar_preview_large')
 
     def avatar_preview(self, obj):
-        if obj.profile_pic_url:
+        from core.safety import safe_url
+
+        pic_url = safe_url(obj.profile_pic_url)
+        if pic_url:
             return format_html(
                 '<img src="{}" style="width:32px; height:32px; border-radius:50%; object-fit:cover;" />',
-                obj.profile_pic_url
+                pic_url
             )
         initials = obj.get_avatar_initials()
         return format_html(
@@ -54,10 +58,13 @@ class ContactAdmin(admin.ModelAdmin):
     avatar_preview.short_description = "Avatar"
 
     def avatar_preview_large(self, obj):
-        if obj.profile_pic_url:
+        from core.safety import safe_url
+
+        pic_url = safe_url(obj.profile_pic_url)
+        if pic_url:
             return format_html(
                 '<img src="{}" style="width:120px; height:120px; border-radius:12px; object-fit:cover; box-shadow:0 2px 4px rgba(0,0,0,0.1);" />',
-                obj.profile_pic_url
+                pic_url
             )
         return "No profile picture"
     avatar_preview_large.short_description = "Profile Picture Preview"

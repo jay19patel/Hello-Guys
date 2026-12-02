@@ -241,7 +241,14 @@ MAX_EVENT_PAGES = 10
 
 
 def _event_time(value: dict) -> datetime | None:
-    return datetime.fromisoformat(value["dateTime"]) if value.get("dateTime") else None
+    if value.get("dateTime"):
+        return datetime.fromisoformat(value["dateTime"])
+    if value.get("date"):
+        from datetime import date as dt_date, time as dt_time
+
+        parsed_day = dt_date.fromisoformat(value["date"])
+        return timezone.make_aware(datetime.combine(parsed_day, dt_time.min), timezone.get_current_timezone())
+    return None
 
 
 def _extract_attendee_data(event: dict) -> tuple[dict[str, str], list[dict]]:
@@ -348,15 +355,20 @@ def pull_meeting(meeting, events=None, calendar_id: str | None = None, event: di
 
     changes, dirty = [], False
     if not event or event.get("status") == "cancelled":
-        meeting.status = Meeting.Status.CANCELLED
-        changes.append("cancelled in Google Calendar")
+        if meeting.status != Meeting.Status.CANCELLED:
+            meeting.status = Meeting.Status.CANCELLED
+            changes.append("cancelled in Google Calendar")
     else:
-        if event.get("updated") and datetime.fromisoformat(event["updated"]) <= meeting.updated_at:
+        watermark = meeting.last_synced_at or meeting.updated_at
+        if event.get("updated") and datetime.fromisoformat(event["updated"]) <= meeting.updated_at and (
+            not meeting.sync_error or datetime.fromisoformat(event["updated"]) <= watermark
+        ):
             return []
         changes, dirty = _apply_event_to_meeting(meeting, event)
 
     if changes or dirty:
         meeting.last_synced_at = timezone.now()
+        meeting.sync_error = ""
         meeting.save()
     if changes and meeting.customer_id:
         services.add_note(
@@ -375,7 +387,7 @@ def pull_meetings() -> int:
 
     meetings = (
         Meeting.objects.select_related("customer", "opportunity")
-        .filter(status=Meeting.Status.SCHEDULED, sync_error="", end_at__gte=timezone.now() - PULL_FROM)
+        .filter(status=Meeting.Status.SCHEDULED, end_at__gte=timezone.now() - PULL_FROM)
         .exclude(google_event_id="")
     )
     if not meetings:
@@ -447,13 +459,15 @@ def import_calendar_events(days_back: int = 1, days_ahead: int = 30) -> dict[str
             if matched_customer:
                 break
 
+        from django.conf import settings
+
         meeting = Meeting.objects.create(
             title=(event.get("summary") or "Untitled meeting")[:200],
             description=(event.get("description") or "")[:5000],
             customer=matched_customer,
             start_at=start,
             end_at=end,
-            timezone=event.get("start", {}).get("timeZone") or "Asia/Kolkata",
+            timezone=event.get("start", {}).get("timeZone") or getattr(settings, "TIME_ZONE", "UTC"),
             location=(event.get("location") or "")[:255],
             attendees=list(guests),
             guest_responses=guests,
@@ -489,18 +503,30 @@ def customer_folder(customer, files=None) -> str:
     from crm.models import Customer
 
     files = files or _service("drive", "v3").files()
-    with transaction.atomic():
-        account = GoogleAccount.objects.select_for_update().get(pk=GoogleAccount.get_solo().pk)
-        if not account.root_folder_id:
-            account.root_folder_id = _new_item(files, ROOT_FOLDER_NAME, GoogleFile.Kind.FOLDER, None)["id"]
-            account.save(update_fields=["root_folder_id"])
-        customer = Customer.objects.select_for_update().get(pk=customer.pk)
-        if not customer.drive_folder_id:
-            name = f"{customer.name} — {customer.company}" if customer.company else customer.name
-            folder = _new_item(files, name, GoogleFile.Kind.FOLDER, account.root_folder_id)
-            customer.drive_folder_id, customer.drive_folder_url = folder["id"], folder.get("webViewLink", "")
-            customer.save(update_fields=["drive_folder_id", "drive_folder_url", "updated_at"])
-        return customer.drive_folder_id
+    account = GoogleAccount.get_solo()
+    root_folder_id = account.root_folder_id
+    if not root_folder_id:
+        root_folder_id = _new_item(files, ROOT_FOLDER_NAME, GoogleFile.Kind.FOLDER, None)["id"]
+        with transaction.atomic():
+            locked = GoogleAccount.objects.select_for_update().get(pk=account.pk)
+            if not locked.root_folder_id:
+                locked.root_folder_id = root_folder_id
+                locked.save(update_fields=["root_folder_id"])
+            root_folder_id = locked.root_folder_id
+
+    customer.refresh_from_db(fields=["drive_folder_id", "drive_folder_url", "name", "company"])
+    if not customer.drive_folder_id:
+        name = f"{customer.name} — {customer.company}" if customer.company else customer.name
+        folder = _new_item(files, name, GoogleFile.Kind.FOLDER, root_folder_id)
+        with transaction.atomic():
+            locked_cust = Customer.objects.select_for_update().get(pk=customer.pk)
+            if not locked_cust.drive_folder_id:
+                locked_cust.drive_folder_id = folder["id"]
+                locked_cust.drive_folder_url = folder.get("webViewLink", "")
+                locked_cust.save(update_fields=["drive_folder_id", "drive_folder_url", "updated_at"])
+            customer.drive_folder_id = locked_cust.drive_folder_id
+            customer.drive_folder_url = locked_cust.drive_folder_url
+    return customer.drive_folder_id
 
 
 def create_file(customer, kind: str, name: str, user=None) -> GoogleFile:

@@ -64,8 +64,8 @@ def create_tree(project: Project, parent: Task | None, rows: list[dict]) -> list
                 hours = Decimal(str(raw_hours))
             except (InvalidOperation, ValueError):
                 raise ValidationError(f"Row {idx}: estimated hours must be a number.") from None
-            if hours < 0:
-                raise ValidationError(f"Row {idx}: estimated hours cannot be negative.")
+            if not hours.is_finite() or hours < 0:
+                raise ValidationError(f"Row {idx}: estimated hours must be a finite number >= 0.")
 
         row_parent = stack[level]
         if row_parent is not None and not row_parent.is_group:

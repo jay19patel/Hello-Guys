@@ -33,8 +33,8 @@ def _clean_milestones(milestones: list[dict]) -> list[dict]:
             hours = Decimal(str(m.get("hours") or 0))
         except (ValueError, InvalidOperation):
             raise ToolError(f"Milestone {i}: due_date must be YYYY-MM-DD and hours a number.") from None
-        if hours < 0:
-            raise ToolError(f"Milestone {i}: hours cannot be negative.")
+        if not hours.is_finite() or hours < 0:
+            raise ToolError(f"Milestone {i}: hours must be a finite non-negative number.")
         out.append({"title": title[:255], "description": str(m.get("description") or "")[:5000],
                     "due_date": due, "hours": hours})
     if len(out) > 20:
@@ -54,6 +54,8 @@ def start_project(reference: str, milestones: list[dict] | None = None) -> dict:
     milestones: [{"title", "description", "due_date": "YYYY-MM-DD", "hours"}], in delivery order; leave empty
     for four standard milestones. The team adds subtasks under each milestone themselves."""
     _require("add", Project)
+    _require("add", Task)
+    _require("view", Opportunity)
     opp = Opportunity.objects.select_related("customer").filter(reference=reference.strip()).first()
     if opp is None:
         raise ToolError(f"No opportunity {reference!r}. Call list_opportunities first.")
@@ -127,9 +129,17 @@ OPEN_STATUSES = (Task.Status.OPEN, Task.Status.WORKING, Task.Status.REVIEW)
 
 def _task(code_or_id: str) -> Task:
     """Task by id or code ("TASK-2026-00012" / "SUB-TASK-2026-00012"), only in projects the user can see."""
-    raw = str(code_or_id).strip().rsplit("-", 1)[-1]
+    import re
+
+    text = str(code_or_id).strip()
+    if text.isascii() and text.isdigit():
+        pk = int(text)
+    elif m := re.fullmatch(r"(?:SUB-)?TASK-\d{4}-(\d+)", text, re.IGNORECASE):
+        pk = int(m.group(1))
+    else:
+        raise ToolError(f"No task {code_or_id!r}. Pass a task ID or code like TASK-2026-00012.")
     visible = Project.objects.visible_to(current_context().user)
-    task = Task.objects.select_related("project", "assignee").filter(pk=int(raw) if raw.isdigit() else 0, project__in=visible).first()
+    task = Task.objects.select_related("project", "assignee").filter(pk=pk, project__in=visible).first()
     if task is None:
         raise ToolError(f"No task {code_or_id!r}. Call list_tasks or get_project first.")
     return task
@@ -140,14 +150,14 @@ def _user(name: str):
     from django.db.models import Q
 
     name = name.strip()
-    found = list(get_user_model().objects.filter(is_active=True).filter(
+    found = list(get_user_model().objects.filter(is_active=True, is_staff=True).filter(
         Q(username__iexact=name) | Q(first_name__iexact=name) | Q(email__iexact=name))[:2])
     if len(found) != 1:
         raise ToolError(f"Team member {name!r} not found (or ambiguous). Use their username.")
     return found[0]
 
 
-def _health(project: Project, today: date) -> dict:
+def _health(project: Project, today: date, *, preloaded_fus: list | None = None) -> dict:
     from core.models import FollowUp
 
     tasks = list(project.tasks.select_related("assignee"))
@@ -163,15 +173,19 @@ def _health(project: Project, today: date) -> dict:
     over_hours = [t for t in tasks if t.expected_hours and t.actual_hours > t.expected_hours]
     soon = [t for t in tasks if t.parent_id is None and t.status in OPEN_STATUSES and t.due_date
             and today <= t.due_date <= today + timedelta(days=7)]
-    customer_fus = list(FollowUp.objects.filter(customer_id=project.customer_id, status=FollowUp.Status.PENDING)
-                        .order_by("due_at")[:5]) if project.customer_id else []
+    if preloaded_fus is not None:
+        customer_fus = preloaded_fus[:5]
+    else:
+        customer_fus = list(FollowUp.objects.filter(customer_id=project.customer_id, status=FollowUp.Status.PENDING)
+                            .order_by("due_at")[:5]) if project.customer_id else []
 
     issues = []
     if project.due_date and project.due_date < today and project.status == Project.Status.ACTIVE:
         issues.append(f"Project is past its due date ({project.due_date:%d %b}).")
     elif project.due_date and live:
         days_left = (project.due_date - today).days
-        total_days = max(1, (project.due_date - (project.start_date or project.created_at.date())).days)
+        start_d = project.start_date or timezone.localdate(project.created_at)
+        total_days = max(1, (project.due_date - start_d).days)
         expected = round(100 * (1 - days_left / total_days))
         if expected - progress >= 20:
             issues.append(f"Behind schedule: {progress}% done but {expected}% of the time has passed ({days_left} days left).")
@@ -201,10 +215,19 @@ def project_health(project_id: int = 0) -> list[dict]:
     """Status report with ISSUES for one project (project_id) or every active project (0): progress, schedule
     vs time passed, overdue tasks, tasks waiting for review, over-estimate hours, unassigned/undated tasks,
     milestones due in 7 days and the customer's pending follow-ups."""
+    from core.models import FollowUp
+
     _require("view", Project)
-    qs = Project.objects.visible_to(current_context().user).select_related("customer")
+    qs = Project.objects.visible_to(current_context().user).select_related("customer").prefetch_related("tasks__assignee")
     qs = qs.filter(pk=project_id) if project_id else qs.filter(status=Project.Status.ACTIVE)
-    rows = [_health(p, timezone.localdate()) for p in qs[:20]]
+    projects = list(qs[:20])
+    cust_ids = {p.customer_id for p in projects if p.customer_id}
+    fus_by_cust: dict[int, list] = {}
+    if cust_ids:
+        for fu in FollowUp.objects.filter(customer_id__in=cust_ids, status=FollowUp.Status.PENDING).order_by("due_at"):
+            fus_by_cust.setdefault(fu.customer_id, []).append(fu)
+    today = timezone.localdate()
+    rows = [_health(p, today, preloaded_fus=fus_by_cust.get(p.customer_id, [])) for p in projects]
     if project_id and not rows:
         raise ToolError(f"No project #{project_id}. Call list_projects first.")
     return rows
@@ -266,9 +289,14 @@ def create_task(
     if parent and parent.project_id != project.pk:
         raise ToolError("That milestone belongs to another project.")
     [m] = _clean_milestones([{"title": title, "description": description, "due_date": due_date, "hours": hours}])
-    task = Task.objects.create(project=project, parent=parent, title=m["title"], description=m["description"],
-                               due_date=m["due_date"], expected_hours=m["hours"], priority=priority,
-                               assignee=_user(assignee) if assignee.strip() else None)
+    task = Task(project=project, parent=parent, title=m["title"], description=m["description"],
+                due_date=m["due_date"], expected_hours=m["hours"], priority=priority,
+                assignee=_user(assignee) if assignee.strip() else None)
+    try:
+        task.full_clean()
+    except Exception as exc:
+        raise ToolError(f"Invalid task: {exc}") from None
+    task.save()
     if parent and not parent.is_group:
         parent.is_group = True
         parent.save(update_fields=["is_group", "updated_at"])
@@ -276,7 +304,11 @@ def create_task(
 
 
 def _confirm_update_task(args: dict) -> str:
-    changes = ", ".join(f"{k} → {args[k]}" for k in ("status", "assignee", "due_date", "actual_hours", "priority") if args.get(k))
+    changes = ", ".join(
+        f"{k} → {args[k]}"
+        for k in ("status", "assignee", "due_date", "actual_hours", "priority")
+        if (args.get(k) not in ("", None) and not (k == "actual_hours" and float(args[k]) < 0))
+    )
     return f"Update task {args.get('task')}: {changes or 'no changes'}?"
 
 
@@ -286,7 +318,7 @@ def update_task(
     status: Literal["", "open", "working", "review", "done", "cancelled"] = "",
     assignee: str = "",
     due_date: str = "",
-    actual_hours: float = -1,
+    actual_hours: float | None = None,
     priority: Literal["", "low", "medium", "high", "urgent"] = "",
 ) -> dict:
     """Change a task's status, assignee (username), due date (YYYY-MM-DD), hours spent or priority.
@@ -306,14 +338,21 @@ def update_task(
         except ValueError:
             raise ToolError("due_date must be YYYY-MM-DD.") from None
         fields.append("due_date")
-    if actual_hours >= 0:
-        t.actual_hours = Decimal(str(actual_hours))
+    if actual_hours is not None and actual_hours >= 0:
+        dec_hours = Decimal(str(actual_hours))
+        if not dec_hours.is_finite():
+            raise ToolError("actual_hours must be finite.")
+        t.actual_hours = dec_hours
         fields.append("actual_hours")
     if priority:
         t.priority = priority
         fields.append("priority")
     if not fields:
         raise ToolError("Nothing to change.")
+    try:
+        t.full_clean()
+    except Exception as exc:
+        raise ToolError(f"Invalid task update: {exc}") from None
     t.save(update_fields=[*fields, "updated_at"])
     return {"code": t.code, "title": t.title, "status": t.status,
             "assignee": t.assignee.get_username() if t.assignee else None,

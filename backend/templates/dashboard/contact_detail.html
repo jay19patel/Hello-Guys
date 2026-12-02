@@ -1,5 +1,5 @@
 {% extends "dashboard/base.html" %}
-{% load humanize %}
+{% load humanize core_safety %}
 {% block title %}{{ contact.name|default:contact.username|default:contact.platform_user_id }} · Hello Guys{% endblock %}
 
 {% block content %}
@@ -11,7 +11,7 @@
     <div class="card p-5 flex flex-col sm:flex-row sm:items-center gap-4">
         <span class="relative w-16 h-16 shrink-0">
             <span class="w-16 h-16 rounded-full bg-subtle border border-line text-[20px] font-semibold flex items-center justify-center">{{ contact.get_avatar_initials }}</span>
-            {% if contact.profile_pic_url %}<img src="{{ contact.profile_pic_url }}" referrerpolicy="no-referrer" alt="" class="absolute inset-0 w-16 h-16 rounded-full object-cover bg-subtle" onerror="this.remove()">{% endif %}
+            {% with safe_pic=contact.profile_pic_url|safe_url %}{% if safe_pic %}<img src="{{ safe_pic }}" referrerpolicy="no-referrer" alt="" class="absolute inset-0 w-16 h-16 rounded-full object-cover bg-subtle" onerror="this.remove()">{% endif %}{% endwith %}
             <span class="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-surface border border-line flex items-center justify-center shadow-soft">
                 <i class="fa-brands {% if is_wa %}fa-whatsapp text-wa{% else %}fa-instagram text-ig{% endif %} text-[14px]"></i>
             </span>
@@ -84,9 +84,10 @@
                 {% else %}
                 <li data-key="m{{ msg.pk }}" class="flex justify-start">
                     <div class="max-w-[85%] sm:max-w-[70%] rounded-2xl rounded-bl-md bg-surface border border-line px-4 py-2.5 flex flex-col gap-1 shadow-soft">
-                        {% if msg.media_url and msg.message_type == 'image' or msg.media_url and msg.message_type == 'sticker' %}
-                        <a href="{{ msg.media_url }}" target="_blank" rel="noopener" class="block -mx-2 -mt-0.5">
-                            <img src="{{ msg.media_url }}" referrerpolicy="no-referrer" loading="lazy" alt="Image from {{ display }}"
+                        {% with safe_media=msg.media_url|safe_url %}
+                        {% if safe_media and msg.message_type == 'image' or safe_media and msg.message_type == 'sticker' %}
+                        <a href="{{ safe_media }}" target="_blank" rel="noopener noreferrer" class="block -mx-2 -mt-0.5">
+                            <img src="{{ safe_media }}" referrerpolicy="no-referrer" loading="lazy" alt="Image from {{ display }}"
                                  class="rounded-xl max-h-72 w-auto object-cover bg-subtle" onerror="this.parentElement.replaceWith(Object.assign(document.createElement('span'), {className: 'italic text-muted', textContent: 'Image no longer available'}))">
                         </a>
                         {% if msg.message_text %}<p class="whitespace-pre-line break-words">{{ msg.message_text }}</p>{% endif %}
@@ -97,8 +98,9 @@
                             <i class="fa-regular {% if msg.message_type == 'image' or msg.message_type == 'sticker' %}fa-image{% elif msg.message_type == 'video' %}fa-file-video{% elif msg.message_type == 'audio' %}fa-file-audio{% elif msg.message_type == 'document' %}fa-file-lines{% elif msg.message_type == 'location' %}fa-map{% elif msg.message_type == 'reaction' %}fa-face-smile{% else %}fa-file{% endif %}"></i>
                             {{ msg.get_message_type_display }}{% if msg.caption %}: {{ msg.caption }}{% endif %}
                         </p>
-                        {% if msg.media_url %}<a href="{{ msg.media_url }}" target="_blank" rel="noopener" class="text-[13px] text-accent hover:underline">Open attachment</a>{% endif %}
+                        {% if safe_media %}<a href="{{ safe_media }}" target="_blank" rel="noopener noreferrer" class="text-[13px] text-accent hover:underline">Open attachment</a>{% endif %}
                         {% endif %}
+                        {% endwith %}
                         <time class="text-[11px] text-muted self-end" datetime="{{ msg.created_at|date:'c' }}">{{ msg.created_at|date:"g:i A" }}</time>
                     </div>
                 </li>

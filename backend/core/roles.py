@@ -29,6 +29,7 @@ WORK_APPS = ("crm", "pms", "core", "cms", "meta_connector", "google_workspace")
 ADMIN_ONLY_MODELS = {
     "meta_connector.metaconfig", "meta_connector.platformaccount", "meta_connector.webhooklog",
     "google_workspace.googleaccount", "core.jobrunlog", "core.auditlog", "cms.sitesettings",
+    "cms.aboutprofile",
 }
 
 
@@ -39,7 +40,8 @@ def get_role(user):
         return ADMIN
     if not hasattr(user, "_dashboard_role"):  # one query per request
         names = set(user.groups.values_list("name", flat=True))
-        user._dashboard_role = next((r for r in ROLES if r in names), None)
+        # Non-superusers cannot hold the full Admin role without superuser privileges.
+        user._dashboard_role = next((r for r in (AGENT, VIEWER) if r in names), None)
     return user._dashboard_role
 
 
@@ -75,6 +77,8 @@ def set_role(user, role: str) -> None:
     """Assign a platform role. Admin = superuser; Agent = staff (the team: AI agents, alerts, assignments)."""
     from django.contrib.auth.models import Group
 
+    if role not in ROLES:
+        raise ValueError(f"Unknown role: {role!r}")
     user.groups.remove(*Group.objects.filter(name__in=ROLES))
     user.groups.add(Group.objects.get_or_create(name=role)[0])
     user.is_superuser = role == ADMIN

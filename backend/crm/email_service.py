@@ -69,6 +69,13 @@ def _has_gmail_scope(account: GoogleAccount, scope_suffix: str) -> bool:
     return account.is_connected and (f"gmail.{scope_suffix}" in (account.scopes or ""))
 
 
+def _norm_subject(subject: str) -> str:
+    s = (subject or "").strip().lower()
+    while s.startswith("re:") or s.startswith("fwd:"):
+        s = s.split(":", 1)[1].strip()
+    return s
+
+
 def send_crm_email(
     *,
     customer: Customer,
@@ -79,10 +86,10 @@ def send_crm_email(
     user=None,
 ) -> EmailMessage:
     """Send an email to a customer via Gmail API (if connected) or Django SMTP, and log it in CRM."""
-    to_email = (to_email or customer.email or "").strip()
+    to_email = (to_email or customer.email or "").replace("\r", "").replace("\n", "").strip()
     if not to_email:
         raise ValueError("Customer has no email address.")
-    subject = (subject or "").strip()[:255]
+    subject = (subject or "").replace("\r", " ").replace("\n", " ").strip()[:255]
     body = (body or "").strip()[:20000]
     if not subject or not body:
         raise ValueError("Subject and message body are required.")
@@ -92,12 +99,22 @@ def send_crm_email(
     gmail_msg_id = ""
     gmail_thread_id = ""
 
-    last_thread = (
-        EmailMessage.objects.filter(customer=customer, gmail_thread_id__gt="")
-        .order_by("-sent_at")
-        .values_list("gmail_thread_id", flat=True)
-        .first()
-    )
+    # Only thread replies when same opportunity or matching subject to avoid merging unrelated topics.
+    thread_qs = EmailMessage.objects.filter(customer=customer, gmail_thread_id__gt="")
+    if opportunity is not None:
+        last_thread = (
+            thread_qs.filter(opportunity=opportunity)
+            .order_by("-sent_at")
+            .values_list("gmail_thread_id", flat=True)
+            .first()
+        )
+    else:
+        latest = thread_qs.order_by("-sent_at").values("gmail_thread_id", "subject").first()
+        last_thread = (
+            latest["gmail_thread_id"]
+            if latest and _norm_subject(latest["subject"]) == _norm_subject(subject)
+            else ""
+        )
 
     if _has_gmail_scope(account, "send"):
         mime = MimeEmail()
@@ -147,15 +164,26 @@ def _extract_plain_body(payload: dict) -> str:
             return base64.urlsafe_b64decode(body_data).decode("utf-8", errors="replace").strip()
         except Exception:
             return ""
+    html_fallback = ""
     for part in payload.get("parts") or []:
-        if part.get("mimeType") == "text/plain" and (part.get("body") or {}).get("data"):
+        mime = part.get("mimeType")
+        if mime == "text/plain" and (part.get("body") or {}).get("data"):
             try:
                 return base64.urlsafe_b64decode(part["body"]["data"]).decode("utf-8", errors="replace").strip()
             except Exception:
                 continue
+        if mime == "text/html" and not html_fallback and (part.get("body") or {}).get("data"):
+            try:
+                from django.utils.html import strip_tags
+
+                html_fallback = strip_tags(
+                    base64.urlsafe_b64decode(part["body"]["data"]).decode("utf-8", errors="replace")
+                ).strip()
+            except Exception:
+                pass
         if nested := _extract_plain_body(part):
             return nested
-    return ""
+    return html_fallback
 
 
 def sync_inbound_emails(limit: int = 25) -> int:
@@ -165,10 +193,24 @@ def sync_inbound_emails(limit: int = 25) -> int:
         return 0
 
     svc = google._service("gmail", "v1")
-    listing = google._execute(
-        svc.users().messages().list(userId="me", q="newer_than:14d -from:me", maxResults=max(1, min(limit, 50)))
-    )
-    messages_meta = listing.get("messages") or []
+    messages_meta: list[dict] = []
+    page_token = None
+    per_page = max(1, min(limit, 50))
+    for _ in range(5):
+        listing = google._execute(
+            svc.users().messages().list(
+                userId="me",
+                q="newer_than:14d -from:me",
+                maxResults=per_page,
+                **({"pageToken": page_token} if page_token else {}),
+            )
+        )
+        if not isinstance(listing, dict):
+            break
+        messages_meta.extend(listing.get("messages") or [])
+        page_token = listing.get("nextPageToken")
+        if not page_token or len(messages_meta) >= per_page * 4:
+            break
     if not messages_meta:
         return 0
 
@@ -181,21 +223,23 @@ def sync_inbound_emails(limit: int = 25) -> int:
         detail = google._execute(svc.users().messages().get(userId="me", id=msg_id, format="full"))
         headers = {h["name"].lower(): h["value"] for h in (detail.get("payload") or {}).get("headers") or []}
         _, from_addr = parseaddr(headers.get("from", ""))
-        from_addr = from_addr.strip().lower()
+        from_addr = from_addr.replace("\r", "").replace("\n", "").strip().lower()
         if not from_addr or from_addr == account_email:
             continue
         customer = Customer.objects.filter(email__iexact=from_addr).first()
         if customer is None:
             continue
 
-        subject = (headers.get("subject") or "(No subject)")[:255]
+        subject = (headers.get("subject") or "(No subject)").replace("\r", " ").replace("\n", " ")[:255]
         thread_id = detail.get("threadId", "")
         body = (_extract_plain_body(detail.get("payload") or {}) or detail.get("snippet") or "")[:20000]
         opp = (
             customer.opportunities.filter(emails__gmail_thread_id=thread_id).first()
             if thread_id
-            else customer.opportunities.filter(status__in=Opportunity.OPEN).first()
-        )
+            else None
+        ) or customer.opportunities.filter(status__in=Opportunity.OPEN).first()
+        if EmailMessage.objects.filter(gmail_message_id=msg_id).exists():
+            continue
         EmailMessage.objects.create(
             customer=customer,
             opportunity=opp,

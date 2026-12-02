@@ -1,4 +1,5 @@
 import logging
+import re
 from datetime import datetime, timedelta, timezone as dt_timezone
 from typing import Optional, Tuple
 import requests
@@ -8,6 +9,11 @@ from meta_connector.models import MetaConfig, PlatformAccount
 logger = logging.getLogger(__name__)
 
 STALE_AFTER = timedelta(hours=12)
+_SECRET_QS_RE = re.compile(r'((?:access_token|input_token|client_secret|fb_exchange_token)=)[^&\s\'"]+')
+
+
+def _redact_secrets(text: str) -> str:
+    return _SECRET_QS_RE.sub(r'\1[REDACTED]', str(text or ''))
 
 
 def _get(path: str, **params) -> Tuple[Optional[dict], str]:
@@ -16,10 +22,11 @@ def _get(path: str, **params) -> Tuple[Optional[dict], str]:
         response = requests.get(f"{MetaConfig.get_solo().graph_base_url}/{path}", params=params, timeout=10)
         data = response.json()
     except (requests.RequestException, ValueError) as exc:
-        logger.warning("Meta Graph request to %s failed: %s", path, exc)
-        return None, f"Could not reach Meta: {exc}"
+        safe_exc = _redact_secrets(str(exc))
+        logger.warning("Meta Graph request to %s failed: %s", path, safe_exc)
+        return None, f"Could not reach Meta: {safe_exc}"
     if 'error' in data:
-        return None, data['error'].get('message', 'Unknown Meta error')
+        return None, _redact_secrets(data['error'].get('message', 'Unknown Meta error'))
     return data, ''
 
 
@@ -70,16 +77,24 @@ class TokenService:
         elif not app_secret:
             notes.append("Add the App Secret above so pasted User tokens become permanent automatically.")
 
-        if platform == PlatformAccount.PLATFORM_INSTAGRAM:
-            data, err = _get('me/accounts', fields='name,access_token,instagram_business_account', access_token=token, limit=100)
+        if platform in (PlatformAccount.PLATFORM_INSTAGRAM, PlatformAccount.PLATFORM_FACEBOOK):
+            fields = 'name,access_token,instagram_business_account' if platform == PlatformAccount.PLATFORM_INSTAGRAM else 'id,name,access_token'
+            data, err = _get('me/accounts', fields=fields, access_token=token, limit=100)
             if data is None:
                 return '', None, '', f"Could not list your Pages with this User token: {err}"
             pages = data.get('data', [])
-            page = next((p for p in pages if (p.get('instagram_business_account') or {}).get('id') == instagram_id), None)
-            if not page:
-                linked = ', '.join(f"{p.get('name')} → {(p.get('instagram_business_account') or {}).get('id', 'no Instagram')}" for p in pages) or 'none'
-                return '', None, '', (f"This User token has no Page linked to Instagram ID {instagram_id}. "
-                                      f"Pages it can see: {linked}. Tick the Page when generating the token.")
+            if platform == PlatformAccount.PLATFORM_INSTAGRAM:
+                page = next((p for p in pages if (p.get('instagram_business_account') or {}).get('id') == instagram_id), None)
+                if not page:
+                    linked = ', '.join(f"{p.get('name')} → {(p.get('instagram_business_account') or {}).get('id', 'no Instagram')}" for p in pages) or 'none'
+                    return '', None, '', (f"This User token has no Page linked to Instagram ID {instagram_id}. "
+                                          f"Pages it can see: {linked}. Tick the Page when generating the token.")
+            else:
+                page = next((p for p in pages if str(p.get('id', '')) == instagram_id), None)
+                if not page:
+                    linked = ', '.join(f"{p.get('name')} ({p.get('id')})" for p in pages) or 'none'
+                    return '', None, '', (f"This User token cannot access Facebook Page ID {instagram_id}. "
+                                          f"Pages it can see: {linked}.")
             token = page['access_token']
             notes.insert(0, f"Converted your User token into the Page token for \"{page.get('name')}\".")
         else:
