@@ -1,4 +1,4 @@
-"""PMS views (/pms/). Roles from meta_connector.roles: Viewer reads, Agent creates/edits, Admin sees all."""
+"""PMS views (/pms/). Roles from core.roles: Viewer reads, Agent creates/edits, Admin sees all."""
 
 from decimal import Decimal
 import json

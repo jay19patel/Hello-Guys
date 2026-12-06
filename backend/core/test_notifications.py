@@ -61,7 +61,7 @@ def test_notify_helpers_and_endpoints(client, django_user_model):
 
 
 def test_global_followups_custom_channel_and_notification_bell(client, django_user_model):
-    from meta_connector.roles import AGENT, set_role
+    from core.roles import AGENT, set_role
 
     user = django_user_model.objects.create_user("jay", "jay@example.com", "pass12345")
     set_role(user, AGENT)
@@ -109,7 +109,7 @@ def test_global_followups_custom_channel_and_notification_bell(client, django_us
 # ---- security / logic fixes ----
 
 def _agent(django_user_model, name="agent"):
-    from meta_connector.roles import AGENT, set_role
+    from core.roles import AGENT, set_role
 
     user = django_user_model.objects.create_user(name, f"{name}@example.com", "pass12345")
     set_role(user, AGENT)
@@ -146,7 +146,7 @@ def test_invalid_due_at_is_an_error_not_plus_24h(client, django_user_model):
 
 
 def test_reminders_need_a_role_and_are_scoped(client, django_user_model):
-    from meta_connector.roles import ADMIN, set_role
+    from core.roles import ADMIN, set_role
 
     owner, other = _agent(django_user_model, "owner"), _agent(django_user_model, "other")
     mine = followups.schedule_follow_up(title="Owner secret follow-up", due_at=timezone.now(), assigned_to=owner, created_by=owner)

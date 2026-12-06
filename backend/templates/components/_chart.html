@@ -1,5 +1,5 @@
-{# One chart. with: chart_id, chart = {"type": "bar|line|doughnut", "labels": [...], "datasets": [{"label": "...", "data": [...]}]}, title, height (px, default 220).
-   Chart.js is loaded once per page; colours come from the theme tokens. #}
+{% comment %} One chart. with: chart_id, chart = {"type": "bar|line|doughnut", "labels": [...], "datasets": [{"label": "...", "data": [...]}]}, title, height (px, default 220).
+   Chart.js is loaded once per page; colours come from the theme tokens. {% endcomment %}
 <figure class="card p-4 flex flex-col gap-3 min-w-0">
     {% if title %}<figcaption class="text-[13.5px] font-semibold text-ink">{{ title }}</figcaption>{% endif %}
     {% if chart.labels %}

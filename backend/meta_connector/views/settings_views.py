@@ -7,7 +7,7 @@ from core.audit import log_event
 from core.safety import redirect_next
 from meta_connector.forms import MetaConfigForm, PlatformAccountForm
 from meta_connector.models import MetaConfig, PlatformAccount
-from meta_connector.roles import ADMIN, RoleRequiredMixin
+from core.roles import ADMIN, RoleRequiredMixin
 from meta_connector.providers import get_provider
 from meta_connector.services.maintenance import retry_webhooks
 from meta_connector.services.token_service import TokenService

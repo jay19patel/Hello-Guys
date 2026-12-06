@@ -30,6 +30,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       OLLAMA_API_BASE: http://host.docker.internal:11434
       DATABASE_URL: sqlite:////data/db.sqlite3
+      MEDIA_ROOT: /data/media
       LIVEKIT_URL: ws://livekit:7880
       LIVEKIT_PUBLIC_URL: ws://127.0.0.1:7880
       LIVEKIT_API_KEY: devkey
@@ -49,7 +50,7 @@ services:
 
   worker:
     build: .
-    command: dramatiq hello_guy_ai.tasks.worker --processes 1 --threads 4 --watch .
+    command: dramatiq hello_guy_ai.tasks.worker creative_studio.tasks --processes 1 --threads 4 --watch .
     env_file:
       - path: .env
         required: false
@@ -57,10 +58,13 @@ services:
       REDIS_URL: redis://redis:6379/0
       OLLAMA_API_BASE: http://host.docker.internal:11434
       DATABASE_URL: sqlite:////data/db.sqlite3
+      MEDIA_ROOT: /data/media
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - ./backend:/app/backend
+      - ./remotion/src:/app/remotion/src  # edit video templates without rebuilding
+      - ./remotion/public:/app/remotion/public  # bundled fonts (also used for posters and PDFs)
       - ${HOME}/hello-guys-data:/data
     depends_on:
       redis:

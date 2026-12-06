@@ -1,5 +1,5 @@
-{# Standard row actions (right-aligned, same order everywhere): View · Edit · Delete.
-   with: view_url, edit_url, delete_url, delete_action, name, can_edit. Edit/Delete only render for editors. #}
+{% comment %} Standard row actions (right-aligned, same order everywhere): View · Edit · Delete.
+   with: view_url, edit_url, delete_url, delete_action, name, can_edit. Edit/Delete only render for editors. {% endcomment %}
 <div class="flex items-center justify-end gap-1">
     {% if view_url %}<a href="{{ view_url }}" class="btn btn-ghost btn-sm" title="View" aria-label="View {{ name }}"><i class="fa-solid fa-eye text-[12px]"></i></a>{% endif %}
     {% if can_edit %}

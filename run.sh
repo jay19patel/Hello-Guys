@@ -102,13 +102,19 @@ if ! redis-cli ping >/dev/null 2>&1; then
 fi
 echo "✓ Redis running"
 
+# Creative Studio videos need the Remotion project's packages (one-time).
+if [ ! -d "$ROOT/remotion/node_modules" ] && command -v npm >/dev/null; then
+  echo "▶ Installing Remotion (Creative Studio videos)…"
+  (cd "$ROOT/remotion" && npm ci --no-audit --no-fund) || echo "! Remotion install failed: videos will not render"
+fi
+
 cd "$ROOT/backend"
 "$PY" manage.py migrate --noinput
 "$PY" manage.py setup_website_bot
 
 WATCH=()
 if "$PY" -c "import watchdog" 2>/dev/null; then WATCH=(--watch .); fi
-DJANGO_SETTINGS_MODULE="${DJANGO_SETTINGS_MODULE:-config.settings}" "$ROOT/.venv/bin/dramatiq" hello_guy_ai.tasks.worker --processes 1 --threads 4 ${WATCH[@]+"${WATCH[@]}"} 2>&1 | sed -l 's/^/[worker] /' &
+DJANGO_SETTINGS_MODULE="${DJANGO_SETTINGS_MODULE:-config.settings}" "$ROOT/.venv/bin/dramatiq" hello_guy_ai.tasks.worker creative_studio.tasks --processes 1 --threads 4 ${WATCH[@]+"${WATCH[@]}"} 2>&1 | sed -l 's/^/[worker] /' &
 W=$!
 "$PY" manage.py hello_guy_scheduler 2>&1 | sed -l 's/^/[scheduler] /' &
 S=$!

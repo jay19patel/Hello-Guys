@@ -116,9 +116,12 @@ class AIAssistant:
 
     def to_spec(self, knowledge_base_ids: list[int]) -> AgentSpec:
         from hello_guy_ai.services.agents import llm_settings  # agents imports this module
-        from hello_guy_ai.models import LLMModel
+        from hello_guy_ai.models import AgentProfile, LLMModel
 
-        if self.llm:
+        override = AgentProfile.objects.filter(agent_id=self.id, llm__isnull=False).select_related("llm").first()
+        if override:  # AI → Settings → Agents: picked without a code change
+            configured = override.llm
+        elif self.llm:
             configured = LLMModel.objects.filter(name=self.llm, kind=LLMModel.Kind.CHAT).first()
             if configured is None:
                 raise AssistantMisconfigured(f"{type(self).__name__}.llm: no chat LLM model named {self.llm!r} in admin")

@@ -21,7 +21,7 @@ from cms.models import (
     WorkflowStep,
     YouTubeVideo,
 )
-from meta_connector.roles import ADMIN, AGENT, VIEWER
+from core.roles import ADMIN, AGENT, VIEWER
 
 
 class CMSStudioViewsTest(TestCase):

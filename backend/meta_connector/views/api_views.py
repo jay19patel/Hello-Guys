@@ -5,7 +5,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.generics import ListAPIView
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from meta_connector.roles import HasRole
+from core.roles import HasRole
 from meta_connector.models import Contact, Message
 from meta_connector.serializers import ContactSerializer, MessageSerializer, SendMessageSerializer
 from meta_connector.services.message_service import MessageService

@@ -16,6 +16,9 @@
 <a href="{% url 'hello_guy_ai_agents' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg {% if request.resolver_match.url_name == 'hello_guy_ai_agents' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink transition-colors{% endif %}">
     <i class="fa-solid fa-user-gear w-4 text-center shrink-0"></i> Agents
 </a>
+<a href="{% url 'hello_guy_ai_settings' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg {% if request.resolver_match.url_name == 'hello_guy_ai_settings' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink transition-colors{% endif %}">
+    <i class="fa-solid fa-sliders w-4 text-center shrink-0"></i> AI Settings
+</a>
 <a href="{% url 'hello_guy_ai_meeting' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg {% if request.resolver_match.url_name == 'hello_guy_ai_meeting' or request.resolver_match.url_name == 'hello_guy_ai_chat' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink transition-colors{% endif %}">
     <i class="fa-solid fa-microphone-lines w-4 text-center shrink-0"></i> Meeting with AI
 </a>

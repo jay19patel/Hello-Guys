@@ -17,7 +17,7 @@ from crm.models import (
 )
 from google_workspace.forms import DriveFileForm, GoogleCredentialsForm, ShareForm, UploadForm  # noqa: F401
 from meta_connector.models import Contact
-from meta_connector.roles import team
+from core.roles import team
 
 DATETIME = forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M")
 DATE_INPUT = forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")

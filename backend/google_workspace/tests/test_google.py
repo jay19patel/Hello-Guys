@@ -13,7 +13,7 @@ from googleapiclient.errors import HttpError
 from crm.models import Customer, Meeting
 from google_workspace import services as google
 from google_workspace.models import GoogleAccount, GoogleFile
-from meta_connector.roles import ADMIN, VIEWER, set_role
+from core.roles import ADMIN, VIEWER, set_role
 
 pytestmark = pytest.mark.django_db
 

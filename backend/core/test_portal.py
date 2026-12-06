@@ -8,7 +8,7 @@ from cms.models import Project
 from core.models import FollowUp, FollowUpChannel, GlobalNotification
 from crm.models import Customer, Opportunity
 from meta_connector.models import PlatformAccount
-from meta_connector.roles import AGENT, VIEWER, set_role
+from core.roles import AGENT, VIEWER, set_role
 
 pytestmark = pytest.mark.django_db
 
@@ -37,7 +37,9 @@ def test_hub_shows_each_module(client, django_user_model):
         'CRM',
         'CMS Studio',
         'Projects',
-        'Meta Connector',
+        'Channels',
+        'Creative Studio',
+        '/creative-studio/',
         'Hello Guy AI',
         'Google Workspace',
         '/core/',

@@ -1,0 +1,93 @@
+{% extends "creative_studio/base.html" %}
+{% block page_title %}Content ideas{% endblock %}
+{% block head %}{% if researching %}<meta http-equiv="refresh" content="6">{% endif %}{% endblock %}
+
+{% block content %}
+<div class="flex flex-col gap-5">
+    <header class="flex flex-wrap items-end justify-between gap-3">
+        <div class="min-w-0">
+            <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight text-ink">Content ideas</h1>
+            <p class="text-muted text-[13.5px] mt-0.5">Every morning at 7 the AI reads the news and YouTube on your topics, checks what customers ask, and suggests what to make. Approve one and it is made for you.</p>
+        </div>
+        {% if can_edit %}
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="research">
+            <button class="btn btn-primary" {% if researching %}disabled{% endif %}><i class="fa-solid {% if researching %}fa-spinner fa-spin{% else %}fa-magnifying-glass-chart{% endif %}"></i> {% if researching %}Researching…{% else %}Find ideas now{% endif %}</button>
+        </form>
+        {% endif %}
+    </header>
+
+    {% include "creative_studio/_production.html" %}
+    <section class="card p-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-muted">
+        <span><i class="fa-solid fa-tags"></i> Topics: {% for t in topics %}<span class="pill bg-subtle border border-line text-ink">{{ t }}</span> {% endfor %}</span>
+        <span><i class="fa-regular fa-newspaper"></i> News: on</span>
+        <span><i class="fa-brands fa-youtube {% if youtube_on %}text-bad{% endif %}"></i> YouTube: {% if youtube_on %}on{% else %}off{% endif %}</span>
+        {% if last_research %}<span><i class="fa-regular fa-clock"></i> Last run {{ last_research|timesince }} ago</span>{% endif %}
+        {% if is_admin %}<a href="{% url 'hello_guy_ai_settings' %}#research" class="ml-auto text-accent hover:underline">Change topics / YouTube key →</a>{% endif %}
+    </section>
+
+    <nav class="flex gap-1 bg-subtle border border-line rounded-xl p-1 w-fit text-[13px] font-medium" aria-label="Show">
+        {% for value, label in statuses %}
+        <a href="?status={{ value }}" class="h-8 px-3 rounded-lg flex items-center gap-1.5 transition-colors {% if status_filter == value %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}" {% if status_filter == value %}aria-current="page"{% endif %}>{{ label }}{% if value == 'pending' and ideas_waiting %} <span class="pill bg-accent/10 text-accent text-[11px] px-1.5 py-0">{{ ideas_waiting }}</span>{% endif %}</a>
+        {% endfor %}
+    </nav>
+
+    {% if ideas %}
+    <ul class="grid lg:grid-cols-2 gap-4">
+        {% for idea in ideas %}
+        <li class="card p-5 flex flex-col gap-3" x-data="{ kind: '{{ idea.kind }}', open: false }">
+            <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                    <h2 class="font-display font-semibold text-[16px] text-ink">{{ idea.title }}</h2>
+                    <p class="text-[12px] text-muted mt-0.5">{{ idea.get_kind_display }} suggested · {{ idea.get_origin_display }} · {{ idea.created_at|timesince }} ago</p>
+                </div>
+                {% if idea.status == 'approved' and idea.asset %}<a href="{% url 'creative_studio:asset' idea.asset_id %}" class="btn btn-ghost btn-sm shrink-0">Open content →</a>{% endif %}
+            </div>
+            {% if idea.status == 'approved' and idea.asset %}{% include "creative_studio/_stage.html" with asset=idea.asset %}{% endif %}
+            {% if idea.why %}<p class="text-[13px] text-ink"><i class="fa-solid fa-arrow-trend-up text-ok"></i> {{ idea.why }}</p>{% endif %}
+            <p class="text-[13px] text-muted whitespace-pre-line">{{ idea.angle }}</p>
+            {% if idea.sources %}
+            <details class="text-[12.5px]"><summary class="cursor-pointer text-muted">{{ idea.sources|length }} source{{ idea.sources|length|pluralize }}</summary>
+                <ul class="mt-2 flex flex-col gap-1.5">
+                    {% for src in idea.sources %}
+                    <li class="flex items-start gap-2"><i class="{% if src.type == 'youtube' %}fa-brands fa-youtube text-bad{% else %}fa-regular fa-newspaper text-muted{% endif %} mt-0.5"></i>
+                        <span class="min-w-0"><a href="{{ src.url }}" target="_blank" rel="noopener noreferrer" class="text-accent hover:underline">{{ src.title }}</a><span class="block text-muted">{{ src.detail }}</span></span></li>
+                    {% endfor %}
+                </ul>
+            </details>
+            {% endif %}
+            {% if idea.status == 'pending' and can_edit %}
+            <form method="post" class="border-t border-line pt-3 flex flex-col gap-2.5">
+                {% csrf_token %}<input type="hidden" name="idea_id" value="{{ idea.pk }}">
+                <div x-show="open" x-cloak class="flex flex-col gap-2">
+                    <div class="field"><label for="it-{{ idea.pk }}" class="caps">Title</label><input id="it-{{ idea.pk }}" name="title" value="{{ idea.title }}" maxlength="200"></div>
+                    <div class="field"><label for="ia-{{ idea.pk }}" class="caps">What it should say</label><textarea id="ia-{{ idea.pk }}" name="angle" rows="4" maxlength="2000">{{ idea.angle }}</textarea></div>
+                </div>
+                <div class="flex flex-wrap items-end gap-2">
+                    <div class="field"><label for="ik-{{ idea.pk }}" class="caps">Make it as</label>
+                        <select id="ik-{{ idea.pk }}" name="kind" x-model="kind">{% for v, l in kinds %}<option value="{{ v }}" {% if v == idea.kind %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+                    <div class="field" x-show="kind === 'pdf'" x-cloak><label for="id-{{ idea.pk }}" class="caps">Document</label>
+                        <select id="id-{{ idea.pk }}" name="doc_type">{% for v, l in doc_types %}<option value="{{ v }}">{{ l|truncatechars:26 }}</option>{% endfor %}</select></div>
+                    <div class="field" x-show="kind !== 'pdf'"><label for="if-{{ idea.pk }}" class="caps">Size</label>
+                        <select id="if-{{ idea.pk }}" name="format">{% for v, l in formats %}{% if v != 'a4' %}<option value="{{ v }}" {% if v == idea.format %}selected{% endif %}>{{ l|truncatechars:22 }}</option>{% endif %}{% endfor %}</select></div>
+                    <button type="button" class="btn btn-ghost btn-sm h-9" @click="open = !open"><i class="fa-solid fa-pen text-[11px]"></i> <span x-text="open ? 'Hide' : 'Edit'">Edit</span></button>
+                    <span class="flex-1"></span>
+                    <button name="action" value="reject" class="btn btn-ghost btn-sm h-9" formnovalidate onclick="return confirm('Reject this idea?')">Reject</button>
+                    <button name="action" value="approve" class="btn btn-primary btn-sm h-9"><i class="fa-solid fa-check"></i> Approve &amp; make</button>
+                </div>
+            </form>
+            {% elif idea.status != 'pending' %}
+            <p class="text-[12px] text-muted border-t border-line pt-2">{{ idea.get_status_display }}{% if idea.reviewed_by %} by {{ idea.reviewed_by.get_full_name|default:idea.reviewed_by.get_username }}{% endif %}{% if idea.reviewed_at %} · {{ idea.reviewed_at|timesince }} ago{% endif %}</p>
+            {% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% include "components/_pagination.html" %}
+    {% elif researching %}
+    <div class="card">{% include "components/_empty_state.html" with icon="fa-spinner fa-spin" title="Researching…" subtitle="Reading the news and YouTube on your topics. This page refreshes by itself." %}</div>
+    {% else %}
+    <div class="card">{% include "components/_empty_state.html" with icon="fa-lightbulb" title="No ideas here" subtitle="Press “Find ideas now”, or wait for tomorrow morning's research." %}</div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}{% include "creative_studio/_production_poll.html" %}{% endblock %}

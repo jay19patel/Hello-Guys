@@ -83,7 +83,7 @@ def test_reply_from_the_meta_contact_page_takes_the_inbox_thread(account, client
 
 
 def test_ai_switches_on_the_account_page_are_admin_only(account, client, django_user_model):
-    from meta_connector.roles import AGENT, set_role
+    from core.roles import AGENT, set_role
 
     agent = django_user_model.objects.create_user("agent1", password="pw")
     set_role(agent, AGENT)
@@ -123,7 +123,7 @@ def test_ai_stays_quiet_for_reactions_and_while_a_human_handles_the_chat(account
 
 def test_team_is_alerted_when_the_ai_cannot_answer(account, monkeypatch, django_user_model):
     from core.models import GlobalNotification as Notification
-    from meta_connector.roles import AGENT, set_role
+    from core.roles import AGENT, set_role
 
     agent = django_user_model.objects.create_user("agent")
     set_role(agent, AGENT)
@@ -174,7 +174,7 @@ def test_contact_page_shows_who_answers_and_takes_or_hands_back(account, client,
 
 def test_one_unread_alert_per_chat_not_per_message(account, django_user_model, django_capture_on_commit_callbacks):
     from core.models import GlobalNotification
-    from meta_connector.roles import AGENT, set_role
+    from core.roles import AGENT, set_role
 
     agent = django_user_model.objects.create_user("agent1")
     set_role(agent, AGENT)

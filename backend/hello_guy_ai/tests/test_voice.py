@@ -22,12 +22,24 @@ def test_clean_text_for_speech_strips_markdown() -> None:
     assert "CRM" in cleaned
 
 
+@pytest.mark.django_db
 def test_detect_voice_by_script_and_override() -> None:
-    assert voice.detect_voice("આજના કુલ 5 લીડ્સ છે.") == voice.GUJARATI_VOICE
-    assert voice.detect_voice("आज के कुल 5 लीड्स हैं।") == voice.HINDI_VOICE
-    assert voice.detect_voice("You have 5 leads today.") == voice.DEFAULT_ENGLISH_VOICE
+    assert voice.detect_voice("આજના કુલ 5 લીડ્સ છે.") == "gu-IN-DhwaniNeural"
+    assert voice.detect_voice("आज के कुल 5 लीड्स हैं।") == "hi-IN-SwaraNeural"
+    assert voice.detect_voice("You have 5 leads today.") == "en-GB-SoniaNeural"
     assert voice.detect_voice("Hello", requested_voice="en-IN-NeerjaNeural") == "en-IN-NeerjaNeural"
-    assert voice.detect_voice("Hello", requested_voice="invalid-voice") == voice.DEFAULT_ENGLISH_VOICE
+    assert voice.detect_voice("Hello", requested_voice="invalid-voice") == "en-GB-SoniaNeural"
+
+
+@pytest.mark.django_db
+def test_language_voices_come_from_ai_settings() -> None:
+    from hello_guy_ai.models import AIConfig
+
+    cfg = AIConfig.get_solo()
+    cfg.tts_voice_en = "en-IN-PrabhatNeural"
+    cfg.save()
+    assert voice.detect_voice("You have 5 leads today.") == "en-IN-PrabhatNeural"
+    assert voice.detect_voice("Hi", voices={"en": "en-US-GuyNeural", "hi": "", "gu": ""}) == "en-US-GuyNeural"
 
 
 def test_transcribe_audio_validates_empty_and_size() -> None:
@@ -53,6 +65,7 @@ def test_transcribe_audio_calls_ffmpeg_and_mlx_whisper() -> None:
     assert result == {"text": "aaj ke kitne lead hain", "language": "hi"}
 
 
+@pytest.mark.django_db
 def test_synthesize_speech_returns_audio_bytes() -> None:
     async def fake_stream():
         yield {"type": "audio", "data": b"ID3-mp3-chunk-1"}
@@ -67,7 +80,7 @@ def test_synthesize_speech_returns_audio_bytes() -> None:
         audio = voice.synthesize_speech("**5 leads** today!")
 
     assert audio == b"ID3-mp3-chunk-1-chunk-2"
-    fake_edge_tts.Communicate.assert_called_once_with(text="5 leads today!", voice=voice.DEFAULT_ENGLISH_VOICE)
+    fake_edge_tts.Communicate.assert_called_once_with(text="5 leads today!", voice="en-GB-SoniaNeural")
 
 
 @pytest.mark.django_db

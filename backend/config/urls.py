@@ -51,6 +51,7 @@ urlpatterns = [
     path('api/cms/', include('cms.urls', namespace='cms')),
     path('crm/', include('crm.urls', namespace='crm')),
     path('pms/', include('pms.urls', namespace='pms')),
+    path('creative-studio/', include('creative_studio.urls', namespace='creative_studio')),
     path('google/', include('google_workspace.urls', namespace='google_workspace')),
 
     # Hello Guy AI — chat UI + REST API + SSE stream

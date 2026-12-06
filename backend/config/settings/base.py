@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     'crm.apps.CrmConfig',
     'conversations.apps.ConversationsConfig',
     'pms.apps.PmsConfig',
+    'creative_studio.apps.CreativeStudioConfig',
 ]
 
 MIDDLEWARE = [
@@ -125,7 +126,9 @@ USE_TZ = True
 STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 MEDIA_URL = '/media/'
-MEDIA_ROOT = BASE_DIR / 'media'
+MEDIA_ROOT = Path(env('MEDIA_ROOT', default=str(BASE_DIR / 'media')))
+# Remotion project that renders Creative Studio videos (npm ci there; Docker installs it at /app/remotion).
+STUDIO_REMOTION_DIR = env('STUDIO_REMOTION_DIR', default=str(BASE_DIR.parent / 'remotion'))
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 

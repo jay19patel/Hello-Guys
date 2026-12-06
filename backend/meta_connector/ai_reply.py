@@ -24,7 +24,7 @@ from hello_guy_ai.models import Thread
 from hello_guy_ai.services.chat import public_user
 from hello_guy_ai.tasks.actors import CHAT_QUEUE, RUN_LIMIT_MS  # importing it also installs the Redis broker
 from meta_connector.models import Contact, Message, PendingAIReply, PlatformAccount
-from meta_connector.roles import notify_team
+from core.roles import notify_team
 from meta_connector.services import SendError, send_message
 from meta_connector.signals import message_received
 

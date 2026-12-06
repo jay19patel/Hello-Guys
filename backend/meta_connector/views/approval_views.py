@@ -8,7 +8,7 @@ from django.views.generic import ListView
 
 from core.safety import safe_next
 from meta_connector.models import PendingAIReply, PlatformAccount
-from meta_connector.roles import AGENT, RoleRequiredMixin
+from core.roles import AGENT, RoleRequiredMixin
 from meta_connector.services import SendError, send_message
 
 

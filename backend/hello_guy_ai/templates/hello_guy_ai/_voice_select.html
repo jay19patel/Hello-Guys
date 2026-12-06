@@ -1,0 +1,12 @@
+{# A voice picker with a play button. with: name, label, value (saved), effective (what is used now), voice_choices #}
+<div class="field flex flex-col gap-1" x-data>
+    <label for="v-{{ name }}" class="caps">{{ label }}</label>
+    <div class="flex gap-1.5">
+        <select id="v-{{ name }}" name="{{ name }}" class="flex-1 min-w-0" x-ref="sel">
+            <option value="">.env default · {{ effective }}</option>
+            {% for v, l in voice_choices %}<option value="{{ v }}" {% if value == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+        </select>
+        <button type="button" class="btn btn-ghost btn-sm h-9" aria-label="Play a {{ label }} sample"
+                @click="new Audio('{% url 'hello_guy_ai_voice_sample' %}?voice=' + encodeURIComponent($refs.sel.value || '{{ effective|escapejs }}')).play()"><i class="fa-solid fa-play text-[11px]"></i></button>
+    </div>
+</div>

@@ -1,0 +1,272 @@
+{% extends "creative_studio/base.html" %}
+{% block page_title %}{{ asset.title }}{% endblock %}
+{% block head %}{% if asset.busy %}<meta http-equiv="refresh" content="4">{% endif %}{% endblock %}
+
+{% block content %}
+<div class="flex flex-col gap-5">
+    <header class="flex flex-wrap items-start justify-between gap-3">
+        <div class="flex items-start gap-3 min-w-0">
+            <a href="{% url 'creative_studio:assets' %}" class="btn btn-ghost btn-sm mt-1" aria-label="Back to Creative Studio"><i class="fa-solid fa-arrow-left"></i></a>
+            <div class="min-w-0">
+                <div class="flex items-center gap-2.5 flex-wrap">
+                    <h1 class="font-display text-[24px] leading-[30px] font-bold tracking-tight text-ink">{{ asset.title }}</h1>
+                    {% include "creative_studio/_status.html" %}
+                    {% include "creative_studio/_review.html" %}
+                </div>
+                <div class="mt-2">{% include "creative_studio/_stage.html" %}</div>
+                <p class="text-[13px] text-muted mt-1">{{ asset.get_kind_display }} · {{ asset.get_format_display }} · by {% if asset.created_by %}{{ asset.created_by.get_full_name|default:asset.created_by.get_username }}{% else %}—{% endif %}</p>
+            </div>
+        </div>
+        <div class="flex items-center gap-2">
+            {% if asset.output %}<a href="{% url 'creative_studio:file' asset.pk %}?download=1" class="btn btn-primary btn-sm"><i class="fa-solid fa-download"></i> Download</a>{% endif %}
+            {% if can_delete and not asset.busy %}{% include "components/_delete_button.html" with name=asset.title label="Delete" %}{% endif %}
+        </div>
+    </header>
+
+    {% if asset.status == 'failed' %}
+    <div class="rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-[13.5px]" role="alert"><b>Something went wrong.</b> {{ asset.error }}</div>
+    {% elif asset.busy %}
+    <div class="rounded-xl border border-warn/30 bg-warn/10 px-4 py-3 text-[13.5px]" role="status">
+        <i class="fa-solid fa-spinner fa-spin"></i>
+        {% if asset.status == 'queued' %}Queued: waiting for the worker to start the {% if asset.queued_for == 'script' %}script{% else %}render{% endif %}… this page refreshes by itself.
+        {% elif asset.status == 'scripting' %}Writing the script… this page refreshes by itself.{% else %}Rendering{% if asset.kind == 'video' or asset.kind == 'product' %} the video (voiceover + animation, about a minute){% endif %}… this page refreshes by itself.{% endif %}
+    </div>
+    {% endif %}
+
+    {% if asset.review == 'pending' and can_edit and not asset.busy %}
+    <section class="card p-5 border-accent/40 flex flex-col gap-3" aria-labelledby="review-title" x-data="{ rework: false }">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <h2 id="review-title" class="font-display text-[16px] font-semibold">Your review</h2>
+                <p class="text-[13px] text-muted">Check the preview. Approve it, or send it back with what to change.</p>
+            </div>
+            <div class="flex items-center gap-2">
+                <button type="button" class="btn btn-ghost" @click="rework = !rework"><i class="fa-solid fa-rotate"></i> Rework</button>
+                <form method="post">{% csrf_token %}<input type="hidden" name="action" value="approve-content"><button class="btn btn-primary"><i class="fa-solid fa-check"></i> Approve</button></form>
+            </div>
+        </div>
+        <form method="post" x-show="rework" x-cloak class="flex flex-col gap-2">
+            {% csrf_token %}<input type="hidden" name="action" value="rework">
+            <div class="field"><label for="rw-notes" class="caps">What should change?</label>
+                <textarea id="rw-notes" name="feedback" rows="3" required maxlength="2000" placeholder="e.g. Shorter hook, mention WhatsApp booking, end with our phone number">{{ asset.feedback }}</textarea></div>
+            <div class="flex justify-end"><button class="btn btn-primary btn-sm">Send for rework</button></div>
+        </form>
+    </section>
+    {% elif asset.review == 'rework' and asset.feedback %}
+    <div class="rounded-xl border border-warn/30 bg-warn/10 px-4 py-3 text-[13.5px]"><b>Rework notes:</b> {{ asset.feedback }}</div>
+    {% endif %}
+    {% if missing and asset.kind == 'product' and not asset.busy %}
+    <a href="#pictures" class="rounded-xl border border-warn/30 bg-warn/10 px-4 py-3 text-[13.5px] text-ink hover:border-warn" role="status">
+        <i class="fa-solid fa-image text-warn"></i> <b>Add {{ missing|length }} picture{{ missing|length|pluralize }}</b> so the video shows your real product
+        ({% for m in missing|slice:":3" %}{{ m.label|truncatechars:40 }}{% if not forloop.last %}, {% endif %}{% endfor %}). Or render without: it uses a generic dashboard.
+    </a>
+    {% endif %}
+    {% if asset.idea %}
+    <p class="text-[12.5px] text-muted"><i class="fa-regular fa-lightbulb"></i> From the idea “{{ asset.idea.title }}”{% if asset.idea.why %}: {{ asset.idea.why }}{% endif %} · <a href="{% url 'creative_studio:ideas' %}?status=approved" class="text-accent hover:underline">Ideas</a></p>
+    {% endif %}
+
+    <div class="grid lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-5 items-start">
+        <section class="card p-5 flex flex-col gap-4" aria-labelledby="script-title">
+            <div class="flex items-center justify-between gap-3">
+                <h2 id="script-title" class="font-display text-[16px] font-semibold">Script</h2>
+                {% if can_edit and not asset.busy %}
+                <form method="post">{% csrf_token %}<input type="hidden" name="action" value="rewrite">
+                    <button class="btn btn-ghost btn-sm" onclick="return {% if asset.script %}confirm('Write a new script from the brief? Your edits are replaced.'){% else %}true{% endif %}"><i class="fa-solid fa-rotate"></i> {% if asset.script %}Rewrite with AI{% else %}Try again{% endif %}</button>
+                </form>
+                {% endif %}
+            </div>
+            <details class="text-[13px]"><summary class="cursor-pointer text-muted">Brief</summary><p class="mt-2 whitespace-pre-line text-ink">{{ asset.brief }}</p></details>
+
+            {% if asset.script %}
+            <form method="post" class="flex flex-col gap-3">
+                {% csrf_token %}<input type="hidden" name="action" value="save-script">
+                <fieldset {% if not can_edit or asset.busy %}disabled{% endif %} class="flex flex-col gap-3">
+                {% if asset.kind == 'video' %}
+                    <ol class="flex flex-col gap-3">
+                        {% for s in rows %}
+                        <li class="rounded-xl border border-line p-3 flex flex-col gap-2 {% if not s.text and not s.voiceover %}border-dashed{% endif %}">
+                            <span class="caps">{% if s.text or s.voiceover %}Scene {{ forloop.counter }}{% else %}Add a scene{% endif %}</span>
+                            <div class="field"><label for="st-{{ forloop.counter0 }}" class="sr-only">On-screen text</label><input id="st-{{ forloop.counter0 }}" name="scene_text_{{ forloop.counter0 }}" value="{{ s.text }}" maxlength="80" placeholder="On-screen text (short)"></div>
+                            <div class="field"><label for="sv-{{ forloop.counter0 }}" class="sr-only">Voiceover</label><textarea id="sv-{{ forloop.counter0 }}" name="scene_voiceover_{{ forloop.counter0 }}" rows="2" maxlength="300" placeholder="What the narrator says">{{ s.voiceover }}</textarea></div>
+                        </li>
+                        {% endfor %}
+                    </ol>
+                    <div class="field flex flex-col gap-1"><label for="sc-voice" class="caps">Voiceover voice</label>
+                        <select id="sc-voice" name="voice"><option value="">Auto (by language)</option>{% for v, l in voices %}<option value="{{ v }}" {% if asset.voice == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+                {% elif asset.kind == 'product' %}
+                    <div class="field flex flex-col gap-1"><label for="pr-name" class="caps">Product name</label><input id="pr-name" name="product" value="{{ asset.script.product }}" maxlength="40"></div>
+                    <ol class="flex flex-col gap-3">
+                        {% for s in rows %}
+                        <li class="rounded-xl border border-line p-3 grid sm:grid-cols-[180px_minmax(0,1fr)] gap-2 {% if not s.text and not s.voiceover %}border-dashed{% endif %}">
+                            <div class="field flex flex-col gap-1">
+                                <label for="pt-{{ forloop.counter0 }}" class="caps">{% if s.text or s.voiceover %}Scene {{ forloop.counter }}{% else %}Add a scene{% endif %}</label>
+                                <select id="pt-{{ forloop.counter0 }}" name="scene_type_{{ forloop.counter0 }}">{% for v, l in scene_types %}<option value="{{ v }}" {% if s.type == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+                                <label for="pv-{{ forloop.counter0 }}" class="sr-only">Big number</label>
+                                <input id="pv-{{ forloop.counter0 }}" name="scene_value_{{ forloop.counter0 }}" value="{{ s.value }}" maxlength="12" placeholder="Number (Big number only), e.g. 70%">
+                            </div>
+                            <div class="flex flex-col gap-2">
+                                <div class="field"><label for="ph-{{ forloop.counter0 }}" class="sr-only">Headline</label><input id="ph-{{ forloop.counter0 }}" name="scene_text_{{ forloop.counter0 }}" value="{{ s.text }}" maxlength="80" placeholder="Headline on screen"></div>
+                                <div class="field"><label for="ps-{{ forloop.counter0 }}" class="sr-only">Supporting lines</label><textarea id="ps-{{ forloop.counter0 }}" name="scene_sub_{{ forloop.counter0 }}" rows="2" placeholder="Supporting lines, one per line (pain points, feature bullets, quote author, button text)">{{ s.sub_text }}</textarea></div>
+                                <div class="field"><label for="po-{{ forloop.counter0 }}" class="sr-only">Voiceover</label><textarea id="po-{{ forloop.counter0 }}" name="scene_voiceover_{{ forloop.counter0 }}" rows="2" maxlength="300" placeholder="What the narrator says">{{ s.voiceover }}</textarea></div>
+                            </div>
+                        </li>
+                        {% endfor %}
+                    </ol>
+                    <div class="field flex flex-col gap-1"><label for="pr-voice" class="caps">Voiceover voice</label>
+                        <select id="pr-voice" name="voice"><option value="">Auto (by language)</option>{% for v, l in voices %}<option value="{{ v }}" {% if asset.voice == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+                {% elif asset.kind == 'image' %}
+                    <p class="text-[12.5px] text-muted">Wrap key words in *stars* to print them in the accent colour. Slide 1 is always the cover.</p>
+                    <ol class="flex flex-col gap-3">
+                        {% for s in rows %}
+                        <li class="rounded-xl border border-line p-3 grid sm:grid-cols-[150px_minmax(0,1fr)] gap-2 {% if not s.title and not s.body %}border-dashed{% endif %}">
+                            <div class="field flex flex-col gap-1">
+                                <label for="slt-{{ forloop.counter0 }}" class="caps">{% if s.title or s.body %}Slide {{ forloop.counter }}{% else %}Add a slide{% endif %}</label>
+                                <select id="slt-{{ forloop.counter0 }}" name="slide_type_{{ forloop.counter0 }}">{% for v, l in slide_types %}<option value="{{ v }}" {% if s.type == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+                                <label for="slv-{{ forloop.counter0 }}" class="sr-only">Number</label>
+                                <input id="slv-{{ forloop.counter0 }}" name="slide_value_{{ forloop.counter0 }}" value="{{ s.value }}" maxlength="12" placeholder="Number (Big number)">
+                            </div>
+                            <div class="flex flex-col gap-2">
+                                <div class="field"><label for="slh-{{ forloop.counter0 }}" class="sr-only">Title</label><input id="slh-{{ forloop.counter0 }}" name="slide_title_{{ forloop.counter0 }}" value="{{ s.title }}" maxlength="90" placeholder="Title (quote slides: the author)"></div>
+                                <div class="field"><label for="slb-{{ forloop.counter0 }}" class="sr-only">Text</label><textarea id="slb-{{ forloop.counter0 }}" name="slide_body_{{ forloop.counter0 }}" rows="2" maxlength="240" placeholder="Text (quote slides: the quote)">{{ s.body }}</textarea></div>
+                            </div>
+                        </li>
+                        {% endfor %}
+                    </ol>
+                    <div class="field flex flex-col gap-1"><label for="im-c" class="caps">Button text</label><input id="im-c" name="cta" value="{{ asset.script.cta }}" maxlength="40"></div>
+                    <div class="field flex flex-col gap-1"><label for="im-p" class="caps">Cover picture idea (used when an image model is set up)</label><textarea id="im-p" name="image_prompt" rows="2" maxlength="1000">{{ asset.script.image_prompt }}</textarea></div>
+                {% else %}
+                    <div class="grid sm:grid-cols-2 gap-3">
+                        <div class="field flex flex-col gap-1"><label for="pd-type" class="caps">Document type</label>
+                            <select id="pd-type" name="doc_type">{% for v, l in doc_types %}<option value="{{ v }}" {% if asset.doc_type == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+                        <div class="field flex flex-col gap-1"><label for="pd-t" class="caps">Title</label><input id="pd-t" name="title" value="{{ asset.script.title }}" maxlength="150"></div>
+                    </div>
+                    <div class="field flex flex-col gap-1"><label for="pd-s" class="caps">Subtitle</label><input id="pd-s" name="subtitle" value="{{ asset.script.subtitle }}" maxlength="200"></div>
+                    {% if asset.doc_type != 'one_pager' %}
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        <div class="field flex flex-col gap-1"><label for="pm-v" class="caps">Version</label><input id="pm-v" name="meta_version" value="{{ asset.script.meta.version }}" maxlength="80" placeholder="1.0"></div>
+                        <div class="field flex flex-col gap-1"><label for="pm-s" class="caps">Status</label><input id="pm-s" name="meta_status" value="{{ asset.script.meta.status }}" maxlength="80" placeholder="Draft"></div>
+                        <div class="field flex flex-col gap-1"><label for="pm-f" class="caps">Prepared for</label><input id="pm-f" name="meta_prepared_for" value="{{ asset.script.meta.prepared_for }}" maxlength="80"></div>
+                        <div class="field flex flex-col gap-1"><label for="pm-b" class="caps">Prepared by</label><input id="pm-b" name="meta_prepared_by" value="{{ asset.script.meta.prepared_by }}" maxlength="80"></div>
+                    </div>
+                    {% endif %}
+                    {% if asset.doc_type == 'research' or asset.script.abstract %}
+                    <div class="field flex flex-col gap-1"><label for="pd-abs" class="caps">Abstract</label><textarea id="pd-abs" name="abstract" rows="4" maxlength="3000">{{ asset.script.abstract }}</textarea></div>
+                    {% endif %}
+                    <ol class="flex flex-col gap-3">
+                        {% for s in rows %}
+                        <li class="rounded-xl border border-line p-3 flex flex-col gap-2 {% if not s.heading and not s.body %}border-dashed{% endif %}">
+                            <div class="flex gap-2">
+                                <div class="field flex-1"><label for="sh-{{ forloop.counter0 }}" class="sr-only">Section heading</label><input id="sh-{{ forloop.counter0 }}" name="section_heading_{{ forloop.counter0 }}" value="{{ s.heading }}" maxlength="150" placeholder="{% if s.heading or s.body %}Heading{% else %}Add a section: heading{% endif %}"></div>
+                                {% if asset.doc_type != 'one_pager' %}
+                                <div class="field w-32"><label for="sl-{{ forloop.counter0 }}" class="sr-only">Level</label>
+                                    <select id="sl-{{ forloop.counter0 }}" name="section_level_{{ forloop.counter0 }}"><option value="1" {% if s.level != 2 %}selected{% endif %}>Section</option><option value="2" {% if s.level == 2 %}selected{% endif %}>Sub-section</option></select></div>
+                                {% endif %}
+                            </div>
+                            <div class="field"><label for="sb-{{ forloop.counter0 }}" class="sr-only">Section text</label><textarea id="sb-{{ forloop.counter0 }}" name="section_body_{{ forloop.counter0 }}" rows="4" maxlength="5000" placeholder="Text. Start lines with “- ” for bullets.">{{ s.body }}</textarea></div>
+                            <details {% if s.table_text %}open{% endif %} class="text-[12.5px]"><summary class="cursor-pointer text-muted">Table{% if s.table_text %} ({{ s.table.rows|length }} rows){% endif %}</summary>
+                                <div class="field mt-2"><label for="st-{{ forloop.counter0 }}" class="sr-only">Table</label><textarea id="st-{{ forloop.counter0 }}" name="section_table_{{ forloop.counter0 }}" rows="5" class="font-mono text-[12px]" placeholder="ID | Requirement | Priority&#10;BR-01 | Users can … | Must">{{ s.table_text }}</textarea>
+                                <span class="text-[11.5px] text-muted">First line = column names. One row per line, cells split by |.</span></div>
+                            </details>
+                        </li>
+                        {% endfor %}
+                    </ol>
+                    {% if asset.doc_type == 'research' or asset.doc_type == 'proposal' or asset.script.references %}
+                    <div class="field flex flex-col gap-1"><label for="pd-ref" class="caps">References (one per line)</label><textarea id="pd-ref" name="references" rows="3">{{ references_text }}</textarea></div>
+                    {% endif %}
+                    {% if asset.doc_type == 'one_pager' or asset.doc_type == 'proposal' %}
+                    <div class="field flex flex-col gap-1"><label for="pd-c" class="caps">Closing call to action</label><input id="pd-c" name="cta" value="{{ asset.script.cta }}" maxlength="300"></div>
+                    {% endif %}
+                {% endif %}
+                {% if asset.kind == 'video' or asset.kind == 'product' %}
+                    <div class="field flex flex-col gap-1"><label for="sc-music" class="caps">Background music</label>
+                        <select id="sc-music" name="music">
+                            <option value="auto" {% if asset.music == 'auto' or not asset.music %}selected{% endif %}>Default track</option>
+                            <option value="builtin" {% if asset.music == 'builtin' %}selected{% endif %}>Built-in soft beat</option>
+                            {% for t in tracks %}<option value="{{ t.pk }}" {% if asset.music == t.pk|stringformat:'d' %}selected{% endif %}>{{ t.title }}</option>{% endfor %}
+                            <option value="none" {% if asset.music == 'none' %}selected{% endif %}>No music</option>
+                        </select>
+                        <a href="{% url 'creative_studio:music' %}" class="text-[12px] text-accent hover:underline self-start">Manage music →</a></div>
+                {% endif %}
+                {% if asset.kind != 'pdf' %}
+                    <div class="field flex flex-col gap-1"><label for="sc-cap" class="caps">Post caption</label><textarea id="sc-cap" name="caption" rows="3" maxlength="2200">{{ asset.script.caption }}</textarea></div>
+                    <div class="field flex flex-col gap-1"><label for="sc-tags" class="caps">Hashtags</label><input id="sc-tags" name="hashtags" value="{{ hashtags }}"></div>
+                {% endif %}
+                </fieldset>
+                {% if can_edit and not asset.busy %}
+                <div class="flex flex-wrap justify-end gap-2">
+                    <button class="btn btn-ghost">Save script</button>
+                    <button name="then" value="render" class="btn btn-primary"><i class="fa-solid fa-clapperboard"></i> {% if asset.output %}Save &amp; render again{% else %}Save &amp; render{% endif %}</button>
+                </div>
+                {% endif %}
+            </form>
+            {% elif not asset.busy %}
+            <p class="text-[13px] text-muted">No script yet.</p>
+            {% endif %}
+        </section>
+
+        <aside class="flex flex-col gap-4 lg:sticky lg:top-20">
+            {% if slots %}
+            <section id="pictures" class="card p-4 flex flex-col gap-3 scroll-mt-20" aria-labelledby="pics-title">
+                <h2 id="pics-title" class="font-display text-[15px] font-semibold">Pictures</h2>
+                <ul class="flex flex-col gap-3">
+                    {% for slot in slots %}
+                    <li class="rounded-xl border {% if slot.recommended and not slot.image %}border-warn/40 bg-warn/5{% else %}border-line{% endif %} p-3 flex gap-3">
+                        <div class="w-20 h-14 rounded-lg bg-subtle border border-line overflow-hidden shrink-0 flex items-center justify-center">
+                            {% if slot.image %}<img src="{% url 'creative_studio:image' asset.pk slot.slot %}" alt="" class="w-full h-full object-cover">
+                            {% else %}<i class="fa-regular fa-image text-muted" aria-hidden="true"></i>{% endif %}
+                        </div>
+                        <div class="min-w-0 flex-1 flex flex-col gap-1.5">
+                            <p class="text-[13px] font-medium text-ink">{{ slot.label }}{% if slot.recommended and not slot.image %} <span class="pill bg-warn/15 text-warn text-[10.5px]">Recommended</span>{% endif %}</p>
+                            <p class="text-[12px] text-muted">{{ slot.hint }}</p>
+                            {% if can_edit and not asset.busy %}
+                            <div class="flex flex-wrap items-center gap-2">
+                                <form method="post" enctype="multipart/form-data" class="flex items-center gap-2">
+                                    {% csrf_token %}<input type="hidden" name="action" value="upload-image"><input type="hidden" name="slot" value="{{ slot.slot }}">
+                                    <label class="btn btn-ghost btn-sm cursor-pointer"><i class="fa-solid fa-upload text-[11px]"></i> {% if slot.image %}Replace{% else %}Upload{% endif %}
+                                        <input type="file" name="file" accept="image/png,image/jpeg,image/webp" class="sr-only" onchange="this.form.submit()"></label>
+                                </form>
+                                {% if slot.image %}
+                                <form method="post">{% csrf_token %}<input type="hidden" name="action" value="remove-image"><input type="hidden" name="slot" value="{{ slot.slot }}">
+                                    <button class="btn btn-ghost btn-sm text-bad" aria-label="Remove {{ slot.label }}"><i class="fa-solid fa-trash-can text-[11px]"></i></button></form>
+                                {% endif %}
+                            </div>
+                            {% endif %}
+                        </div>
+                    </li>
+                    {% endfor %}
+                </ul>
+            </section>
+            {% endif %}
+            <section class="card p-4 flex flex-col gap-3" aria-labelledby="preview-title">
+                <h2 id="preview-title" class="font-display text-[15px] font-semibold">Preview</h2>
+                {% if asset.output %}
+                    {% url 'creative_studio:file' asset.pk as file_url %}
+                    {% if asset.kind == 'video' or asset.kind == 'product' %}<video src="{{ file_url }}" controls playsinline class="w-full rounded-xl bg-black max-h-[70vh]"></video>
+                    {% elif asset.kind == 'image' %}
+                    <div class="grid {% if slide_count > 1 %}grid-cols-2{% endif %} gap-2">
+                        {% for slide in asset.script.slides %}
+                        <a href="{% url 'creative_studio:slide' asset.pk forloop.counter %}?download=1" title="Download slide {{ forloop.counter }}" class="block">
+                            <img src="{% url 'creative_studio:slide' asset.pk forloop.counter %}?v={{ asset.updated_at|date:'U' }}" alt="Slide {{ forloop.counter }}: {{ slide.title }}" class="w-full rounded-lg border border-line" loading="lazy"></a>
+                        {% endfor %}
+                    </div>
+                    {% if slide_count > 1 %}<a href="{% url 'creative_studio:carousel-pdf' asset.pk %}" class="btn btn-ghost btn-sm self-start"><i class="fa-brands fa-linkedin"></i> Download as PDF (LinkedIn carousel)</a>{% endif %}
+                    {% else %}<iframe src="{{ file_url }}" title="PDF preview" class="w-full h-[70vh] rounded-xl border border-line"></iframe>{% endif %}
+                {% else %}
+                    <p class="text-[13px] text-muted py-8 text-center">{% if asset.busy %}Working on it…{% else %}Edit the script, then press Save &amp; render.{% endif %}</p>
+                {% endif %}
+            </section>
+            {% if asset.script.caption %}
+            <section class="card p-4 flex flex-col gap-2" x-data="{ copied: false }">
+                <h2 class="font-display text-[15px] font-semibold">Ready to post</h2>
+                <p x-ref="post" class="text-[13px] whitespace-pre-line text-ink">{{ asset.script.caption }}{% if hashtags %}
+
+{{ hashtags }}{% endif %}</p>
+                <button type="button" class="btn btn-ghost btn-sm self-start" @click="navigator.clipboard.writeText($refs.post.innerText); copied = true; setTimeout(() => copied = false, 1500)">
+                    <i class="fa-regular fa-copy"></i> <span x-text="copied ? 'Copied' : 'Copy caption'">Copy caption</span>
+                </button>
+            </section>
+            {% endif %}
+        </aside>
+    </div>
+</div>
+{% endblock %}

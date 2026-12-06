@@ -1,0 +1,15 @@
+{# Swap in a fresh "In production" strip every 4s while something is being made; stops when all is done. #}
+<script>
+(function () {
+    async function poll() {
+        const box = document.getElementById("production");
+        if (!box || !box.dataset.busy) return;
+        try {
+            const res = await fetch(box.dataset.url, { headers: { "X-Requested-With": "fetch" } });
+            if (res.ok) box.outerHTML = await res.text();
+        } catch (e) { /* offline for a moment: try again next tick */ }
+        setTimeout(poll, 4000);
+    }
+    setTimeout(poll, 4000);
+})();
+</script>

@@ -17,20 +17,29 @@ logger = logging.getLogger(__name__)
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
 MAX_TTS_CHARS = 3000
 DEFAULT_WHISPER_MODEL = os.environ.get("HG_WHISPER_MODEL", "mlx-community/whisper-large-v3-turbo")
-DEFAULT_ENGLISH_VOICE = os.environ.get("HG_TTS_ENGLISH_VOICE", "en-GB-SoniaNeural")
-HINDI_VOICE = os.environ.get("HG_TTS_HINDI_VOICE", "hi-IN-SwaraNeural")
-GUJARATI_VOICE = os.environ.get("HG_TTS_GUJARATI_VOICE", "gu-IN-DhwaniNeural")
 
-_ALLOWED_VOICES = {
-    "en-GB-SoniaNeural",
-    "en-GB-RyanNeural",
-    "en-IN-NeerjaNeural",
-    "en-IN-PrabhatNeural",
-    "hi-IN-SwaraNeural",
-    "hi-IN-MadhurNeural",
-    "gu-IN-DhwaniNeural",
-    "gu-IN-NiranjanNeural",
-}
+# Voices the UI may pick (agent voices, language defaults, Creative Studio voiceovers).
+VOICE_CHOICES = [
+    ("en-IN-NeerjaNeural", "English (India) · Neerja, female"),
+    ("en-IN-PrabhatNeural", "English (India) · Prabhat, male"),
+    ("en-GB-SoniaNeural", "English (UK) · Sonia, female"),
+    ("en-GB-RyanNeural", "English (UK) · Ryan, male"),
+    ("en-US-JennyNeural", "English (US) · Jenny, female"),
+    ("en-US-GuyNeural", "English (US) · Guy, male"),
+    ("hi-IN-SwaraNeural", "Hindi · Swara, female"),
+    ("hi-IN-MadhurNeural", "Hindi · Madhur, male"),
+    ("gu-IN-DhwaniNeural", "Gujarati · Dhwani, female"),
+    ("gu-IN-NiranjanNeural", "Gujarati · Niranjan, male"),
+]
+_ALLOWED_VOICES = {v for v, _ in VOICE_CHOICES}
+
+
+def language_voices() -> dict[str, str]:
+    """Default voice per language from AI → Settings (env fallback). Sync only: async callers load it once."""
+    from hello_guy_ai.models import AIConfig
+
+    cfg = AIConfig.get_solo()
+    return {lang: cfg.voice_for(lang) for lang in ("en", "hi", "gu")}
 
 _GUJARATI_RE = re.compile(r"[\u0A80-\u0AFF]")
 _DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
@@ -125,19 +134,20 @@ def clean_text_for_speech(text: str) -> str:
     return cleaned
 
 
-def detect_voice(text: str, requested_voice: str = "") -> str:
+def detect_voice(text: str, requested_voice: str = "", voices: dict[str, str] | None = None) -> str:
     """Select an appropriate TTS voice for Gujarati, Hindi, or English text."""
     candidate = requested_voice.strip()
     if candidate in _ALLOWED_VOICES:
         return candidate
 
+    voices = voices or language_voices()
     gu_count = len(_GUJARATI_RE.findall(text))
     hi_count = len(_DEVANAGARI_RE.findall(text))
     if gu_count > hi_count and gu_count >= 2:
-        return GUJARATI_VOICE
+        return voices["gu"]
     if hi_count >= 2:
-        return HINDI_VOICE
-    return DEFAULT_ENGLISH_VOICE
+        return voices["hi"]
+    return voices["en"]
 
 
 async def _synthesize_edge_tts(text: str, voice: str) -> bytes:

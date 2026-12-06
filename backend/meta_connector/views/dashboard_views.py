@@ -1,4 +1,4 @@
-from meta_connector.roles import RoleRequiredMixin
+from core.roles import RoleRequiredMixin
 from django.core.paginator import Paginator
 from django.views.generic import TemplateView, View
 from django.db.models import Count, Max

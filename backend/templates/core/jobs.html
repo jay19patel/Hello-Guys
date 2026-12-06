@@ -12,7 +12,7 @@
                 Redis: {% if queues_info.redis_ok %}Connected · {{ queues_info.workers_online }} worker{{ queues_info.workers_online|pluralize }}{% else %}Offline{% endif %}
             </span>
         </div>
-        <p class="text-[13.5px] text-muted mt-0.5">Live Dramatiq Redis queues, actor execution logs, and failed webhook / RAG tasks.</p>
+        <p class="text-[13.5px] text-muted mt-0.5">Everything the workers did: AI replies, renders, research, syncs. Click a row to see when it ran, how long it took, its parameters and result.</p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
         <a href="?{% if q %}q={{ q|urlencode }}&amp;{% endif %}{% if queue_filter %}queue={{ queue_filter|urlencode }}&amp;{% endif %}{% if status_filter %}status={{ status_filter|urlencode }}&amp;{% endif %}export=csv" class="btn btn-ghost btn-sm">
@@ -34,6 +34,13 @@
         {% endif %}
     </div>
 </header>
+
+<section class="grid grid-cols-2 lg:grid-cols-4 gap-3.5" aria-label="Last 24 hours">
+    {% include "components/_stat_card.html" with label="Runs · 24 h" value=job_stats.runs icon="fa-play" %}
+    {% include "components/_stat_card.html" with label="Failed · 24 h" value=job_stats.failed icon="fa-circle-exclamation" url="?status=failed" hint="Click to see them" %}
+    {% include "components/_stat_card.html" with label="Average time" value=job_stats.avg icon="fa-stopwatch" %}
+    {% include "components/_stat_card.html" with label="Running now" value=job_stats.running icon="fa-spinner" url="?status=running" %}
+</section>
 
 <!-- Live Redis Queues Strip -->
 <section class="grid grid-cols-2 lg:grid-cols-4 gap-4" aria-label="Queue depths">
@@ -101,43 +108,36 @@
             <thead>
                 <tr class="table-head border-b border-line">
                     <th>Job</th>
-                    <th>Queue</th>
+                    <th>Worked on</th>
                     <th>Status</th>
-                    <th>Duration</th>
-                    <th>Detail / Error</th>
+                    <th>Took</th>
                     <th>Started</th>
+                    <th><span class="sr-only">Open</span></th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-line">
                 {% for j in jobs_list %}
-                <tr class="hover:bg-subtle/40 transition-colors">
+                <tr class="hover:bg-subtle/40 transition-colors cursor-pointer" onclick="location.href='{% url 'core:job' j.pk %}'">
                     <td class="cell px-5">
-                        <div class="font-semibold text-ink">{{ j.job_name }}</div>
-                        {% if j.message_id %}<code class="text-[11px] text-muted">{{ j.message_id|truncatechars:18 }}</code>{% endif %}
+                        <a href="{% url 'core:job' j.pk %}" class="flex items-center gap-2.5 font-semibold text-ink hover:text-accent">
+                            <span class="w-8 h-8 rounded-lg bg-subtle border border-line flex items-center justify-center shrink-0"><i class="{{ j.info.icon }} text-[12px] text-muted" aria-hidden="true"></i></span>
+                            <span class="min-w-0"><span class="block">{{ j.info.label }}</span><span class="block text-[11.5px] font-normal text-muted">{{ j.queue }}</span></span>
+                        </a>
                     </td>
-                    <td class="cell px-5"><span class="pill bg-subtle border border-line text-[11px]">{{ j.queue }}</span></td>
+                    <td class="cell px-5 max-w-xs">
+                        {% if j.info.target_label %}<span class="block truncate text-[13px]">{{ j.info.target_label }}</span>{% endif %}
+                        {% if j.error %}<span class="block text-[12px] text-bad truncate">{{ j.error|truncatechars:90 }}</span>
+                        {% elif j.result %}<span class="block text-[12px] text-muted truncate">{{ j.result|truncatechars:90 }}</span>
+                        {% elif not j.info.target_label %}<span class="text-muted">—</span>{% endif %}
+                    </td>
                     <td class="cell px-5">
-                        {% if j.status == 'success' %}
-                        <span class="pill bg-ok/15 text-ok text-[11px]">Success</span>
-                        {% elif j.status == 'failed' %}
-                        <span class="pill bg-bad/15 text-bad text-[11px]">Failed{% if j.retries %} ({{ j.retries }}x){% endif %}</span>
-                        {% else %}
-                        <span class="pill bg-accent/15 text-accent text-[11px]">Running</span>
-                        {% endif %}
+                        {% if j.status == 'success' %}<span class="pill bg-ok/15 text-ok text-[11px]"><i class="fa-solid fa-check text-[9px]"></i> Success</span>
+                        {% elif j.status == 'failed' %}<span class="pill bg-bad/15 text-bad text-[11px]"><i class="fa-solid fa-xmark text-[9px]"></i> Failed{% if j.retries %} ({{ j.retries }}x){% endif %}</span>
+                        {% else %}<span class="pill bg-accent/15 text-accent text-[11px]"><i class="fa-solid fa-spinner fa-spin text-[9px]"></i> Running</span>{% endif %}
                     </td>
-                    <td class="cell px-5 text-muted tabular-nums text-[12.5px]">
-                        {% if j.duration_ms != None %}{{ j.duration_ms }} ms{% else %}—{% endif %}
-                    </td>
-                    <td class="cell px-5 max-w-md">
-                        {% if j.error %}
-                        <p class="text-[12.5px] text-bad line-clamp-2">{{ j.error }}</p>
-                        {% elif j.detail %}
-                        <p class="text-[12.5px] text-muted line-clamp-2">{{ j.detail }}</p>
-                        {% else %}
-                        <span class="text-muted">—</span>
-                        {% endif %}
-                    </td>
-                    <td class="cell px-5 text-muted text-[12.5px] whitespace-nowrap">{{ j.started_at|naturaltime }}</td>
+                    <td class="cell px-5 tabular-nums text-[12.5px] whitespace-nowrap">{{ j.human }}</td>
+                    <td class="cell px-5 text-muted text-[12.5px] whitespace-nowrap" title="{{ j.started_at|date:'d M Y, H:i:s' }}">{{ j.started_at|date:"d M, H:i:s" }}<span class="block text-[11.5px]">{{ j.started_at|naturaltime }}</span></td>
+                    <td class="cell px-5 text-right"><a href="{% url 'core:job' j.pk %}" class="text-muted hover:text-accent" aria-label="Open job details"><i class="fa-solid fa-chevron-right text-[11px]"></i></a></td>
                 </tr>
                 {% endfor %}
             </tbody>

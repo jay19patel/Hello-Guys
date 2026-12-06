@@ -6,7 +6,7 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.db.models import RestrictedError
 
-from meta_connector.roles import ADMIN, AGENT, VIEWER, set_role
+from core.roles import ADMIN, AGENT, VIEWER, set_role
 from pms.models import Project, Task
 
 pytestmark = pytest.mark.django_db

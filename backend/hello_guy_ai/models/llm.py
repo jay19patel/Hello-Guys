@@ -1,24 +1,25 @@
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from hello_guy_ai.crypto import decrypt, encrypt
+from core.crypto import decrypt, encrypt
 
 # Owned by the engine / the fields above; a value here would clash or override them.
 RESERVED_PARAMS = frozenset({"stream", "messages", "tools", "model", "api_key"})
 
 
 class LLMModel(models.Model):
-    """A LiteLLM model config: a chat model, or the embedding model used for knowledge-base vectors."""
+    """A LiteLLM model config: a chat model, the embedding model for knowledge-base vectors, or an image model."""
 
     class Kind(models.TextChoices):
         CHAT = "chat", "Chat"
         EMBEDDING = "embedding", "Embedding (knowledge base)"
+        IMAGE = "image", "Image generation (Creative Studio)"
 
     name = models.CharField(max_length=64, unique=True)
     kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.CHAT)
     model_id = models.CharField(max_length=200, help_text="LiteLLM id, e.g. ollama_chat/llama3.1:8b, gpt-4o-mini")
     api_base = models.URLField(blank=True)
-    # Fernet-encrypted (hello_guy_ai.crypto); set via the admin form, never shown back.
+    # Fernet-encrypted (core.crypto); set via the admin form, never shown back.
     api_key = models.TextField(blank=True)
     params = models.JSONField(
         default=dict,

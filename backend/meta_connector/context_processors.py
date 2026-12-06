@@ -1,5 +1,5 @@
 from meta_connector.models import PendingAIReply, PlatformAccount
-from meta_connector.roles import ADMIN, AGENT, get_role, has_role
+from core.roles import ADMIN, AGENT, get_role, has_role
 from meta_connector.services.maintenance import webhook_health
 
 def dashboard_nav(request):

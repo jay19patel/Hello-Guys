@@ -1,0 +1,34 @@
+{% extends "creative_studio/base.html" %}
+{% block page_title %}Skills{% endblock %}
+
+{% block content %}
+<div class="flex flex-col gap-5">
+    {% include "components/_page_header.html" with title="Skills" subtitle="The playbook the AI follows for each kind of content, like Claude Code skills: structure, hook formulas, copy rules and what pictures to ask for. Every script and rework uses the matching skill. Edit them to match your brand voice." %}
+
+    {% for sk in skills %}
+    <section id="{{ sk.kind }}" class="card p-5 flex flex-col gap-3 scroll-mt-20" x-data="{ edit: false }" aria-labelledby="sk-{{ sk.kind }}">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="sk-{{ sk.kind }}" class="font-display text-[16px] font-semibold flex items-center gap-2">
+                <i class="{% include 'creative_studio/_kind_icon.html' with kind=sk.kind %} text-muted" aria-hidden="true"></i> {{ sk.label }}
+                {% if sk.edited %}<span class="pill bg-accent/10 text-accent text-[11px]">Edited{% if sk.edited.updated_by %} by {{ sk.edited.updated_by.get_username }}{% endif %}</span>{% else %}<span class="pill bg-subtle border border-line text-muted text-[11px]">Built-in</span>{% endif %}
+            </h2>
+            {% if is_admin %}
+            <div class="flex items-center gap-2">
+                {% if sk.edited %}<form method="post" onsubmit="return confirm('Go back to the built-in skill? Your edits are removed.')">{% csrf_token %}<input type="hidden" name="action" value="reset"><input type="hidden" name="kind" value="{{ sk.kind }}"><button class="btn btn-ghost btn-sm">Reset to built-in</button></form>{% endif %}
+                <button type="button" class="btn btn-ghost btn-sm" @click="edit = !edit"><i class="fa-solid fa-pen text-[11px]"></i> <span x-text="edit ? 'Close' : 'Edit'">Edit</span></button>
+            </div>
+            {% endif %}
+        </div>
+        <pre x-show="!edit" class="text-[12.5px] leading-[20px] whitespace-pre-wrap font-mono text-ink bg-subtle/50 border border-line rounded-xl p-4 max-h-[420px] overflow-y-auto">{{ sk.content }}</pre>
+        {% if is_admin %}
+        <form method="post" x-show="edit" x-cloak class="flex flex-col gap-2">
+            {% csrf_token %}<input type="hidden" name="action" value="save"><input type="hidden" name="kind" value="{{ sk.kind }}">
+            <label for="skc-{{ sk.kind }}" class="sr-only">{{ sk.label }} skill</label>
+            <textarea id="skc-{{ sk.kind }}" name="content" rows="18" maxlength="20000" class="font-mono text-[12.5px]">{{ sk.content }}</textarea>
+            <div class="flex justify-end"><button class="btn btn-primary btn-sm">Save skill</button></div>
+        </form>
+        {% endif %}
+    </section>
+    {% endfor %}
+</div>
+{% endblock %}

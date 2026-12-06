@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from crm.models import Customer, Meeting, Opportunity
 from hello_guy_ai.services import chat
-from meta_connector.roles import ADMIN, VIEWER, set_role
+from core.roles import ADMIN, VIEWER, set_role
 
 pytestmark = pytest.mark.django_db
 

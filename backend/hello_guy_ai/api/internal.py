@@ -179,7 +179,6 @@ def meeting_livekit_token(request, room: str = ""):
     import hashlib
     import hmac
     import json
-    import os
     import time
     from uuid import uuid4
 
@@ -189,15 +188,17 @@ def meeting_livekit_token(request, room: str = ""):
     if not (request.user.is_staff or request.user.is_superuser):
         raise NotAllowed("Live AI voice meetings are restricted to staff members.")
 
-    api_key = (os.environ.get("LIVEKIT_API_KEY") or getattr(settings, "LIVEKIT_API_KEY", "") or "").strip()
-    api_secret = (os.environ.get("LIVEKIT_API_SECRET") or getattr(settings, "LIVEKIT_API_SECRET", "") or "").strip()
+    from hello_guy_ai.models import AIConfig
+
+    livekit = AIConfig.get_solo().effective_livekit()  # AI → Settings → Calling, then the environment
+    api_key, api_secret = (livekit["api_key"] or "").strip(), (livekit["api_secret"] or "").strip()
     if settings.DEBUG:
         api_key = api_key or "devkey"
         api_secret = api_secret or "secret"
     elif not api_key or not api_secret or (api_key, api_secret) == ("devkey", "secret"):
         raise VoiceProcessingError("LiveKit server credentials are not configured.")
 
-    public_url = os.environ.get("LIVEKIT_PUBLIC_URL", "ws://127.0.0.1:7880")
+    public_url = livekit["public_url"]
     requested = room.strip()
     prefix = f"meeting-{request.user.pk}-"
     room_name = requested if requested.startswith(prefix) and len(requested) <= 96 else f"{prefix}{uuid4().hex[:8]}"

@@ -10,7 +10,7 @@ from core import follow_ups
 from core.models import FollowUp
 from crm import facts
 from crm.models import Customer, CustomerFact, EmailMessage, Opportunity
-from meta_connector.roles import AGENT, set_role
+from core.roles import AGENT, set_role
 from pms.models import Milestone, Project, Task
 
 pytestmark = pytest.mark.django_db
@@ -118,7 +118,7 @@ def test_daily_job_runs_for_busy_customers(customer, agent):
 
 def test_note_proposal_and_payment_delete_rules(client, customer, agent, django_user_model):
     from crm.models import Activity, Proposal
-    from meta_connector.roles import ADMIN
+    from core.roles import ADMIN
 
     opp = Opportunity.objects.create(customer=customer, title="App")
     mine = Activity.objects.create(customer=customer, kind="note", body="mine", created_by=agent)

@@ -64,6 +64,7 @@ cd .. && sh run-ubuntu.sh          # flags: --web-only | --sync | --skip-redis
 | `cms` | `/cms/`, `/api/cms/` | Website blogs, projects, sections (studio UI + headless API) | `cms/base.html` |
 | `pms` | `/pms/` | Projects, task trees, milestones (`Milestone`), time logs (`TimeLog`), task dependencies, Kanban board (`/pms/<id>/board/`), project health | `pms/base.html` |
 | `meta_connector` ("Channels" in the UI) | `/meta/`, `/api/meta/` | WhatsApp, Instagram, Messenger (Meta webhooks) and non-Meta channels via `meta_connector/providers/` (Telegram; webhooks at `/api/meta/hooks/<platform>/<account id>/`), contacts, messages, Auto-DM (inside each Instagram account page), Verify connection | `dashboard/base.html` |
+| `creative_studio` | `/creative-studio/` | Creative Studio: brief → AI script (editable) → short video (Remotion + Edge TTS voiceover), social image (Pillow, optional AI background) or PDF (fpdf2). Jobs on Dramatiq queue `creative_studio`; files served by `creative_studio:file` (not public media) | `creative_studio/base.html` |
 | `conversations` | `/inbox/`, `/ai/website-chat/<id>/`, `/chats/<id>/` | One Inbox for every channel (website chat + all DM channels), live website chat, universal "open this chat" link | `core/base.html` (Inbox) |
 | `hello_guy_ai` | mounted from `hello_guy_ai.urls` | AI threads, prompts, triggers, analytics, voice calls, Dramatiq actors & scheduler command | `hello_guy_ai/templates/hello_guy_ai/base.html` |
 | `google_workspace` | `/google/` | Google OAuth, `GoogleAccount`, `GoogleFile`, `/google/emails/`, `/google/calendar/`, Drive sync (`google_sync`) | `google_workspace/base.html` |
@@ -76,7 +77,7 @@ cd .. && sh run-ubuntu.sh          # flags: --web-only | --sync | --skip-redis
    - Links inside an app's sidebar must stay within that app's routes. For example, clicking Emails or Calendar inside `/google/` must route to `/google/emails/` or `/google/calendar/` — **never** redirect the user unexpectedly into `/crm/`.
 3. **No horizontal cross-app coupling for platform concerns**:
    - Cross-cutting features (auth roles, encryption, notifications, follow-ups, audit logs, CSV export, job logs, health checks) belong in `core`, **not** duplicated inside domain apps.
-   - Backward-compatible shims (`meta_connector/roles.py`, `hello_guy_ai/crypto.py`) exist only for legacy callers — **all new code must import directly from `core.*`**.
+   - Import roles and encryption directly from `core.roles` / `core.crypto` (the old `meta_connector.roles` and `hello_guy_ai.crypto` shims were removed).
 4. **Data-safe model moves**: When relocating models between apps, use Django `SeparateDatabaseAndState` (see `crm/migrations/0010_move_google_models_to_google_workspace.py` + `google_workspace/migrations/0001_initial.py`) so database tables/rows are preserved cleanly.
 
 ---
@@ -200,6 +201,28 @@ Before writing any helper, mixin, decorator, or model, check whether `core` alre
 ### 3.12 Agents (`/ai/agents/`)
 
 - Each assistant is shown as a team member: role, tools, recurring jobs (scheduled `Trigger`s), 7-day runs and failures. `SUGGESTED_JOBS` in `hello_guy_ai/console_views.py` gives one-click recurring jobs (follow-up sweep, project watch). Jobs are ordinary Triggers, editable at `/ai/triggers/?edit=<id>`.
+
+### 3.14 AI Settings (`/ai/settings/`, `hello_guy_ai.models.AIConfig` / `AgentProfile`)
+
+- `AIConfig.get_solo()`: language voices (`voice_for("en"|"hi"|"gu")`), speech-to-text (`effective_stt()`), calling/LiveKit (`effective_livekit()`). Blank fields fall back to the environment, then local defaults. Secrets are stored with `core.crypto`.
+- `AgentProfile`: per assistant voice, accent, meeting role, `in_meeting`, and an `llm` override (wins over the class's `llm`). Read by `services/meeting.py` and `AIAssistant.to_spec`.
+- `hello_guy_ai.services.voice.VOICE_CHOICES` is the one voice list for every picker; `language_voices()` loads defaults (sync only: async code such as the LiveKit worker loads it once and passes `voices=`).
+- `LLMModel.Kind.IMAGE`: the default image model gives Creative Studio images an AI background.
+- `hello_guy_ai.services.agents.complete_json(prompt, timeout=, temperature=)`: one call to the default chat model that must answer JSON. Use it instead of hand-rolling litellm calls.
+
+### 3.15 Creative Studio rendering
+
+- `creative_studio/script.py` (`write_script`, `clean_script`), `creative_studio/render.py` (`render_image`, `render_pdf`, `render_video`), `creative_studio/tasks.py` (`run_script`, `run_render` + actors on queue `creative_studio`).
+- Videos: the Remotion project is `remotion/` at the repo root (composition `Short` in `remotion/src/`). `settings.STUDIO_REMOTION_DIR` points at it (Docker: `/app/remotion`). Local setup: `cd remotion && npm ci`. Preview templates with `npm run studio`.
+- Workers must load `creative_studio.tasks`: `dramatiq hello_guy_ai.tasks.worker creative_studio.tasks`.
+- **Fonts** (one set for everything, OFL): `remotion/public/fonts` (Plus Jakarta Sans, Inter, Noto Sans Devanagari/Gujarati). `creative_studio/fonts.py` picks the file per script for Pillow; fpdf2 uses them with Noto fallbacks and HarfBuzz shaping (`uharfbuzz`); Remotion loads them via `src/Fonts.ts`.
+- **Images are poster carousels**: `slides` (cover / point / stat / quote / cta), 4:5 portrait by default; output is one PNG or a ZIP of PNGs; `creative_studio:slide` serves a slide, `creative_studio:carousel-pdf` the LinkedIn PDF. `script.normalized()` upgrades older single-image scripts.
+- **PDF document types** (`CreativeAsset.doc_type`): one_pager, proposal, brd, frs, requirements, research. Formal types render a title page with document info, a table of contents, numbered sections (level 1/2), zebra tables, references, header and "Page X of Y".
+- Kinds: `video` (composition `Short`, 40-50 s, karaoke captions, *highlighted* words), `product` (SaaS product video, composition `Product`: hook/problem/feature/stat/quote/cta scenes, real screenshots with cursor clicks), `image`, `pdf`.
+- **Skills** (`creative_studio/skills/<kind>.md`, Claude Code `SKILL.md` style with frontmatter): the playbook injected into every script/rework prompt via `script.skill_for(kind)`. Admins override them on `/creative-studio/skills/` (`StudioSkill`); deleting the override restores the file.
+- **Pictures**: `media.image_slots(asset)` lists what each asset can use (product: a screenshot per feature + logo; image: photo + logo; PDF: logo + one per section). Uploads go through `media.check_image` (Pillow verify, PNG/JPG/WebP, 8 MB). Autopilot product videos stop as Draft and notify until recommended screenshots are added (`tasks.missing_pictures`).
+- **Sound**: `sounds.builtin_sound("whoosh"|"click"|"music")` generates royalty-free sounds with ffmpeg once (MEDIA_ROOT). `MusicTrack` is the uploaded music library (one default); `CreativeAsset.music` = auto / none / builtin / track id. Remotion `SoundLayer` ducks music under the voiceover and adds whooshes and clicks.
+- Research → ideas → review: `research.py` (Google News RSS, YouTube Data API with the key from AI Settings, own CMS/CRM data), `ContentIdea`, `tasks.approve_idea` / `request_rework`, daily job `content_research`. Statuses: queued → scripting → rendering → done/failed; `review` = pending/approved/rework.
 
 ### 3.13 Scheduled job: `customer_memory`
 

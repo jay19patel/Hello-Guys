@@ -1,0 +1,111 @@
+{% extends "hello_guy_ai/base.html" %}
+{% block title %}AI Settings · Hello Guy AI{% endblock %}
+
+{% block content %}
+{% include "components/_page_header.html" with title="AI Settings" subtitle="One place for the models, voices, speech-to-text and calling your agents use. Blank fields use the server's .env values (shown as placeholders)." %}
+
+<section id="models" class="card p-5 flex flex-col gap-3 scroll-mt-20" aria-labelledby="models-title">
+    <div class="flex items-center justify-between gap-3">
+        <h2 id="models-title" class="font-display text-[16px] font-semibold">Models in use</h2>
+        <a href="{% url 'hello_guy_ai_models' %}" class="btn btn-ghost btn-sm">Manage models →</a>
+    </div>
+    <dl class="grid sm:grid-cols-3 gap-3 text-[13px]">
+        <div class="rounded-xl bg-subtle/60 border border-line p-3"><dt class="caps">Chat (default)</dt><dd class="font-mono mt-1 truncate">{{ defaults.chat.model_id|default:"— .env DEFAULT_MODEL" }}</dd></div>
+        <div class="rounded-xl bg-subtle/60 border border-line p-3"><dt class="caps">Embedding</dt><dd class="font-mono mt-1 truncate">{{ defaults.embedding.model_id|default:"— .env EMBEDDING_MODEL" }}</dd></div>
+        <div class="rounded-xl bg-subtle/60 border border-line p-3"><dt class="caps">Image (Creative Studio)</dt><dd class="font-mono mt-1 truncate">{{ defaults.image.model_id|default:"None: designs use brand templates" }}</dd></div>
+    </dl>
+</section>
+
+<section id="voices" class="card p-5 flex flex-col gap-3 scroll-mt-20" aria-labelledby="voices-title">
+    <h2 id="voices-title" class="font-display text-[16px] font-semibold">Language voices</h2>
+    <p class="text-[13px] text-muted">Used when an agent has no voice of its own, and for Creative Studio voiceovers. The language is picked from the text.</p>
+    <form method="post" class="grid sm:grid-cols-3 gap-3 items-end">
+        {% csrf_token %}<input type="hidden" name="action" value="voices">
+        {% with en=cfg.tts_voice_en hi=cfg.tts_voice_hi gu=cfg.tts_voice_gu %}
+        {% include "hello_guy_ai/_voice_select.html" with name="tts_voice_en" label="English" value=en effective=effective_voices.en %}
+        {% include "hello_guy_ai/_voice_select.html" with name="tts_voice_hi" label="Hindi" value=hi effective=effective_voices.hi %}
+        {% include "hello_guy_ai/_voice_select.html" with name="tts_voice_gu" label="Gujarati" value=gu effective=effective_voices.gu %}
+        {% endwith %}
+        <div class="sm:col-span-3 flex justify-end"><button class="btn btn-primary btn-sm">Save voices</button></div>
+    </form>
+</section>
+
+<div class="grid lg:grid-cols-2 gap-5 items-start">
+    <section id="stt" class="card p-5 flex flex-col gap-3 scroll-mt-20" aria-labelledby="stt-title">
+        <h2 id="stt-title" class="font-display text-[16px] font-semibold">Speech-to-text (calls)</h2>
+        <p class="text-[13px] text-muted">Any OpenAI-compatible Whisper endpoint: the local MLX server (<code>start_mlx_stt.sh</code>), Groq or OpenAI.</p>
+        <form method="post" class="flex flex-col gap-3">
+            {% csrf_token %}<input type="hidden" name="action" value="stt">
+            <div class="field flex flex-col gap-1"><label for="stt-url" class="caps">URL</label><input id="stt-url" name="stt_base_url" value="{{ cfg.stt_base_url }}" placeholder="{{ stt.base_url }}"></div>
+            <div class="field flex flex-col gap-1"><label for="stt-model" class="caps">Model</label><input id="stt-model" name="stt_model" value="{{ cfg.stt_model }}" placeholder="{{ stt.model }}"></div>
+            <div class="field flex flex-col gap-1"><label for="stt-key" class="caps">API key</label><input id="stt-key" type="password" name="stt_api_key" autocomplete="new-password" placeholder="{% if cfg.stt_api_key_encrypted %}Saved · leave blank to keep{% elif stt.api_key %}Using .env value{% else %}Not set{% endif %}"></div>
+            {% if cfg.stt_api_key_encrypted %}<label class="flex items-center gap-2 text-[13px]"><input type="checkbox" name="clear_stt_api_key" value="1"> Remove saved key</label>{% endif %}
+            <div class="flex justify-end"><button class="btn btn-primary btn-sm">Save</button></div>
+        </form>
+    </section>
+
+    <section id="calling" class="card p-5 flex flex-col gap-3 scroll-mt-20" aria-labelledby="call-title">
+        <h2 id="call-title" class="font-display text-[16px] font-semibold">Calling (LiveKit)</h2>
+        <p class="text-[13px] text-muted">Meeting with AI runs on LiveKit. Self-hosted (docker-compose) works out of the box; for LiveKit Cloud paste its URL and keys. Restart the voice agent after changes.</p>
+        <form method="post" class="flex flex-col gap-3">
+            {% csrf_token %}<input type="hidden" name="action" value="calling">
+            <div class="field flex flex-col gap-1"><label for="lk-url" class="caps">Server URL (voice agent)</label><input id="lk-url" name="livekit_url" value="{{ cfg.livekit_url }}" placeholder="{{ livekit.url }}"></div>
+            <div class="field flex flex-col gap-1"><label for="lk-pub" class="caps">URL for browsers</label><input id="lk-pub" name="livekit_public_url" value="{{ cfg.livekit_public_url }}" placeholder="{{ livekit.public_url }}"></div>
+            <div class="field flex flex-col gap-1"><label for="lk-key" class="caps">API key</label><input id="lk-key" name="livekit_api_key" value="{{ cfg.livekit_api_key }}" placeholder="{{ livekit.api_key|default:'Not set' }}"></div>
+            <div class="field flex flex-col gap-1"><label for="lk-secret" class="caps">API secret</label><input id="lk-secret" type="password" name="livekit_api_secret" autocomplete="new-password" placeholder="{% if cfg.livekit_api_secret_encrypted %}Saved · leave blank to keep{% elif livekit.api_secret %}Using .env value{% else %}Not set{% endif %}"></div>
+            {% if cfg.livekit_api_secret_encrypted %}<label class="flex items-center gap-2 text-[13px]"><input type="checkbox" name="clear_livekit_api_secret" value="1"> Remove saved secret</label>{% endif %}
+            <div class="flex justify-end"><button class="btn btn-primary btn-sm">Save</button></div>
+        </form>
+    </section>
+</div>
+
+<section id="research" class="card p-5 flex flex-col gap-3 scroll-mt-20" aria-labelledby="research-title">
+    <h2 id="research-title" class="font-display text-[16px] font-semibold">Research (Creative Studio ideas)</h2>
+    <p class="text-[13px] text-muted">Every morning the AI reads Google News and YouTube for these topics and suggests content. News needs no key. For YouTube create a free key: Google Cloud Console → enable “YouTube Data API v3” → Credentials → API key.</p>
+    <form method="post" class="grid md:grid-cols-2 gap-3 items-start">
+        {% csrf_token %}<input type="hidden" name="action" value="research">
+        <div class="field flex flex-col gap-1"><label for="rs-topics" class="caps">Topics, one per line (max 4 are searched)</label>
+            <textarea id="rs-topics" name="research_topics" rows="4" placeholder="AI chatbot for clinics&#10;WhatsApp automation for shops&#10;Website for small business">{{ cfg.research_topics }}</textarea>
+            <span class="text-[12px] text-muted">Blank: your CMS solutions and CRM services.</span></div>
+        <div class="flex flex-col gap-2">
+            <div class="field flex flex-col gap-1"><label for="rs-yt" class="caps">YouTube API key</label>
+                <input id="rs-yt" type="password" name="youtube_api_key" autocomplete="new-password" placeholder="{% if cfg.youtube_api_key_encrypted %}Saved · leave blank to keep{% elif youtube_key_from_env %}Using .env YOUTUBE_API_KEY{% else %}Not set: YouTube research is off{% endif %}"></div>
+            {% if cfg.youtube_api_key_encrypted %}<label class="flex items-center gap-2 text-[13px]"><input type="checkbox" name="clear_youtube_api_key" value="1"> Remove saved key</label>{% endif %}
+        </div>
+        <div class="md:col-span-2 flex justify-end"><button class="btn btn-primary btn-sm">Save research settings</button></div>
+    </form>
+</section>
+
+<section id="agent" class="card overflow-hidden scroll-mt-20" aria-labelledby="agents-title">
+    <div class="px-5 py-3.5 border-b border-line">
+        <h2 id="agents-title" class="font-display text-[16px] font-semibold">Agents</h2>
+        <p class="text-[13px] text-muted">Each agent's voice in calls, its colour and role in meetings, and which model it thinks with.</p>
+    </div>
+    <ul class="divide-y divide-line">
+        {% for a in agents %}
+        <li class="px-5 py-4">
+            <form method="post" class="grid md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] gap-3 items-end">
+                {% csrf_token %}<input type="hidden" name="action" value="agent"><input type="hidden" name="agent_id" value="{{ a.id }}">
+                <div class="min-w-0">
+                    <p class="font-semibold text-ink truncate flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full shrink-0" style="background: {{ a.profile.accent|default:'#6366f1' }}"></span>{{ a.name }}</p>
+                    <div class="field mt-1.5"><label for="role-{{ a.id }}" class="sr-only">Role</label><input id="role-{{ a.id }}" name="role" value="{{ a.profile.role }}" placeholder="Role in meetings" maxlength="100"></div>
+                </div>
+                <div class="field flex flex-col gap-1">
+                    <label for="voice-{{ a.id }}" class="caps">Voice</label>
+                    <select id="voice-{{ a.id }}" name="voice"><option value="">Language default</option>{% for v, l in voice_choices %}<option value="{{ v }}" {% if a.profile.voice == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+                </div>
+                <div class="field flex flex-col gap-1">
+                    <label for="llm-{{ a.id }}" class="caps">Model</label>
+                    <select id="llm-{{ a.id }}" name="llm"><option value="">{% if a.code_llm %}Code default · {{ a.code_llm }}{% else %}Default model{% endif %}</option>{% for m in chat_models %}<option value="{{ m.pk }}" {% if a.profile.llm_id == m.pk %}selected{% endif %}>{{ m.name }}</option>{% endfor %}</select>
+                </div>
+                <div class="flex items-end gap-3">
+                    <div class="field flex flex-col gap-1"><label for="acc-{{ a.id }}" class="caps">Colour</label><input id="acc-{{ a.id }}" type="color" name="accent" value="{{ a.profile.accent|default:'#6366f1' }}" class="h-9 w-12 p-1"></div>
+                    <label class="flex items-center gap-2 text-[13px] pb-2"><input type="checkbox" name="in_meeting" value="1" {% if a.profile.in_meeting %}checked{% endif %}> In meetings</label>
+                </div>
+                <button class="btn btn-ghost btn-sm">Save</button>
+            </form>
+        </li>
+        {% endfor %}
+    </ul>
+</section>
+{% endblock %}

@@ -8,7 +8,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from meta_connector.models import AutoDMRule, Contact, Message, MetaConfig, PlatformAccount, WebhookLog
-from meta_connector.roles import ADMIN, AGENT, VIEWER, get_role, set_role
+from core.roles import ADMIN, AGENT, VIEWER, get_role, set_role
 from meta_connector.services.maintenance import cleanup_webhook_logs, problem_webhooks, retry_webhooks
 from meta_connector.services.message_service import MessageService
 

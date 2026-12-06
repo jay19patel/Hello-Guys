@@ -1,0 +1,43 @@
+"""Built-in sounds for videos, generated once with ffmpeg (no third-party audio, no licence questions):
+a transition whoosh, a UI click, and a soft 100 BPM music bed used when no track is uploaded."""
+
+import subprocess
+from pathlib import Path
+
+from django.conf import settings
+
+# One bar per chord, 4 s each: Am – F – C – G (root, third, fifth in Hz).
+_CHORDS = [(220.0, 261.63, 329.63), (174.61, 220.0, 261.63), (261.63, 329.63, 392.0), (196.0, 246.94, 293.66)]
+
+
+def _pad() -> str:
+    def chord(notes):
+        return "+".join(f"sin(2*PI*{n}*t)" for n in notes)
+
+    pad = chord(_CHORDS[3])
+    for i in (2, 1, 0):  # nested if(): pick the chord for the current 4 s bar of a 16 s loop
+        pad = f"if(lt(mod(t\\,16)\\,{4 * (i + 1)})\\,{chord(_CHORDS[i])}\\,{pad})"
+    kick = "0.55*sin(2*PI*52*t)*exp(-mod(t\\,0.6)*14)"  # a soft thump every beat (100 BPM)
+    hat = "0.04*(random(0)-0.5)*exp(-mod(t+0.3\\,0.6)*40)"  # off-beat tick
+    return f"aevalsrc='0.06*({pad})*(0.75+0.25*sin(2*PI*t/4))+{kick}+{hat}':s=44100:d=64"
+
+
+RECIPES = {
+    "whoosh": ["-f", "lavfi", "-i", "anoisesrc=d=0.55:color=pink:amplitude=0.9",
+               "-af", "highpass=f=400,lowpass=f=3500,afade=t=in:d=0.22,afade=t=out:st=0.22:d=0.33,volume=0.9"],
+    "click": ["-f", "lavfi", "-i", "sine=f=2200:d=0.035", "-f", "lavfi", "-i", "anoisesrc=d=0.02:color=white:amplitude=0.4",
+              "-filter_complex", "[0][1]amix=inputs=2,afade=t=out:st=0.01:d=0.025,volume=1.6"],
+    "music": ["-f", "lavfi", "-i", _pad(), "-af", "lowpass=f=2400,acompressor,afade=t=in:d=1.5,volume=1.2"],
+}
+
+
+def builtin_sound(name: str) -> Path:
+    """Path to a built-in sound, generating it the first time (cached under MEDIA_ROOT)."""
+    path = Path(settings.MEDIA_ROOT) / "creative_studio" / "sounds" / f"{name}.mp3"
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp.mp3")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", *RECIPES[name], "-ac", "2", "-b:a", "160k", str(tmp)],
+                       check=True, capture_output=True, timeout=120)
+        tmp.rename(path)  # never leave a half-written file that later runs would trust
+    return path

@@ -1,0 +1,4 @@
+{# Status pill. with: asset #}
+<span class="pill text-[11.5px] {% if asset.status == 'done' %}bg-ok/10 text-ok{% elif asset.status == 'failed' %}bg-bad/10 text-bad{% elif asset.busy %}bg-warn/10 text-warn{% else %}bg-subtle border border-line text-muted{% endif %}">
+    {% if asset.busy %}<i class="fa-solid fa-spinner fa-spin text-[10px]"></i> {% endif %}{{ asset.get_status_display }}
+</span>

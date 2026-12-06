@@ -5,7 +5,7 @@ from ninja.security import django_auth
 
 def can_chat(user) -> bool:
     """Staff, or anyone with a dashboard role (Viewer and up). A role-less account cannot reach the assistants."""
-    from meta_connector.roles import VIEWER, has_role  # host app owns the roles
+    from core.roles import VIEWER, has_role  # host app owns the roles
 
     return bool(user.is_authenticated and (user.is_staff or has_role(user, VIEWER)))
 

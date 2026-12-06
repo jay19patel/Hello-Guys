@@ -11,7 +11,7 @@ from django.views.generic import ListView
 
 from meta_connector.models import Message, PlatformAccount, WebhookLog
 from hello_guy_ai.conf import ai_settings
-from meta_connector.roles import ADMIN, VIEWER, RoleRequiredMixin
+from core.roles import ADMIN, VIEWER, RoleRequiredMixin
 
 
 class FilteredListView(RoleRequiredMixin, ListView):

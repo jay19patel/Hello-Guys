@@ -1,7 +1,7 @@
 from unittest.mock import patch, MagicMock
 from django.test import TestCase
 from django.contrib.auth import get_user_model
-from meta_connector.roles import AGENT, set_role
+from core.roles import AGENT, set_role
 from rest_framework.test import APIClient
 from rest_framework import status
 from meta_connector.models import PlatformAccount, Contact, Message

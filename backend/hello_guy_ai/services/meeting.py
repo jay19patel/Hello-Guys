@@ -14,7 +14,7 @@ from hello_guy_ai.services import chat
 
 logger = logging.getLogger(__name__)
 
-# Distinct voices & meeting roles for specialist agents (never one monolithic agent).
+# Starting voices & meeting roles (seeded into AgentProfile, edited on AI → Settings; used when no row exists).
 AGENT_PROFILES: dict[str, dict[str, str]] = {
     "general_assistant": {
         "role": "Host & General Chat",
@@ -80,9 +80,17 @@ def list_meeting_agents(user: Any) -> list[dict[str, str]]:
     if not specialists:
         specialists = assistants
 
+    from hello_guy_ai.models import AgentProfile
+
+    saved = {p.agent_id: p for p in AgentProfile.objects.filter(agent_id__in=[a["id"] for a in specialists])}
     result: list[dict[str, str]] = []
     for item in specialists:
-        profile = AGENT_PROFILES.get(item["id"], {})
+        row = saved.get(item["id"])
+        if row is not None and not row.in_meeting:
+            continue
+        profile = {k: v for k, v in AGENT_PROFILES.get(item["id"], {}).items()}
+        if row is not None:
+            profile.update({k: getattr(row, k) for k in ("role", "voice", "accent") if getattr(row, k)})
         result.append(
             {
                 "id": item["id"],

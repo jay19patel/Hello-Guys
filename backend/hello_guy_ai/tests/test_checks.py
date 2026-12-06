@@ -2,7 +2,7 @@ import pytest
 from cryptography.fernet import Fernet
 from django.core.exceptions import ImproperlyConfigured
 
-from hello_guy_ai import crypto
+from core import crypto
 from hello_guy_ai.checks import check_encryption_key
 
 

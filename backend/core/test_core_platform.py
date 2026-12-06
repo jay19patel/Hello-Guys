@@ -15,18 +15,15 @@ from hello_guy_ai.models import Trigger
 pytestmark = pytest.mark.django_db
 
 
-def test_core_crypto_and_roles_reexports(django_user_model):
-    from hello_guy_ai import crypto as ai_crypto
-    from meta_connector import roles as meta_roles
-
+def test_core_crypto_and_roles(django_user_model):
     token = "secret-value-123"
     enc = crypto.encrypt(token)
     assert enc != token
-    assert ai_crypto.decrypt(enc) == token
+    assert crypto.decrypt(enc) == token
 
     u = django_user_model.objects.create_user("alice", password="Password123!")
     roles.set_role(u, roles.AGENT)
-    assert meta_roles.get_role(u) == roles.AGENT
+    assert roles.get_role(u) == roles.AGENT
     assert roles.has_role(u, roles.VIEWER)
     assert not roles.has_role(u, roles.ADMIN)
 
@@ -47,6 +44,7 @@ def test_dramatiq_middleware_records_success_and_failure():
     ok_log = JobRunLog.objects.get(message_id="m1")
     fail_log = JobRunLog.objects.get(message_id="m2")
     assert ok_log.status == JobRunLog.Status.SUCCESS and ok_log.duration_ms is not None
+    assert ok_log.params == {"args": ["x"], "kwargs": {}} and ok_log.result == "done"
     assert fail_log.status == JobRunLog.Status.FAILED and "RuntimeError: boom" in fail_log.error
     assert fail_log.retries == 2
 
@@ -367,3 +365,33 @@ def test_workspace_briefs_custom_categories_auto_hooks_and_ai_tools(client, djan
 
 
 
+
+
+def test_job_list_and_detail_show_parameters_timing_and_target(client, django_user_model):
+    from datetime import timedelta
+    from django.utils import timezone
+
+    from creative_studio.models import CreativeAsset
+
+    admin = django_user_model.objects.create_superuser("jobadmin", "j@example.com", "pw")
+    roles.set_role(admin, roles.ADMIN)
+    client.force_login(admin)
+    asset = CreativeAsset.objects.create(title="Launch reel", kind="video")
+    now = timezone.now()
+    ok = JobRunLog.objects.create(job_name="render_task", queue="creative_studio", status=JobRunLog.Status.SUCCESS,
+                                  started_at=now - timedelta(seconds=95), finished_at=now, duration_ms=95000,
+                                  params={"args": [asset.pk], "kwargs": {}}, result="Rendered")
+    bad = JobRunLog.objects.create(job_name="render_task", queue="creative_studio", status=JobRunLog.Status.FAILED,
+                                   started_at=now, error="Traceback: boom")
+
+    assert jobs.human_duration(95000) == "1 min 35 s"
+    assert jobs.describe_job(ok)["target_label"].startswith("Launch reel")
+
+    html = client.get(reverse("core:jobs")).content.decode()
+    assert reverse("core:job", args=[ok.pk]) in html and "Launch reel" in html and "1 min 35 s" in html
+
+    html = client.get(reverse("core:job", args=[ok.pk])).content.decode()
+    assert "Parameters" in html and f"{asset.pk}" in html and "Rendered" in html
+    assert reverse("creative_studio:asset", args=[asset.pk]) in html
+    assert reverse("core:job", args=[bad.pk]) in html  # other runs of the same job
+    assert "Traceback: boom" in client.get(reverse("core:job", args=[bad.pk])).content.decode()

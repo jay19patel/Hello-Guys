@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, time, timedelta
 from django.contrib import messages
 from django.contrib.auth import get_user_model
@@ -728,6 +729,26 @@ class QuickSearchAPIView(RoleRequiredMixin, View):
         return JsonResponse({"items": results})
 
 
+class BackgroundJobDetailView(CoreViewMixin, TemplateView):
+    """One job run: what it was, when it started and finished, how long it took, its parameters, result and error."""
+
+    template_name = "core/job_detail.html"
+
+    def get_context_data(self, **kwargs):
+        job = get_object_or_404(JobRunLog, pk=kwargs["pk"])
+        others = list(JobRunLog.objects.filter(job_name=job.job_name).exclude(pk=job.pk).order_by("-started_at")[:12])
+        done = [j for j in [job, *others] if j.duration_ms is not None]
+        recent = list(reversed(done[:20]))
+        return super().get_context_data(
+            job=job, info=core_jobs.describe_job(job), duration=core_jobs.human_duration(job.duration_ms),
+            params_json=json.dumps(job.params, indent=2, ensure_ascii=False) if job.params else "",
+            others=[(o, core_jobs.human_duration(o.duration_ms)) for o in others],
+            avg=core_jobs.human_duration(int(sum(j.duration_ms for j in done) / len(done)) if done else None),
+            duration_chart={"type": "bar", "labels": [timezone.localtime(j.started_at).strftime("%d %b %H:%M") for j in recent],
+                            "datasets": [{"label": "Seconds", "data": [round(j.duration_ms / 1000, 1) for j in recent]}]},
+            **kwargs)
+
+
 class BackgroundJobListView(CoreViewMixin, ListView):
     """Monitor Redis queues, Dramatiq actor runs, and failed/stuck webhooks & ingestion jobs."""
 
@@ -789,8 +810,25 @@ class BackgroundJobListView(CoreViewMixin, ListView):
             failed_webhooks_count=problem_webhooks().count(),
             failed_docs_count=Document.objects.filter(status=Document.Status.FAILED).count(),
             running_ai_count=Run.objects.filter(status__in=[Run.Status.RUNNING, Run.Status.PAUSED]).count(),
+            job_stats=self._stats(),
             **kwargs,
         )
+
+    def paginate_queryset(self, queryset, page_size):
+        paginator, page, rows, has_other = super().paginate_queryset(queryset, page_size)
+        for job in rows:  # one page (25 rows): a small lookup each is fine
+            job.info = core_jobs.describe_job(job)
+            job.human = core_jobs.human_duration(job.duration_ms)
+        return paginator, page, rows, has_other
+
+    @staticmethod
+    def _stats() -> dict:
+        from django.db.models import Avg
+
+        day = JobRunLog.objects.filter(started_at__gte=timezone.now() - timedelta(hours=24))
+        agg = day.aggregate(runs=Count("id"), failed=Count("id", filter=Q(status=JobRunLog.Status.FAILED)), avg=Avg("duration_ms"))
+        return {"runs": agg["runs"], "failed": agg["failed"], "avg": core_jobs.human_duration(int(agg["avg"]) if agg["avg"] else None),
+                "running": JobRunLog.objects.filter(status=JobRunLog.Status.RUNNING).count()}
 
 
 class SchedulerListView(CoreViewMixin, TemplateView):

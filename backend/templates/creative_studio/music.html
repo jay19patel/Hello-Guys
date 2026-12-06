@@ -1,0 +1,46 @@
+{% extends "creative_studio/base.html" %}
+{% block page_title %}Music{% endblock %}
+
+{% block content %}
+<div class="flex flex-col gap-5">
+    {% include "components/_page_header.html" with title="Music" subtitle="Background music for videos. It plays softer under the voiceover and fades in and out. Only upload music you may use: YouTube Audio Library and Pixabay Music have free tracks for commercial use." %}
+
+    {% if can_edit %}
+    <section class="card p-5" aria-labelledby="up-title">
+        <h2 id="up-title" class="font-display text-[16px] font-semibold mb-3">Add a track</h2>
+        <form method="post" enctype="multipart/form-data" class="grid md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-3 items-end">
+            {% csrf_token %}<input type="hidden" name="action" value="upload">
+            <div class="field flex flex-col gap-1"><label for="m-title" class="caps">Name</label><input id="m-title" name="title" maxlength="120" placeholder="e.g. Upbeat corporate"></div>
+            <div class="field flex flex-col gap-1"><label for="m-file" class="caps">File (MP3, M4A, WAV · max 20 MB)</label><input id="m-file" type="file" name="file" required accept=".mp3,.m4a,.wav,.ogg,.aac,audio/*"></div>
+            <div class="flex items-center gap-3">
+                <label class="flex items-center gap-2 text-[13px]"><input type="checkbox" name="is_default" value="1"> Make default</label>
+                <button class="btn btn-primary"><i class="fa-solid fa-upload"></i> Add</button>
+            </div>
+        </form>
+    </section>
+    {% endif %}
+
+    <section class="card overflow-hidden" aria-labelledby="tracks-title">
+        <h2 id="tracks-title" class="px-5 py-3.5 border-b border-line font-display text-[15.5px] font-semibold">Tracks</h2>
+        <ul class="divide-y divide-line">
+            {% for t in tracks %}
+            <li class="px-5 py-3 flex flex-wrap items-center gap-3">
+                <i class="fa-solid fa-music text-muted" aria-hidden="true"></i>
+                <span class="font-medium text-ink flex-1 min-w-0 truncate">{{ t.title }}{% if t.is_default %} <span class="pill bg-ok/10 text-ok text-[11px]">Default</span>{% endif %}</span>
+                <audio src="{% url 'creative_studio:music-file' t.pk %}" controls preload="none" class="h-8 max-w-[260px]"></audio>
+                {% if can_edit %}
+                {% if not t.is_default %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="default"><input type="hidden" name="track_id" value="{{ t.pk }}"><button class="btn btn-ghost btn-sm">Make default</button></form>{% endif %}
+                {% include "components/_delete_button.html" with name=t.title field="track_id" value=t.pk %}
+                {% endif %}
+            </li>
+            {% endfor %}
+            <li class="px-5 py-3 flex flex-wrap items-center gap-3">
+                <i class="fa-solid fa-wave-square text-muted" aria-hidden="true"></i>
+                <span class="font-medium text-ink flex-1 min-w-0">Built-in soft beat {% if not tracks %}<span class="pill bg-ok/10 text-ok text-[11px]">Default</span>{% endif %}
+                    <span class="block text-[12px] text-muted font-normal">Made by the app, free to use. Used when no track is the default.</span></span>
+                <audio src="{% url 'creative_studio:music-file' 'builtin' %}" controls preload="none" class="h-8 max-w-[260px]"></audio>
+            </li>
+        </ul>
+    </section>
+</div>
+{% endblock %}

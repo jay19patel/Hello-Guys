@@ -6,7 +6,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from meta_connector.models import Contact, PendingAIReply, PlatformAccount
-from meta_connector.roles import AGENT, VIEWER, set_role
+from core.roles import AGENT, VIEWER, set_role
 from meta_connector.services import SendError
 from meta_connector.utils import get_fernet_instance, verify_meta_signature
 

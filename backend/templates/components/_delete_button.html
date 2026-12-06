@@ -1,5 +1,5 @@
-{# Standard delete: POST with a confirm. with: url (default: current page), name (shown in the confirm), action (default "delete"), label (blank = icon only), next,
-   field + value (an extra hidden input, e.g. field="milestone_id" value=m.pk, for pages that delete child rows). #}
+{% comment %} Standard delete: POST with a confirm. with: url (default: current page), name (shown in the confirm), action (default "delete"), label (blank = icon only), next,
+   field + value (an extra hidden input, e.g. field="milestone_id" value=m.pk, for pages that delete child rows). {% endcomment %}
 <form method="post" action="{{ url|default:'' }}" class="inline" onsubmit="return confirm('Delete {{ name|default:'this item'|escapejs }}? This cannot be undone.')">
     {% csrf_token %}
     <input type="hidden" name="action" value="{{ action|default:'delete' }}">

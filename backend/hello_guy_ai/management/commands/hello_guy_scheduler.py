@@ -67,6 +67,14 @@ class Command(BaseCommand):
             logger.exception("Could not notify due follow-ups")
         fail_stale_runs()
         local_now = timezone.localtime()
+        # Creative Studio: research content ideas once every morning (runs on the worker; review them in the Studio).
+        if local_now.hour >= 7 and redis.set(f"creative_studio:research:{local_now.date().isoformat()}", "1", nx=True, ex=36 * 3600):
+            try:
+                from creative_studio.tasks import research_task
+
+                research_task.send("daily")
+            except Exception:
+                logger.exception("Could not queue the daily content research")
         # Before the 9 AM brief, so briefs and meeting prep see today's delays and silent customers.
         if local_now.hour >= 8 and redis.set(f"crm:facts:daily:{local_now.date().isoformat()}", "1", nx=True, ex=36 * 3600):
             try:

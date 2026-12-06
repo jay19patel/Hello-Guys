@@ -139,7 +139,7 @@
                     <span class="absolute -top-1 -right-2 min-w-[20px] h-[20px] px-1 rounded-full bg-warn text-white text-[10.5px] font-bold flex items-center justify-center">{{ meta_module.pending_approvals }}</span>
                     {% endif %}
                 </div>
-                <span class="mt-2 font-display text-[14px] font-semibold text-ink group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">Meta Connector</span>
+                <span class="mt-2 font-display text-[14px] font-semibold text-ink group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">Channels</span>
             </a>
 
             <!-- CMS Studio -->
@@ -167,6 +167,17 @@
                     <i class="fa-solid fa-diagram-project"></i>
                 </div>
                 <span class="mt-2 font-display text-[14px] font-semibold text-ink group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">Projects</span>
+            </a>
+
+            <!-- Creative Studio -->
+            <a href="{{ studio_module.url }}" class="group flex flex-col items-center text-center focus:outline-none">
+                <div class="relative inline-flex items-center justify-center p-2 text-4xl text-pink-600 dark:text-pink-400 transition-transform duration-150 group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-accent">
+                    <i class="fa-solid fa-clapperboard"></i>
+                    {% if studio_module.busy_count %}
+                    <span class="absolute -top-1 -right-2 min-w-[20px] h-[20px] px-1 rounded-full bg-warn text-white text-[10.5px] font-bold flex items-center justify-center" title="Rendering now">{{ studio_module.busy_count }}</span>
+                    {% endif %}
+                </div>
+                <span class="mt-2 font-display text-[14px] font-semibold text-ink group-hover:text-pink-600 dark:group-hover:text-pink-400 transition-colors">Creative Studio</span>
             </a>
 
             <!-- Django Admin -->

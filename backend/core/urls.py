@@ -1,6 +1,7 @@
 from django.urls import path
 from core.views import (
     AuditLogListView,
+    BackgroundJobDetailView,
     BackgroundJobListView,
     BriefCategoryListView,
     BriefDetailView,
@@ -33,6 +34,7 @@ urlpatterns = [
     path("core/notifications/", NotificationPageView.as_view(), name="notifications-page"),
     path("core/channels/", FollowUpChannelListView.as_view(), name="channels"),
     path("core/jobs/", BackgroundJobListView.as_view(), name="jobs"),
+    path("core/jobs/<int:pk>/", BackgroundJobDetailView.as_view(), name="job"),
     path("core/schedulers/", SchedulerListView.as_view(), name="schedulers"),
     path("core/health/", SystemHealthView.as_view(), name="health"),
     path("core/users/", TeamRoleListView.as_view(), name="users"),

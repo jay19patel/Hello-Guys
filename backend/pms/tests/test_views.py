@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 from django.urls import reverse
 
-from meta_connector.roles import ADMIN, AGENT, VIEWER, set_role
+from core.roles import ADMIN, AGENT, VIEWER, set_role
 from pms.models import Project, Task
 from pms.views import compute_builder_slots
 

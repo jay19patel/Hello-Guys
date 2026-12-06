@@ -192,6 +192,8 @@ class JobRunLog(models.Model):
     duration_ms = models.PositiveIntegerField(null=True, blank=True)
     retries = models.PositiveSmallIntegerField(default=0)
     detail = models.TextField(blank=True)
+    params = models.JSONField(default=dict, blank=True, help_text='What the job was called with: {"args": [...], "kwargs": {...}}')
+    result = models.TextField(blank=True, help_text="What the job returned (a short summary)")
     error = models.TextField(blank=True)
     started_at = models.DateTimeField(default=timezone.now, db_index=True)
     finished_at = models.DateTimeField(null=True, blank=True)

@@ -3,7 +3,7 @@ from urllib.parse import urlencode
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.views import View
-from meta_connector.roles import ADMIN, RoleRequiredMixin, has_role
+from core.roles import ADMIN, RoleRequiredMixin, has_role
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse

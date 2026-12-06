@@ -11,7 +11,7 @@ from core.models import GlobalNotification as Notification
 from hello_guy_ai.models import Message, Run, Thread
 from hello_guy_ai.services import chat
 from meta_connector.models import Contact, Message as MetaMessage, PlatformAccount
-from meta_connector.roles import AGENT, set_role
+from core.roles import AGENT, set_role
 
 pytestmark = pytest.mark.django_db
 

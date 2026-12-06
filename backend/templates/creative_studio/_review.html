@@ -1,0 +1,4 @@
+{# Review pill. with: asset #}
+{% if asset.review == 'pending' %}<span class="pill bg-accent/10 text-accent text-[11.5px]"><i class="fa-regular fa-eye text-[10px]"></i> Review pending</span>
+{% elif asset.review == 'approved' %}<span class="pill bg-ok/10 text-ok text-[11.5px]"><i class="fa-solid fa-circle-check text-[10px]"></i> Approved</span>
+{% elif asset.review == 'rework' %}<span class="pill bg-warn/10 text-warn text-[11.5px]"><i class="fa-solid fa-rotate text-[10px]"></i> Rework</span>{% endif %}

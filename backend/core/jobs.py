@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
@@ -24,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 KNOWN_QUEUES = (
     ("hello_guy_ai_chat", "AI Chat Runs"),
+    ("creative_studio", "Creative Studio"),
     ("hello_guy_ai_triggers", "AI Triggers"),
     ("hello_guy_ai_ingest", "Knowledge Ingestion"),
     ("meta_webhooks", "Meta Webhooks"),
@@ -112,9 +114,99 @@ def record_job_run(job_name: str, queue: str, fn: Callable[[], Any], *, detail: 
         status=JobRunLog.Status.SUCCESS,
         duration_ms=max(0, int((time.monotonic() - t0) * 1000)),
         detail=summary[:500],
+        result="" if result is None else str(result)[:2000],
         finished_at=timezone.now(),
     )
     return result
+
+
+def _json_safe(value: Any) -> Any:
+    """Job arguments as JSON (anything exotic becomes its repr), so the jobs page can show them."""
+    try:
+        json.dumps(value)
+        return value
+    except (TypeError, ValueError):
+        return json.loads(json.dumps(value, default=repr))
+
+
+# Plain-language names for jobs: (label, icon, what it does).
+JOB_INFO = {
+    "render_task": ("Render content", "fa-solid fa-clapperboard", "Creative Studio renders a video, poster or PDF."),
+    "write_script_task": ("Write script", "fa-solid fa-pen-nib", "The AI writes or reworks a Creative Studio script."),
+    "research_task": ("Research content ideas", "fa-solid fa-magnifying-glass-chart", "Reads news and YouTube and suggests content ideas."),
+    "reply_with_ai": ("AI reply to a chat", "fa-solid fa-robot", "The AI answers an incoming WhatsApp / Instagram / Telegram message."),
+    "process_webhook": ("Process incoming message", "fa-solid fa-satellite-dish", "Saves a webhook from Meta or Telegram and routes it."),
+    "run_assistant": ("AI assistant run", "fa-solid fa-comments", "An AI assistant answers in a chat or thread."),
+    "resume_assistant": ("AI assistant resumed", "fa-solid fa-play", "An assistant continues after an approval."),
+    "fire_trigger": ("Automation trigger", "fa-solid fa-bolt", "A scheduled or event trigger runs an AI agent."),
+    "ingest_document": ("Index a document", "fa-solid fa-file-import", "Splits and embeds a knowledge-base document."),
+    "delete_document_vectors": ("Remove document vectors", "fa-solid fa-eraser", "Removes a deleted document from search."),
+    "sync_knowledge_record": ("Sync a record to knowledge", "fa-solid fa-rotate", "Re-indexes one CMS/CRM record for the AI."),
+    "reconcile_knowledge": ("Knowledge base sync", "fa-solid fa-database", "Brings AI knowledge in line with CMS/CRM data."),
+    "reindex_knowledge": ("Re-index knowledge", "fa-solid fa-database", "Rebuilds every knowledge vector."),
+    "daily_brief": ("Daily brief", "fa-solid fa-sun", "Builds the daily workspace brief and plan."),
+    "customer_memory": ("Customer talking points", "fa-solid fa-lightbulb", "Refreshes talking points and tells owners about late projects."),
+    "due_followups": ("Follow-up reminders", "fa-regular fa-bell", "Sends reminders for to-dos that are due."),
+    "google_sync": ("Google sync", "fa-brands fa-google", "Syncs Calendar and Drive."),
+    "gmail_sync": ("Gmail sync", "fa-solid fa-envelope", "Pulls customer replies from Gmail."),
+    "webhook_cleanup": ("Webhook log cleanup", "fa-solid fa-broom", "Deletes old webhook logs."),
+}
+
+
+def describe_job(job: JobRunLog) -> dict[str, Any]:
+    """What a job run was about, for people: label, icon, description and the record it worked on (if any)."""
+    label, icon, about = JOB_INFO.get(job.job_name, (job.job_name.replace("_", " ").capitalize(), "fa-solid fa-gear", ""))
+    args = (job.params or {}).get("args") or []
+    if not args and job.detail:  # runs logged before params were stored: the first argument is in detail
+        args = [job.detail.split(",")[0].strip().strip("'\"")]
+    first = str(args[0]) if args else ""
+    target_label, target_url = "", ""
+    try:
+        if job.job_name in ("render_task", "write_script_task") and first.isdigit():
+            from creative_studio.models import CreativeAsset
+
+            asset = CreativeAsset.objects.filter(pk=int(first)).only("title", "kind").first()
+            target_label = f"{asset.title} ({asset.get_kind_display()})" if asset else f"Creative asset #{first} (deleted)"
+            target_url = f"/creative-studio/{first}/" if asset else ""
+        elif job.job_name == "research_task":
+            target_label, target_url = ("Find ideas button" if first == "manual" else "Daily research"), "/creative-studio/ideas/"
+        elif job.job_name in ("run_assistant", "resume_assistant") and first:
+            from hello_guy_ai.models import Run
+
+            run = Run.objects.filter(pk=first).select_related("thread").first()
+            if run:
+                target_label, target_url = run.thread.name or f"Thread {run.thread_id}", f"/ai/threads/{run.thread_id}/"
+        elif job.job_name == "fire_trigger" and first.isdigit():
+            from hello_guy_ai.models import Trigger
+
+            trig = Trigger.objects.filter(pk=int(first)).first()
+            target_label, target_url = (trig.name, f"/ai/triggers/?edit={trig.pk}") if trig else (f"Trigger #{first} (deleted)", "")
+        elif job.job_name == "reply_with_ai" and first.isdigit():
+            from meta_connector.models import Message
+
+            msg = Message.objects.filter(pk=int(first)).select_related("contact").first()
+            if msg:
+                who = msg.contact.name or msg.contact.username or msg.contact.phone or msg.contact.platform_user_id
+                target_label, target_url = f"Message from {who}", f"/meta/contacts/{msg.contact_id}/"
+        elif job.job_name == "process_webhook" and first.isdigit():
+            target_label, target_url = f"Webhook log #{first}", f"/meta/webhooks/logs/?q={first}"
+        elif job.job_name == "ingest_document" and first.isdigit():
+            target_label, target_url = f"Document #{first}", "/ai/knowledge/"
+    except Exception:  # a broken link must never break the jobs page
+        logger.debug("Could not describe job %s", job.pk, exc_info=True)
+    return {"label": label, "icon": icon, "about": about, "target_label": target_label, "target_url": target_url}
+
+
+def human_duration(ms: int | None) -> str:
+    if ms is None:
+        return "—"
+    if ms < 1000:
+        return f"{ms} ms"
+    seconds = ms / 1000
+    if seconds < 60:
+        return f"{seconds:.1f} s"
+    minutes, rest = divmod(int(seconds), 60)
+    return f"{minutes} min {rest} s"
 
 
 class CoreJobMiddleware(dramatiq.Middleware):
@@ -131,6 +223,7 @@ class CoreJobMiddleware(dramatiq.Middleware):
                 message_id=str(message.message_id)[:100],
                 retries=int(message.options.get("retries", 0) or 0),
                 detail=args_preview[:500],
+                params=_json_safe({"args": list(message.args or ()), "kwargs": dict(getattr(message, "kwargs", None) or {})}),
             )
             message.options["_core_job_log_id"] = log.pk
             message.options["_core_job_t0"] = time.monotonic()
@@ -149,6 +242,7 @@ class CoreJobMiddleware(dramatiq.Middleware):
                     status=status,
                     duration_ms=duration_ms,
                     error=err,
+                    result="" if result is None else str(result)[:2000],
                     finished_at=timezone.now(),
                 )
             except Exception:
@@ -233,7 +327,8 @@ def scheduled_jobs_status() -> list[dict[str, Any]]:
     now = timezone.now()
     rows: list[dict[str, Any]] = []
 
-    tracked_names = ("due_followups", "daily_brief", "customer_memory", "google_sync", "gmail_sync", "reconcile_knowledge")
+    tracked_names = ("due_followups", "daily_brief", "customer_memory", "research_task", "google_sync", "gmail_sync",
+                     "reconcile_knowledge")
     last_runs = dict(
         JobRunLog.objects.filter(job_name__in=tracked_names)
         .values_list("job_name")
@@ -282,6 +377,19 @@ def scheduled_jobs_status() -> list[dict[str, Any]]:
         "active": leader_active,
         "last_run": last_runs.get("customer_memory"),
         "summary": "Flags silent customers, late projects, unpaid invoices; tells project owners",
+        "can_run": True,
+    })
+
+    from creative_studio.models import ContentIdea
+
+    rows.append({
+        "key": "content_research",
+        "name": "Creative Studio · Content Research",
+        "schedule": "Daily 07:00 AM (hello_guy_scheduler → worker)",
+        "category": "Creative Studio",
+        "active": leader_active,
+        "last_run": last_runs.get("research_task"),
+        "summary": f"{ContentIdea.objects.filter(status=ContentIdea.Status.PENDING).count()} idea(s) waiting for review",
         "can_run": True,
     })
 
@@ -379,6 +487,11 @@ def run_scheduled_job(key: str, *, request_or_user=None) -> str:
     elif key == "customer_memory":
         summary = record_job_run("customer_memory", "scheduler", run_customer_memory)
         msg = f"Customer memory refreshed ({summary})."
+    elif key == "content_research":
+        from creative_studio.tasks import research_task
+
+        research_task.send("manual")
+        msg = "Queued Creative Studio content research."
     elif key == "google_sync":
         from google_workspace import services as google
 

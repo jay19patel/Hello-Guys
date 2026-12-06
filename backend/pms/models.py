@@ -8,7 +8,7 @@ from django.core.validators import MinValueValidator
 from django.db import models
 from django.utils import timezone
 
-from meta_connector.roles import ADMIN, has_role
+from core.roles import ADMIN, has_role
 
 
 class TimeStamped(models.Model):

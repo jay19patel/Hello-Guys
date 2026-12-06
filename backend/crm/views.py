@@ -1,4 +1,4 @@
-"""CRM dashboard (/crm/). Roles from meta_connector.roles: Viewer reads, Agent works customers/opportunities/chats,
+"""CRM dashboard (/crm/). Roles from core.roles: Viewer reads, Agent works customers/opportunities/chats,
 Admin manages settings and deletes. Detail pages take POSTs with an `action` field; each runs `post_<action>()`."""
 
 from decimal import Decimal
@@ -41,7 +41,7 @@ from rest_framework.views import APIView
 
 from hello_guy_ai.models import Thread
 from meta_connector.models import Contact, Message as MetaMessage
-from meta_connector.roles import ADMIN, AGENT, HasRole, RoleRequiredMixin, get_role, has_role
+from core.roles import ADMIN, AGENT, HasRole, RoleRequiredMixin, get_role, has_role
 from meta_connector.services import SendError, send_message
 
 logger = logging.getLogger(__name__)

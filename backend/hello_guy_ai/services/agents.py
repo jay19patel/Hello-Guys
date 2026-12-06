@@ -108,3 +108,26 @@ def llm_settings(llm: LLMModel | None, temperature: float | None) -> tuple[str, 
         if not cur_base or "127.0.0.1" in cur_base or "localhost" in cur_base:
             kwargs["api_base"] = ollama_base
     return model, kwargs
+
+
+def complete_json(prompt: str, *, timeout: int = 60, temperature: float = 0.4) -> dict:
+    """One LLM call with the default chat model that must answer with a JSON object.
+    Raises NotAllowed when no chat model is set up, ValueError when the answer has no JSON object."""
+    import json
+
+    import litellm
+
+    llm = LLMModel.default()
+    if llm is None:
+        raise NotAllowed("No default chat model. Add one on AI → Models.")
+    model, kwargs = llm_settings(llm, temperature)
+    kwargs["timeout"] = timeout
+    resp = litellm.completion(model=model, messages=[{"role": "user", "content": prompt}], **kwargs)
+    raw = str(resp.choices[0].message.content or "")
+    start = raw.find("{")
+    if start == -1:
+        raise ValueError("The model did not answer with JSON.")
+    data, _ = json.JSONDecoder().raw_decode(raw, start)
+    if not isinstance(data, dict):
+        raise ValueError("The model did not answer with a JSON object.")
+    return data

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{% block page_title %}Studio{% endblock %} · Creative Studio{% endblock %}
+
+{% block sidebar_brand %}
+<a href="{% url 'creative_studio:assets' %}" class="flex items-center gap-2.5">
+    <span class="w-8 h-8 rounded-xl bg-accent text-on-accent flex items-center justify-center shadow-soft"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
+    <span class="font-display font-bold text-[15px] text-ink">Creative Studio</span>
+</a>
+{% endblock %}
+
+{% block nav_aria_label %}Creative Studio{% endblock %}
+
+{% block sidebar_nav %}
+{% with kind=request.GET.kind %}
+<div class="caps px-3 pt-1 pb-1">Studio</div>
+<a href="{% url 'creative_studio:assets' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if not request.GET.review and request.resolver_match.url_name == 'assets' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}"><i class="fa-solid fa-layer-group w-4 text-center shrink-0"></i> Everything</a>
+<div class="caps px-3 pt-4 pb-1">Pipeline</div>
+<a href="{% url 'creative_studio:ideas' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if request.resolver_match.url_name == 'ideas' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}"><i class="fa-solid fa-lightbulb w-4 text-center shrink-0"></i> Ideas{% if ideas_waiting %}<span class="ml-auto pill bg-accent/10 text-accent">{{ ideas_waiting }}</span>{% endif %}</a>
+<a href="{% url 'creative_studio:assets' %}?review=pending" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if request.GET.review == 'pending' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}"><i class="fa-regular fa-eye w-4 text-center shrink-0"></i> Needs review{% if reviews_waiting %}<span class="ml-auto pill bg-warn/15 text-warn">{{ reviews_waiting }}</span>{% endif %}</a>
+<a href="{% url 'creative_studio:assets' %}?review=approved" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if request.GET.review == 'approved' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}"><i class="fa-solid fa-circle-check w-4 text-center shrink-0"></i> Approved</a>
+<div class="caps px-3 pt-4 pb-1">Setup</div>
+<a href="{% url 'creative_studio:skills' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if request.resolver_match.url_name == 'skills' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}"><i class="fa-solid fa-book-open w-4 text-center shrink-0"></i> Skills</a>
+<a href="{% url 'creative_studio:music' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if request.resolver_match.url_name == 'music' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}"><i class="fa-solid fa-music w-4 text-center shrink-0"></i> Music</a>
+<a href="{% url 'hello_guy_ai_settings' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors text-muted hover:bg-subtle hover:text-ink"><i class="fa-solid fa-sliders w-4 text-center shrink-0"></i> Voices &amp; models</a>
+{% endwith %}
+{% endblock %}
+
+{% block quick_add_label %}Studio · Quick Add{% endblock %}
+{% block quick_add_items %}
+<a href="{% url 'creative_studio:assets' %}#new" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-wand-magic-sparkles w-4 text-accent"></i> New creative</a>
+{% endblock %}

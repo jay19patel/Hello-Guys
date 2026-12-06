@@ -38,11 +38,18 @@ from livekit.agents.types import APIConnectOptions, DEFAULT_API_CONNECT_OPTIONS 
 from livekit.plugins import openai, silero  # noqa: E402
 
 from hello_guy_ai.core.engine import AgentRunner  # noqa: E402
-from hello_guy_ai.models import Message, Run, Thread  # noqa: E402
+from hello_guy_ai.models import AIConfig, Message, Run, Thread  # noqa: E402
 from hello_guy_ai.services import meeting, voice  # noqa: E402
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
+
+try:  # AI → Settings → Calling wins over the environment; the LiveKit CLI reads these variables at start.
+    for _key, _env in (("url", "LIVEKIT_URL"), ("api_key", "LIVEKIT_API_KEY"), ("api_secret", "LIVEKIT_API_SECRET")):
+        if _value := AIConfig.get_solo().effective_livekit()[_key]:
+            os.environ[_env] = _value
+except Exception:  # database not migrated yet: keep the environment as it is
+    logger.warning("Could not read LiveKit settings from the database; using the environment", exc_info=True)
 
 
 class EdgeTTSPlugin(tts.TTS):
@@ -55,6 +62,7 @@ class EdgeTTSPlugin(tts.TTS):
             num_channels=1,
         )
         self.current_voice = default_voice
+        self.voices: dict[str, str] | None = None  # language defaults, loaded once per call (no DB in async code)
 
     def synthesize(
         self,
@@ -72,7 +80,7 @@ class _EdgeChunkedStream(tts.ChunkedStream):
         cleaned = voice.clean_text_for_speech(self.input_text)
         if not cleaned:
             return
-        chosen_voice = voice.detect_voice(cleaned, requested_voice=self._tts.current_voice)
+        chosen_voice = voice.detect_voice(cleaned, requested_voice=self._tts.current_voice, voices=self._tts.voices)
         audio_bytes = await voice._synthesize_edge_tts(cleaned, chosen_voice)
         output_emitter.initialize(
             request_id=uuid.uuid4().hex,
@@ -280,11 +288,11 @@ async def entrypoint(ctx: JobContext) -> None:
         logger.error("No active user found for LiveKit meeting room %s", ctx.room.name)
         return
 
-    stt_base_url = os.environ.get("STT_BASE_URL", "http://host.docker.internal:8090/v1")
-    stt_api_key = os.environ.get("STT_API_KEY", "local-mlx")
-    stt_model = os.environ.get("STT_MODEL", "whisper-1")
+    stt_cfg = await sync_to_async(lambda: AIConfig.get_solo().effective_stt())()
+    stt_base_url, stt_api_key, stt_model = stt_cfg["base_url"], stt_cfg["api_key"], stt_cfg["model"]
 
     tts_plugin = EdgeTTSPlugin()
+    tts_plugin.voices = await sync_to_async(voice.language_voices)()
     streaming_tts = tts.StreamAdapter(
         tts=tts_plugin,
         sentence_tokenizer=tokenize.basic.SentenceTokenizer(),

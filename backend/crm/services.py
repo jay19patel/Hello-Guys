@@ -17,7 +17,7 @@ from core import follow_ups as global_followups, notifications as global_notific
 from core.models import FollowUp
 from crm.models import Activity, Customer, Opportunity, PaymentMilestone, Proposal, Source
 from meta_connector.models import Contact
-from meta_connector.roles import notify_team
+from core.roles import notify_team
 
 logger = logging.getLogger(__name__)
 

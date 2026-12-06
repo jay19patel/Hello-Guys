@@ -1,0 +1,79 @@
+{% extends "core/base.html" %}
+{% load humanize %}
+{% block page_title %}{{ info.label }} · Job{% endblock %}
+{% block head %}{% if job.status == 'running' %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+
+{% block content %}
+<div class="flex flex-col gap-5">
+    <header class="flex flex-wrap items-start justify-between gap-3">
+        <div class="flex items-start gap-3 min-w-0">
+            <a href="{% url 'core:jobs' %}" class="btn btn-ghost btn-sm mt-1" aria-label="Back to all jobs"><i class="fa-solid fa-arrow-left"></i></a>
+            <span class="w-11 h-11 rounded-2xl bg-subtle border border-line flex items-center justify-center shrink-0"><i class="{{ info.icon }} text-muted" aria-hidden="true"></i></span>
+            <div class="min-w-0">
+                <div class="flex items-center gap-2.5 flex-wrap">
+                    <h1 class="font-display text-[24px] leading-[30px] font-bold tracking-tight text-ink">{{ info.label }}</h1>
+                    {% if job.status == 'success' %}<span class="pill bg-ok/15 text-ok"><i class="fa-solid fa-check text-[10px]"></i> Success</span>
+                    {% elif job.status == 'failed' %}<span class="pill bg-bad/15 text-bad"><i class="fa-solid fa-xmark text-[10px]"></i> Failed</span>
+                    {% else %}<span class="pill bg-accent/15 text-accent"><i class="fa-solid fa-spinner fa-spin text-[10px]"></i> Running</span>{% endif %}
+                </div>
+                <p class="text-[13px] text-muted mt-1">{{ info.about }}</p>
+            </div>
+        </div>
+        {% if info.target_url %}<a href="{{ info.target_url }}" class="btn btn-primary btn-sm"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open {{ info.target_label|truncatechars:40 }}</a>{% endif %}
+    </header>
+
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3.5" aria-label="Timing">
+        {% include "components/_stat_card.html" with label="Took" value=duration icon="fa-stopwatch" hint="Usual: "|add:avg %}
+        <div class="card p-4 flex flex-col gap-1"><span class="caps"><i class="fa-solid fa-play text-[11px]"></i> Started</span><span class="font-display text-[17px] font-bold text-ink tabular-nums">{{ job.started_at|date:"d M Y, H:i:s" }}</span><span class="text-[12px] text-muted">{{ job.started_at|naturaltime }}</span></div>
+        <div class="card p-4 flex flex-col gap-1"><span class="caps"><i class="fa-solid fa-flag-checkered text-[11px]"></i> Finished</span><span class="font-display text-[17px] font-bold text-ink tabular-nums">{% if job.finished_at %}{{ job.finished_at|date:"d M Y, H:i:s" }}{% else %}Still running{% endif %}</span><span class="text-[12px] text-muted">{% if job.finished_at %}{{ job.finished_at|naturaltime }}{% else %}refreshes every 5 s{% endif %}</span></div>
+        <div class="card p-4 flex flex-col gap-1"><span class="caps"><i class="fa-solid fa-rotate text-[11px]"></i> Retries</span><span class="font-display text-[22px] font-bold text-ink tabular-nums">{{ job.retries }}</span><span class="text-[12px] text-muted">attempts after the first</span></div>
+    </section>
+
+    <div class="grid lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-5 items-start">
+        <div class="flex flex-col gap-5 min-w-0">
+            <section class="card p-5 flex flex-col gap-3" aria-labelledby="what-title">
+                <h2 id="what-title" class="font-display text-[16px] font-semibold">Details</h2>
+                <dl class="grid grid-cols-[140px_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-[13.5px]">
+                    {% if info.target_label %}<dt class="text-muted">Worked on</dt><dd>{% if info.target_url %}<a href="{{ info.target_url }}" class="text-accent hover:underline">{{ info.target_label }}</a>{% else %}{{ info.target_label }}{% endif %}</dd>{% endif %}
+                    <dt class="text-muted">Job name</dt><dd><code class="text-[12.5px]">{{ job.job_name }}</code></dd>
+                    <dt class="text-muted">Queue</dt><dd><a href="{% url 'core:jobs' %}?queue={{ job.queue|urlencode }}" class="pill bg-subtle border border-line text-[12px] hover:text-accent">{{ job.queue }}</a></dd>
+                    {% if job.message_id %}<dt class="text-muted">Message ID</dt><dd><code class="text-[12px] break-all">{{ job.message_id }}</code></dd>{% endif %}
+                    {% if job.result %}<dt class="text-muted">Result</dt><dd class="whitespace-pre-line">{{ job.result }}</dd>{% endif %}
+                </dl>
+            </section>
+
+            <section class="card p-5 flex flex-col gap-3" aria-labelledby="params-title">
+                <h2 id="params-title" class="font-display text-[16px] font-semibold">Parameters</h2>
+                {% if params_json %}<pre class="text-[12.5px] font-mono bg-subtle/60 border border-line rounded-xl p-4 overflow-x-auto">{{ params_json }}</pre>
+                {% elif job.detail %}<p class="text-[13px]"><code>{{ job.detail }}</code></p><p class="text-[12px] text-muted">Older runs only kept a short preview of their arguments.</p>
+                {% else %}<p class="text-[13px] text-muted">This job takes no parameters.</p>{% endif %}
+            </section>
+
+            {% if job.error %}
+            <section class="card p-5 flex flex-col gap-3 border-bad/40" aria-labelledby="err-title">
+                <h2 id="err-title" class="font-display text-[16px] font-semibold text-bad"><i class="fa-solid fa-triangle-exclamation"></i> What went wrong</h2>
+                <pre class="text-[12px] font-mono whitespace-pre-wrap bg-bad/5 border border-bad/20 rounded-xl p-4 max-h-[420px] overflow-y-auto">{{ job.error }}</pre>
+            </section>
+            {% endif %}
+        </div>
+
+        <aside class="flex flex-col gap-5 min-w-0">
+            {% include "components/_chart.html" with chart_id="job-durations" chart=duration_chart title="How long recent runs took (seconds)" height=180 %}
+            <section class="card overflow-hidden" aria-labelledby="others-title">
+                <h2 id="others-title" class="px-4 py-3 border-b border-line font-display text-[15px] font-semibold">Other runs of this job</h2>
+                {% if others %}
+                <ul class="divide-y divide-line">
+                    {% for o, took in others %}
+                    <li><a href="{% url 'core:job' o.pk %}" class="px-4 py-2.5 flex items-center gap-3 hover:bg-subtle/50 text-[13px]">
+                        <span class="w-2 h-2 rounded-full shrink-0 {% if o.status == 'success' %}bg-ok{% elif o.status == 'failed' %}bg-bad{% else %}bg-accent{% endif %}" aria-hidden="true"></span>
+                        <span class="flex-1 tabular-nums">{{ o.started_at|date:"d M, H:i:s" }}</span>
+                        <span class="text-muted tabular-nums">{{ took }}</span>
+                    </a></li>
+                    {% endfor %}
+                </ul>
+                {% else %}<p class="px-4 py-5 text-[13px] text-muted">The first run of this job.</p>{% endif %}
+            </section>
+        </aside>
+    </div>
+</div>
+{% endblock %}

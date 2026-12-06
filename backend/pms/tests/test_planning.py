@@ -8,7 +8,7 @@ from django.core.exceptions import ValidationError
 from django.urls import reverse
 from django.utils import timezone
 
-from meta_connector.roles import AGENT, set_role
+from core.roles import AGENT, set_role
 from pms import services
 from pms.models import Milestone, Project, Task
 

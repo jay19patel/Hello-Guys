@@ -14,8 +14,9 @@ from crm.models import Customer, Meeting, Opportunity
 from google_workspace.models import GoogleAccount, GoogleFile
 from hello_guy_ai.models import Run, Thread
 from meta_connector.models import Contact, PendingAIReply, PlatformAccount
-from meta_connector.roles import RoleRequiredMixin, get_role
+from core.roles import RoleRequiredMixin, get_role
 from pms.models import Project as PMSProject, Task as PMSTask
+from creative_studio.models import CreativeAsset
 
 
 def _greeting_for_hour(hour: int) -> str:
@@ -97,6 +98,12 @@ class HubPortalView(RoleRequiredMixin, TemplateView):
                 'contacts_count': Contact.objects.count(),
                 'pending_approvals': pending_approvals,
                 'url': '/meta/',
+            },
+            studio_module={
+                'assets_count': CreativeAsset.objects.count(),
+                'busy_count': CreativeAsset.objects.filter(
+                    status__in=[CreativeAsset.Status.SCRIPTING, CreativeAsset.Status.RENDERING]).count(),
+                'url': '/creative-studio/',
             },
             ai_module={
                 'threads_count': Thread.objects.count(),

@@ -5,7 +5,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from meta_connector.models import AutoDMLog, AutoDMRule, Contact, Message, PlatformAccount, WebhookLog
-from meta_connector.roles import VIEWER, set_role
+from core.roles import VIEWER, set_role
 
 
 class ActivityPagesTests(TestCase):

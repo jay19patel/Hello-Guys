@@ -3,7 +3,7 @@
 from django.db.models import Q
 
 from meta_connector.models import Contact, Message
-from meta_connector.roles import VIEWER
+from core.roles import VIEWER
 from meta_connector.views.log_views import FilteredListView
 
 

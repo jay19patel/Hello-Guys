@@ -1,0 +1,81 @@
+"""Pictures and music users attach: which picture slots an asset has, and safe upload checks."""
+
+import subprocess
+import tempfile
+from pathlib import Path
+
+from creative_studio.models import AssetImage, CreativeAsset
+
+MAX_IMAGE_MB = 8
+MAX_MUSIC_MB = 20
+IMAGE_FORMATS = {"PNG": "png", "JPEG": "jpg", "WEBP": "webp"}
+MUSIC_EXTENSIONS = {".mp3", ".m4a", ".wav", ".ogg", ".aac"}
+
+
+def image_slots(asset: CreativeAsset) -> list[dict]:
+    """The pictures this asset can use, with what each should show. "recommended" ones make a clear difference."""
+    s = asset.script or {}
+    slots = []
+    if asset.kind == CreativeAsset.Kind.PRODUCT:
+        n = 0
+        for i, scene in enumerate(s.get("scenes", [])):
+            if scene.get("type") == "feature":
+                n += 1
+                slots.append({"slot": f"scene-{i}", "label": f"Screen for feature {n}: {scene.get('text', '')}", "recommended": True,
+                              "hint": "Screenshot of the product screen that shows this. Desktop browser, 16:9, at least 1600 px wide, no personal data."})
+        slots.append({"slot": "logo", "label": "Product logo", "recommended": True,
+                      "hint": "PNG with a transparent background. Shown in the opening and closing scenes."})
+    elif asset.kind == CreativeAsset.Kind.IMAGE:
+        slots += [{"slot": "photo", "label": "Photo or screenshot", "recommended": True,
+                   "hint": "The main picture behind the text. Keep the lower half calm: the headline goes there."},
+                  {"slot": "logo", "label": "Logo", "recommended": False, "hint": "PNG with a transparent background, placed top-left."}]
+    elif asset.kind == CreativeAsset.Kind.PDF:
+        slots.append({"slot": "logo", "label": "Logo", "recommended": True, "hint": "PNG with a transparent background, shown on the cover."})
+        for i, section in enumerate(s.get("sections", [])):
+            slots.append({"slot": f"section-{i}", "label": f"Picture for “{section.get('heading', '')}”", "recommended": False,
+                          "hint": "Optional screenshot or photo placed under this heading. Landscape works best."})
+    return slots
+
+
+def images_by_slot(asset: CreativeAsset) -> dict[str, AssetImage]:
+    return {img.slot: img for img in asset.images.all()}
+
+
+def check_image(upload) -> str:
+    """Validate an uploaded picture and return its extension. Raises ValueError with a message for the user."""
+    from PIL import Image, UnidentifiedImageError
+
+    if upload.size > MAX_IMAGE_MB * 1024 * 1024:
+        raise ValueError(f"Pictures must be under {MAX_IMAGE_MB} MB.")
+    try:
+        with Image.open(upload) as img:
+            fmt = img.format
+            img.verify()  # a broken or disguised file fails here, before it reaches the renderer
+    except (UnidentifiedImageError, OSError, SyntaxError):
+        raise ValueError("That file is not a picture we can read. Use PNG, JPG or WebP.") from None
+    finally:
+        upload.seek(0)
+    if fmt not in IMAGE_FORMATS:
+        raise ValueError("Use PNG, JPG or WebP.")
+    return IMAGE_FORMATS[fmt]
+
+
+def check_music(upload) -> None:
+    """Validate an uploaded music file by asking ffprobe for its length."""
+    if Path(upload.name).suffix.lower() not in MUSIC_EXTENSIONS:
+        raise ValueError("Use MP3, M4A, WAV, OGG or AAC.")
+    if upload.size > MAX_MUSIC_MB * 1024 * 1024:
+        raise ValueError(f"Music must be under {MAX_MUSIC_MB} MB.")
+    with tempfile.NamedTemporaryFile(suffix=Path(upload.name).suffix) as tmp:
+        for chunk in upload.chunks():
+            tmp.write(chunk)
+        tmp.flush()
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", tmp.name],
+                             capture_output=True, text=True, timeout=30)
+    upload.seek(0)
+    try:
+        seconds = float(out.stdout.strip())
+    except ValueError:
+        raise ValueError("That file is not audio we can read.") from None
+    if seconds < 10:
+        raise ValueError("Pick a track of at least 10 seconds (it loops under the video).")

@@ -5,7 +5,7 @@ from typing import Optional
 
 from cryptography.fernet import Fernet
 
-from hello_guy_ai.crypto import decrypt, encrypt, _fernet
+from core.crypto import decrypt, encrypt, _fernet
 
 logger = logging.getLogger(__name__)
 

@@ -9,18 +9,15 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
+from core.safety import int_or
 from hello_guy_ai.assistants import AIAssistant
 from hello_guy_ai.models import AgentMemory, Document, KnowledgeBase, LLMModel, Run, Thread, Trigger
-
-
-from django.db import transaction
-
-from core.safety import int_or
 
 
 def _staff_view(fn: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
@@ -525,3 +522,95 @@ def ai_agents(request: HttpRequest) -> HttpResponse:
             {"label": "Failed", "data": [per_day.get((d, Run.Status.FAILED), 0) for d in days], "color": "bad"},
         ]},
     })
+
+
+@_superuser_view
+def ai_settings_page(request: HttpRequest) -> HttpResponse:
+    """AI → Settings: models in use, language voices, speech-to-text, calling (LiveKit) and every agent's voice/model."""
+    from core.audit import log_event
+    from hello_guy_ai.models import AgentProfile, AIConfig
+    from hello_guy_ai.services.voice import VOICE_CHOICES
+
+    cfg = AIConfig.get_solo()
+    voices = {v for v, _ in VOICE_CHOICES}
+    if request.method == "POST":
+        action = request.POST.get("action", "")
+        if action == "research":
+            topics = [t.strip()[:100] for t in (request.POST.get("research_topics") or "").splitlines() if t.strip()]
+            cfg.research_topics = "\n".join(topics[:10])
+            if request.POST.get("clear_youtube_api_key"):
+                cfg.set_secret("youtube_api_key", "")
+            elif key := (request.POST.get("youtube_api_key") or "").strip():
+                cfg.set_secret("youtube_api_key", key)
+            cfg.save()
+            log_event(request, app="ai", action="settings.research", target_label="AI settings", target_url="/ai/settings/")
+            messages.success(request, "Research settings saved.")
+        elif action in ("voices", "stt", "calling"):
+            fields = {"voices": ("tts_voice_en", "tts_voice_hi", "tts_voice_gu"), "stt": ("stt_base_url", "stt_model"),
+                      "calling": ("livekit_url", "livekit_public_url", "livekit_api_key")}[action]
+            for name in fields:
+                value = (request.POST.get(name) or "").strip()
+                if name.startswith("tts_voice") and value and value not in voices:
+                    messages.error(request, f"Unknown voice: {value}")
+                    return redirect("hello_guy_ai_settings")
+                setattr(cfg, name, value[:255])
+            for secret in {"stt": ("stt_api_key",), "calling": ("livekit_api_secret",)}.get(action, ()):
+                if request.POST.get(f"clear_{secret}"):
+                    cfg.set_secret(secret, "")
+                elif value := (request.POST.get(secret) or "").strip():  # blank = keep the saved one
+                    cfg.set_secret(secret, value)
+            cfg.save()
+            log_event(request, app="ai", action=f"settings.{action}", target_label="AI settings", target_url="/ai/settings/")
+            note = " Restart the voice agent (livekit-agent) to use it in calls." if action in ("stt", "calling") else ""
+            messages.success(request, "Saved." + note)
+        elif action == "agent":
+            agent_id = (request.POST.get("agent_id") or "").strip()
+            if agent_id not in AIAssistant.registry():
+                messages.error(request, "Unknown assistant.")
+                return redirect("hello_guy_ai_settings")
+            voice = (request.POST.get("voice") or "").strip()
+            accent = (request.POST.get("accent") or "").strip()
+            profile, _ = AgentProfile.objects.get_or_create(agent_id=agent_id)
+            profile.role = (request.POST.get("role") or "").strip()[:100]
+            profile.voice = voice if voice in voices else ""
+            profile.accent = accent if len(accent) == 7 and accent.startswith("#") else ""
+            profile.llm = LLMModel.objects.filter(pk=int_or(request.POST.get("llm"), 0), kind=LLMModel.Kind.CHAT).first()
+            profile.in_meeting = bool(request.POST.get("in_meeting"))
+            profile.save()
+            log_event(request, app="ai", action="settings.agent", target_label=agent_id, target_url="/ai/settings/")
+            messages.success(request, f"Saved {AIAssistant.registry()[agent_id].name}.")
+        return redirect(f"{reverse('hello_guy_ai_settings')}#{action}")
+
+    profiles = {p.agent_id: p for p in AgentProfile.objects.select_related("llm")}
+    agents = [{"id": cls.id, "name": cls.name, "description": cls.description, "code_llm": cls.llm or "",
+               "profile": profiles.get(cls.id) or AgentProfile(agent_id=cls.id)}
+              for cls in sorted(AIAssistant.registry().values(), key=lambda c: c.name)]
+    stt, livekit = cfg.effective_stt(), cfg.effective_livekit()
+    return render(request, "hello_guy_ai/settings.html", {
+        "cfg": cfg,
+        "voice_choices": VOICE_CHOICES,
+        "effective_voices": {lang: cfg.voice_for(lang) for lang in ("en", "hi", "gu")},
+        "stt": {**stt, "api_key": bool(stt["api_key"])},
+        "livekit": {**livekit, "api_secret": bool(livekit["api_secret"])},
+        "youtube_key_from_env": not cfg.youtube_api_key_encrypted and bool(cfg.youtube_api_key()),
+        "agents": agents,
+        "chat_models": LLMModel.objects.filter(kind=LLMModel.Kind.CHAT, enabled=True).order_by("name"),
+        "defaults": {kind: LLMModel.default(kind) for kind in LLMModel.Kind.values},
+    })
+
+
+@_staff_view
+def ai_voice_sample(request: HttpRequest) -> HttpResponse:
+    """A short MP3 so the settings page can play a voice before you pick it."""
+    from hello_guy_ai.exceptions import VoiceProcessingError
+    from hello_guy_ai.services.voice import VOICE_CHOICES, synthesize_speech
+
+    voice = request.GET.get("voice", "")
+    if voice not in {v for v, _ in VOICE_CHOICES}:
+        return HttpResponse("Unknown voice", status=400)
+    sample = "નમસ્તે, હું તમારી મદદ કરીશ." if voice.startswith("gu") else "नमस्ते, मैं आपकी मदद करूँगी।" if voice.startswith("hi") \
+        else "Hello! This is how I will sound on your calls and videos."
+    try:
+        return HttpResponse(synthesize_speech(sample, voice=voice), content_type="audio/mpeg")
+    except VoiceProcessingError as exc:
+        return HttpResponse(str(exc), status=502)

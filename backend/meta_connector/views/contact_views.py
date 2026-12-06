@@ -8,7 +8,7 @@ from django.utils import timezone
 from django.views.generic import DetailView
 
 from meta_connector.models import Contact, Message
-from meta_connector.roles import RoleRequiredMixin
+from core.roles import RoleRequiredMixin
 from meta_connector.services import SendError, send_message
 
 REPLY_WINDOW = timedelta(hours=24)  # Meta only allows free-form replies this long after the contact's last DM
