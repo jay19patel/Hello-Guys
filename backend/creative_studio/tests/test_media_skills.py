@@ -114,47 +114,32 @@ def test_music_choice():
         assert render.music_path(a) is None
 
 
-def test_video_props_carry_music_sfx_screens_and_logo(settings, tmp_path):
-    from creative_studio import sounds
-
-    root = tmp_path / "remotion"
-    (root / "node_modules" / ".bin").mkdir(parents=True)
-    (root / "node_modules" / ".bin" / "remotion").write_text("")
-    settings.STUDIO_REMOTION_DIR = str(root)
-    fake_sound = tmp_path / "s.mp3"
-    fake_sound.write_bytes(b"ID3")
+def test_video_mixes_music_and_sfx_and_shows_logo_and_screens(remotion, voice):
+    track = MusicTrack.objects.create(title="Bed", is_default=True)
+    track.file.save("bed.mp3", SimpleUploadedFile("bed.mp3", b"ID3"), save=True)
     a = make("product", clean_script("product", PRODUCT))
     attach(a, "scene-1"), attach(a, "logo")
-    seen = {}
-
-    def fake_run(cmd, **kw):
-        if cmd[0] == "ffmpeg":  # the music loudness pass
-            Path(cmd[-1]).write_bytes(b"ID3")
-            return type("R", (), {"returncode": 0, "stderr": "", "stdout": ""})()
-        job = Path(next(c for c in cmd if c.startswith("--public-dir=")).split("=", 1)[1])
-        seen["props"] = json.loads((job / "props.json").read_text())
-        seen["files"] = sorted(p.name for p in job.iterdir())
-        Path(cmd[4]).write_bytes(b"mp4")
-        return type("R", (), {"returncode": 0, "stderr": "", "stdout": ""})()
-
-    with patch("hello_guy_ai.services.voice.synthesize_speech", return_value=b"ID3"), patch.object(render, "_seconds", return_value=1.0), \
-            patch.object(sounds, "builtin_sound", return_value=fake_sound), patch.object(render.subprocess, "run", side_effect=fake_run):
+    with patch("hello_guy_ai.services.agents.complete_json", side_effect=RuntimeError("no model")):
         render.render_video(a)
-    props = seen["props"]
-    assert props["music"] == "music.mp3" and props["sfx"] is True and props["logo"] == "logo.png"
-    assert props["scenes"][1]["shot"] == "shot-1.png" and "shot" not in props["scenes"][0]
-    assert {"click.mp3", "whoosh.mp3", "music.mp3", "logo.png", "shot-1.png"} <= set(seen["files"])
+    timeline = remotion["props"]["timeline"]
+    assert timeline["video"]["brand"]["avatar"] == "logo.png" and {"logo.png", "shot-1.png"} <= set(remotion["files"])
+    assert any(e["props"].get("image") == "shot-1.png" for s in timeline["scenes"] for e in s["elements"])
+    level, mix = remotion["ffmpeg"][-2], " ".join(remotion["ffmpeg"][-1])
+    assert "loudnorm=I=-23" in " ".join(level)  # the uploaded track is levelled first
+    assert "music.wav" in mix and "sidechaincompress" in mix  # then ducked under the voice
 
 
-def test_image_and_pdf_use_attached_pictures():
+def test_image_and_pdf_use_attached_pictures(remotion):
     from PIL import Image
 
     img = make("image", {"headline": "Hello there", "subtext": "s", "cta": "Go", "image_prompt": ""}, "square")
     attach(img, "photo", png((800, 1200), "#ff8800"))
     attach(img, "logo", png((400, 120), (255, 255, 255, 0), mode="RGBA"))
     data, _ = render.render_image(img)
-    out = Image.open(io.BytesIO(data))
-    assert out.size == (1080, 1080) and out.getpixel((540, 120))[0] > 150  # the orange photo is behind the text
+    assert Image.open(io.BytesIO(data)).size == (1080, 1080)
+    timeline = remotion["props"]["timeline"]
+    assert timeline["scenes"][0]["background"]["image"] == "photo.png"  # the photo is behind the cover's words
+    assert timeline["video"]["brand"]["avatar"] == "logo.png"
 
     pdf = make("pdf", clean_script("pdf", PDF), "a4")
     attach(pdf, "logo"), attach(pdf, "section-1", png((1600, 900)))

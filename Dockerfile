@@ -29,6 +29,7 @@ COPY remotion/package.json remotion/package-lock.json /app/remotion/
 RUN cd /app/remotion && npm ci --no-audit --no-fund && npx remotion browser ensure
 COPY remotion/src /app/remotion/src
 COPY remotion/public /app/remotion/public
+COPY remotion/stills.mjs /app/remotion/stills.mjs
 ENV STUDIO_REMOTION_DIR=/app/remotion
 
 COPY backend ./backend

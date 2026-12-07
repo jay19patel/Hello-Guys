@@ -57,7 +57,7 @@
             </div>
             <div class="field flex flex-col gap-1" x-show="kind === 'video' || kind === 'product'" x-cloak>
                 <label for="a-voice" class="caps">Voiceover</label>
-                <select id="a-voice" name="voice"><option value="">Auto (by language)</option>{% for v, l in voices %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select>
+                {% include "creative_studio/_voice_select.html" with select_id="a-voice" current="" %}
             </div>
             <div class="md:col-span-2 flex justify-end"><button class="btn btn-primary"><i class="fa-solid fa-wand-magic-sparkles"></i> Write the script</button></div>
         </form>

@@ -16,5 +16,7 @@ urlpatterns = [
     path("<int:pk>/carousel.pdf", views.CarouselPdfView.as_view(), name="carousel-pdf"),
     path("music/", views.MusicView.as_view(), name="music"),
     path("music/<str:pk>/file/", views.MusicFileView.as_view(), name="music-file"),
+    path("voices/", views.VoicesView.as_view(), name="voices"),
+    path("voices/<int:pk>/file/", views.VoiceFileView.as_view(), name="voice-file"),
     path("skills/", views.SkillsView.as_view(), name="skills"),
 ]

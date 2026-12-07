@@ -129,6 +129,9 @@ MEDIA_URL = '/media/'
 MEDIA_ROOT = Path(env('MEDIA_ROOT', default=str(BASE_DIR / 'media')))
 # Remotion project that renders Creative Studio videos (npm ci there; Docker installs it at /app/remotion).
 STUDIO_REMOTION_DIR = env('STUDIO_REMOTION_DIR', default=str(BASE_DIR.parent / 'remotion'))
+# Chatterbox voice server (tools/chatterbox.sh, on the Mac's GPU). From Docker it is http://host.docker.internal:8765.
+STUDIO_CHATTERBOX_URL = env('STUDIO_CHATTERBOX_URL', default='http://127.0.0.1:8765')
+STUDIO_WHISPER_MODEL = env('STUDIO_WHISPER_MODEL', default='small')  # faster-whisper model that times every spoken word
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 

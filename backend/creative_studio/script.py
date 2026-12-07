@@ -8,24 +8,31 @@ from hello_guy_ai.services.agents import complete_json
 from creative_studio.models import CreativeAsset
 
 MAX_SCENES = 10
+MIN_VIDEO_WORDS = 90  # ~2.5 spoken words a second: below this a "40-50 s" video comes out at 30 s or less
+# Kept from the last render so the same words get the same storyboard (render.py re-plans when the words change).
+VIDEO_STATE = ("story", "story_for", "story_screens", "voice_used")
 HIGHLIGHT = "Wrap the 1-2 most important words of each on-screen headline in *asterisks* (they are shown in the accent colour)."
 
 SHAPES = {
     CreativeAsset.Kind.VIDEO: (
-        '{"scenes": [{"text": "on-screen words, max 8", "voiceover": "what the narrator says, 1-2 sentences"}], '
-        '"caption": "post caption", "hashtags": ["#tag"]}',
-        "A 40-50 second short video with 7-9 scenes; all voiceovers together are 110-130 words. The first scene hooks in 2 seconds; "
-        "the last one is the call to action. " + HIGHLIGHT + " Write the voiceover in the brief's language (English, Hindi or Gujarati).",
+        '{"style": "kinetic or editorial", "scenes": [{"beat": "hook|tension|turn|proof|cta", '
+        '"voiceover": "what the narrator says, 1-2 short sentences"}], "caption": "post caption", "hashtags": ["#tag"]}',
+        "A 40-50 second short video with 7-9 scenes; all voiceovers together are 105-125 words. Every spoken word appears "
+        "on screen the moment it is said (kinetic typography), so the voiceover IS the on-screen text: short sentences "
+        "(max 12 words), concrete words, no filler. The first scene hooks in 2 seconds; the last one is the call to action. "
+        "style: kinetic (bold flat colours, energetic: the default) or editorial (paper and serif, calm: for serious or "
+        "data-led topics). Write the voiceover in the brief's language (English, Hindi or Gujarati).",
     ),
     CreativeAsset.Kind.PRODUCT: (
-        '{"product": "product name", "scenes": [{"type": "hook|problem|feature|stat|quote|cta", "text": "headline, max 8 words", '
-        '"sub": ["supporting lines, max 6 words each"], "value": "only for stat, e.g. 70% or 3x", '
-        '"voiceover": "what the narrator says, 1-2 short sentences"}], "caption": "post caption", "hashtags": ["#tag"]}',
-        "A 40-55 second B2B SaaS / enterprise product video, in this order: 1 hook, 1 problem (3 pain points in sub), "
-        "2-3 features (2 benefit bullets each in sub), 1 stat (only if the brief gives a real number; else skip it), "
-        "optionally 1 quote (only if the brief gives one, author in sub), 1 cta (text = one inviting line; "
-        "sub = [the button label, 2-4 words, e.g. Book a free demo]). Stat value is a short number like 60% or 2x, never a sentence. "
-        + HIGHLIGHT + " Confident, clear, no hype words. Voiceover in the brief's language.",
+        '{"product": "product name", "scenes": [{"type": "hook|problem|feature|stat|quote|cta", '
+        '"voiceover": "what the narrator says, 1-2 short sentences", '
+        '"screen": "feature scenes only: the product screen that shows it, e.g. Inbox with WhatsApp and Instagram chats"}], '
+        '"caption": "post caption", "hashtags": ["#tag"]}',
+        "A 40-55 second B2B SaaS / enterprise product video, in this order: 1 hook, 1 problem (three concrete pains), "
+        "2-3 features (what it does and the benefit), 1 stat (only if the brief gives a real number; else skip it), "
+        "optionally 1 quote (only if the brief gives one), 1 cta (one inviting line naming the action, e.g. book a demo). "
+        "Every spoken word appears on screen as it is said, so short sentences (max 12 words). Confident, clear, no hype "
+        "words. Voiceover in the brief's language.",
     ),
     CreativeAsset.Kind.IMAGE: (
         '{"slides": [{"type": "cover|point|stat|quote|cta", "title": "max 8 words", "body": "max 25 words", '
@@ -116,8 +123,21 @@ def write_script(asset: CreativeAsset) -> dict:
            if asset.feedback and asset.script else "")
         + f"Reply ONLY with JSON in this shape: {shape}"
     )
-    return clean_script(asset.kind, complete_json(prompt, timeout=240 if asset.kind == CreativeAsset.Kind.PDF else 120,
-                                                  temperature=0.4 if asset.kind == CreativeAsset.Kind.PDF else 0.7))
+    script = clean_script(asset.kind, complete_json(prompt, timeout=240 if asset.kind == CreativeAsset.Kind.PDF else 120,
+                                                    temperature=0.4 if asset.kind == CreativeAsset.Kind.PDF else 0.7))
+    words = sum(len(x["voiceover"].split()) for x in script.get("scenes", []))
+    if asset.kind in (CreativeAsset.Kind.VIDEO, CreativeAsset.Kind.PRODUCT) and words < MIN_VIDEO_WORDS:
+        # small models write one short line per scene: a 20 s video. Ask once more, saying exactly what is wrong.
+        retry = (f"{prompt}\nYour previous answer had only {words} spoken words, far too short for 40-50 seconds:\n"
+                 f"<previous>\n{json.dumps(script, ensure_ascii=False)[:4000]}\n</previous>\n"
+                 "Rewrite it with 2 sentences in most voiceovers: 105-125 words in total. Keep the same structure.")
+        try:
+            longer = clean_script(asset.kind, complete_json(retry, timeout=120, temperature=0.7))
+            if sum(len(x["voiceover"].split()) for x in longer["scenes"]) > words:
+                script = longer
+        except Exception:  # the short script is still a usable script
+            pass
+    return script
 
 
 def _text(value, limit: int) -> str:
@@ -127,30 +147,27 @@ def _text(value, limit: int) -> str:
 def clean_script(kind: str, data: dict) -> dict:
     """Keep only known keys, trim lengths, drop empty rows. Also used for scripts edited by hand."""
     tags = [_text(t, 40) for t in (data.get("hashtags") or []) if _text(t, 40)][:12]
-    if kind == CreativeAsset.Kind.VIDEO:
-        scenes = [{"text": _text(s.get("text"), 80), "voiceover": _text(s.get("voiceover"), 300)}
-                  for s in (data.get("scenes") or []) if isinstance(s, dict)]
-        scenes = [s for s in scenes if s["text"] or s["voiceover"]][:MAX_SCENES]
-        if not scenes:
-            raise ValueError("The script has no scenes.")
-        return {"scenes": scenes, "caption": _text(data.get("caption"), 2200), "hashtags": tags}
-    if kind == CreativeAsset.Kind.PRODUCT:
-        types = ("hook", "problem", "feature", "stat", "quote", "cta")
+    if kind in (CreativeAsset.Kind.VIDEO, CreativeAsset.Kind.PRODUCT):
+        product = kind == CreativeAsset.Kind.PRODUCT
+        types = ("hook", "problem", "feature", "stat", "quote", "cta") if product else ("hook", "tension", "turn", "proof", "cta")
         scenes = []
         for raw in data.get("scenes") or []:
             if not isinstance(raw, dict):
                 continue
-            sub = raw.get("sub") or []
-            sub = sub.splitlines() if isinstance(sub, str) else sub
-            scene = {"type": raw.get("type") if raw.get("type") in types else "feature", "text": _text(raw.get("text"), 80),
-                     "sub": [_text(x, 70) for x in sub if _text(x, 70)][:4], "value": _text(raw.get("value"), 12),
-                     "voiceover": _text(raw.get("voiceover"), 300)}
-            if scene["text"] or scene["voiceover"]:
+            key = "type" if product else "beat"
+            scene = {key: raw.get(key) if raw.get(key) in types else types[2],
+                     "voiceover": _text(raw.get("voiceover") or raw.get("text"), 300)}  # scripts from before kinetic had text only
+            if product:
+                scene["screen"] = _text(raw.get("screen") or (raw.get("text") if scene["type"] == "feature" else ""), 160).replace("*", "")
+            if scene["voiceover"]:
                 scenes.append(scene)
         if not scenes:
             raise ValueError("The script has no scenes.")
-        return {"product": _text(data.get("product"), 40), "scenes": scenes[:MAX_SCENES],
-                "caption": _text(data.get("caption"), 2200), "hashtags": tags}
+        out = {"scenes": scenes[:MAX_SCENES], "caption": _text(data.get("caption"), 2200), "hashtags": tags,
+               "style": data.get("style") if data.get("style") in ("kinetic", "editorial") else "kinetic"}
+        if product:
+            out["product"] = _text(data.get("product"), 40)
+        return out | {k: data[k] for k in VIDEO_STATE if data.get(k)}
     if kind == CreativeAsset.Kind.IMAGE:
         raw_slides = data.get("slides")
         if not raw_slides and data.get("headline"):  # single images made before carousels

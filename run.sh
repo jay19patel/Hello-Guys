@@ -25,12 +25,16 @@ fi
 
 MLX_PID=""
 NGROK_PID=""
+CHATTERBOX_PID=""
 cleanup() {
   trap - EXIT INT TERM
   echo
   echo "▶ Stopping…"
   if [ -n "$NGROK_PID" ] && kill -0 "$NGROK_PID" 2>/dev/null; then
     kill -TERM "$NGROK_PID" 2>/dev/null || true
+  fi
+  if [ -n "$CHATTERBOX_PID" ] && kill -0 "$CHATTERBOX_PID" 2>/dev/null; then
+    kill -TERM "$CHATTERBOX_PID" 2>/dev/null || true
   fi
   if [ -n "$MLX_PID" ] && kill -0 "$MLX_PID" 2>/dev/null; then
     kill -TERM "$MLX_PID" 2>/dev/null || true
@@ -60,6 +64,19 @@ else
   done
   curl -sf http://127.0.0.1:8090/health >/dev/null 2>&1 || { echo "✗ MLX STT server failed to start"; exit 1; }
   echo "✓ MLX Whisper STT running on :8090"
+fi
+
+# 2b. Chatterbox voice server on :8765 (Creative Studio voiceovers in your cloned voice). Optional: without it videos
+#     use Edge voices. First time: CHATTERBOX_VENV=~/chatterbox-venv tools/chatterbox.sh (installs ~3 GB).
+CHATTERBOX_VENV="${CHATTERBOX_VENV:-$HOME/chatterbox-venv}"
+if curl -sf http://127.0.0.1:8765 >/dev/null 2>&1; then
+  echo "✓ Chatterbox voice server already running on :8765"
+elif [ -x "$CHATTERBOX_VENV/bin/python" ]; then
+  echo "▶ Starting Chatterbox voice server on :8765 (loads the model in ~20 s)…"
+  CHATTERBOX_VENV="$CHATTERBOX_VENV" "$ROOT/tools/chatterbox.sh" > >(sed -l 's/^/[chatterbox] /') 2>&1 &
+  CHATTERBOX_PID=$!
+else
+  echo "ℹ Chatterbox not installed: videos use Edge voices. Install once with: tools/chatterbox.sh"
 fi
 
 # 3. Optional public HTTPS tunnel (Meta webhooks, Google OAuth, phone testing)

@@ -1,15 +1,24 @@
 {
   "name": "hello-guys-video",
   "private": true,
-  "description": "Remotion compositions rendered by backend/creative_studio/render.py (Creative Studio short videos).",
+  "description": "Kinetic typography videos and poster slides rendered by backend/creative_studio/render.py (Creative Studio).",
   "scripts": {
     "studio": "remotion studio src/index.ts",
-    "render": "remotion render src/index.ts Short out/sample.mp4"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@remotion/bundler": "^4.0.543",
     "@remotion/cli": "4.0.543",
-    "react": "18.3.1",
-    "react-dom": "18.3.1",
-    "remotion": "4.0.543"
+    "@remotion/fonts": "^4.0.543",
+    "@remotion/layout-utils": "^4.0.543",
+    "@remotion/renderer": "^4.0.543",
+    "react": "^19.2.9",
+    "react-dom": "^19.2.9",
+    "remotion": "4.0.543",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.2",
+    "typescript": "^5.9.3"
   }
 }

@@ -11,13 +11,14 @@ from django.urls import reverse
 from core.roles import AGENT, VIEWER, set_role
 from hello_guy_ai.exceptions import NotAllowed
 from creative_studio import render, tasks
+from creative_studio.tests.conftest import elements, spoken
 from creative_studio.models import CreativeAsset
 from creative_studio.script import clean_script
 
 pytestmark = pytest.mark.django_db
 
-VIDEO = {"scenes": [{"text": "Hook", "voiceover": "Stop scrolling."}, {"text": "", "voiceover": ""}, {"text": "CTA", "voiceover": "Book now."}],
-         "caption": "Try it", "hashtags": ["#ai", ""]}
+VIDEO = {"scenes": [{"beat": "hook", "voiceover": "Still answering leads at midnight?"}, {"beat": "turn", "voiceover": ""},
+                    {"beat": "cta", "voiceover": "Book a free demo today."}], "caption": "Try it", "hashtags": ["#ai", ""]}
 IMAGE = {"headline": "AI that answers every lead", "subtext": "24/7 replies on WhatsApp and your website", "cta": "Book a demo",
          "image_prompt": "", "caption": "c", "hashtags": []}
 PDF = {"title": "Clinic Chatbot", "subtitle": "One-pager", "cta": "Call us",
@@ -43,7 +44,10 @@ def asset(kind, script, fmt="story", **kw):
 
 def test_clean_script_trims_and_drops_empty_rows():
     out = clean_script("video", VIDEO)
-    assert [s["text"] for s in out["scenes"]] == ["Hook", "CTA"] and out["hashtags"] == ["#ai"]
+    assert [x["voiceover"] for x in out["scenes"]] == ["Still answering leads at midnight?", "Book a free demo today."]
+    assert out["hashtags"] == ["#ai"] and out["style"] == "kinetic"
+    old = clean_script("video", {"scenes": [{"text": "Only on-screen text"}]})  # scripts from before kinetic
+    assert old["scenes"] == [{"beat": "turn", "voiceover": "Only on-screen text"}]
     assert len(clean_script("pdf", PDF)["sections"]) == 1
     with pytest.raises(ValueError):
         clean_script("image", {"headline": ""})
@@ -80,32 +84,19 @@ def test_pdf_render_and_job_saves_file():
     assert a.status == "done" and a.output.name.endswith(".pdf") and Path(a.output.path).exists()
 
 
-def test_video_render_builds_props_from_voiceover_lengths(settings, tmp_path):
-    root = tmp_path / "remotion"
-    (root / "node_modules" / ".bin").mkdir(parents=True)
-    (root / "node_modules" / ".bin" / "remotion").write_text("")
-    settings.STUDIO_REMOTION_DIR = str(root)
-    captured = {}
-
-    def fake_run(cmd, **kw):
-        if cmd[0] == "ffmpeg":  # the music loudness pass
-            Path(cmd[-1]).write_bytes(b"ID3")
-            return type("R", (), {"returncode": 0, "stderr": "", "stdout": ""})()
-        props = Path(next(c for c in cmd if c.startswith("--props=")).split("=", 1)[1])
-        captured.update(json.loads(props.read_text()))
-        Path(cmd[4]).write_bytes(b"mp4")
-        return type("R", (), {"returncode": 0, "stderr": "", "stdout": ""})()
-
-    a = asset("video", clean_script("video", VIDEO), voice="hi-IN-SwaraNeural")
-    fake_sound = tmp_path / "s.mp3"
-    fake_sound.write_bytes(b"ID3")
-    with patch("hello_guy_ai.services.voice.synthesize_speech", return_value=b"ID3") as tts, \
-            patch("creative_studio.sounds.builtin_sound", return_value=fake_sound), \
-            patch.object(render, "_seconds", return_value=2.0), patch.object(render.subprocess, "run", side_effect=fake_run):
+def test_video_is_kinetic_every_spoken_word_on_screen_and_mixed(remotion, voice):
+    a = asset("video", clean_script("video", VIDEO), voice="clone:7")
+    with patch("hello_guy_ai.services.agents.complete_json", side_effect=RuntimeError("no model")):
         assert render.render_video(a) == (b"mp4", "mp4")
-    assert tts.call_args.kwargs["voice"] == "hi-IN-SwaraNeural"
-    assert [s["frames"] for s in captured["scenes"]] == [75, 75]  # (2.0s + 0.5s pause) x 30 fps
-    assert captured["scenes"][0]["audio"] == "scene-0.mp3" and (captured["width"], captured["height"]) == (1080, 1920)
+    timeline = remotion["props"]["timeline"]
+    assert voice == ["clone:7"] and remotion["composition"] == "Kinetic"
+    assert (timeline["video"]["width"], timeline["video"]["height"]) == (1080, 1920)
+    assert spoken(timeline) == "Still answering leads at midnight? Book a free demo today.".split()
+    assert timeline["scenes"][-1]["layout"] == "outro" and "fonts" in remotion["files"]
+    mix = " ".join(remotion["ffmpeg"][-1])
+    assert "voice.wav" in mix and "loudnorm=I=-14" in mix  # voice + sound effects, -14 LUFS
+    a.refresh_from_db()
+    assert a.script["voice_used"] == "Chatterbox · Test voice" and a.script["story_for"][0] == "Still answering leads at midnight?"
 
 
 def test_video_without_remotion_fails_clearly(settings, tmp_path):
@@ -189,56 +180,45 @@ def test_approved_is_my_ready_content_with_downloads(client, agent):
 
 
 PRODUCT = {"product": "LeadPilot", "caption": "c", "hashtags": [], "scenes": [
-    {"type": "hook", "text": "Leads waiting?", "sub": ["Fix it today"], "voiceover": "Your leads are waiting."},
-    {"type": "stat", "text": "faster replies", "value": "12x", "sub": [], "voiceover": "Twelve times faster."},
-    {"type": "weird", "text": "Unknown type", "sub": "line one\nline two", "voiceover": ""},
+    {"type": "hook", "voiceover": "Your leads are waiting."},
+    {"type": "stat", "voiceover": "Twelve times faster."},
+    {"type": "weird", "voiceover": "Replies in seconds.", "screen": "One *inbox*"},
+    {"type": "cta", "voiceover": ""},
 ]}
 
 
 def test_product_script_cleaning():
     out = clean_script("product", PRODUCT)
-    assert out["product"] == "LeadPilot" and [s["type"] for s in out["scenes"]] == ["hook", "stat", "feature"]
-    assert out["scenes"][1]["value"] == "12x" and out["scenes"][2]["sub"] == ["line one", "line two"]
+    assert out["product"] == "LeadPilot" and [x["type"] for x in out["scenes"]] == ["hook", "stat", "feature"]
+    assert out["scenes"][2] == {"type": "feature", "voiceover": "Replies in seconds.", "screen": "One inbox"}
 
 
-def test_product_video_uses_the_product_composition(settings, tmp_path):
-    root = tmp_path / "remotion"
-    (root / "node_modules" / ".bin").mkdir(parents=True)
-    (root / "node_modules" / ".bin" / "remotion").write_text("")
-    settings.STUDIO_REMOTION_DIR = str(root)
-    seen = {}
+def test_product_video_shows_every_screenshot_when_it_is_said(remotion, voice):
+    from django.core.files.uploadedfile import SimpleUploadedFile
 
-    def fake_run(cmd, **kw):
-        if cmd[0] == "ffmpeg":  # the music loudness pass
-            Path(cmd[-1]).write_bytes(b"ID3")
-            return type("R", (), {"returncode": 0, "stderr": "", "stdout": ""})()
-        seen["composition"] = cmd[3]
-        seen["props"] = json.loads(Path(next(c for c in cmd if c.startswith("--props=")).split("=", 1)[1]).read_text())
-        Path(cmd[4]).write_bytes(b"mp4")
-        return type("R", (), {"returncode": 0, "stderr": "", "stdout": ""})()
+    from creative_studio.models import AssetImage
+    from creative_studio.tests.conftest import _png
 
     a = asset("product", clean_script("product", PRODUCT), fmt="landscape")
-    fake_sound = tmp_path / "s.mp3"
-    fake_sound.write_bytes(b"ID3")
-    with patch("hello_guy_ai.services.voice.synthesize_speech", return_value=b"ID3"), \
-            patch("creative_studio.sounds.builtin_sound", return_value=fake_sound), \
-            patch.object(render, "_seconds", return_value=1.0), patch.object(render.subprocess, "run", side_effect=fake_run):
+    shot = AssetImage(asset=a, slot="scene-2")
+    shot.file.save("s.png", SimpleUploadedFile("s.png", _png((1600, 900))), save=True)
+    with patch("hello_guy_ai.services.agents.complete_json", return_value={"scenes": [{"sentences": [0, 1, 2], "bg": "blue"}]}):
         render.render_video(a)
-    props = seen["props"]
-    assert seen["composition"] == "Product" and props["product"] == "LeadPilot" and (props["width"], props["height"]) == (1920, 1080)
-    assert props["scenes"][1] == {"text": "faster replies", "audio": "scene-1.mp3", "frames": 75, "type": "stat", "sub": [], "value": "12x"}
-    assert props["scenes"][2]["frames"] == 75  # no voiceover: still long enough to animate
+    timeline = remotion["props"]["timeline"]
+    assert (timeline["video"]["width"], timeline["video"]["height"]) == (1920, 1080) and "shot-2.png" in remotion["files"]
+    [window] = elements(timeline, "ui_window")  # the design left it out: it goes on the scene that says the feature
+    assert window["props"]["image"] == "shot-2.png" and window["start"] >= 0.6  # "Replies" opens the 3rd sentence
 
 
 def test_product_editor_round_trip(client, agent):
-    a = asset("product", clean_script("product", PRODUCT))
+    a = asset("product", {**clean_script("product", PRODUCT), "story": [{"sentences": [0]}], "story_for": ["x"]})
     client.force_login(agent)
     url = reverse("creative_studio:asset", args=[a.pk])
     html = client.get(url).content.decode()
-    assert "line one\nline two" in html and "Customer quote" in html
-    client.post(url, {"action": "save-script", "product": "LeadPilot Pro", "scene_type_0": "problem", "scene_text_0": "Slow replies",
-                      "scene_sub_0": "Lost leads\nAngry customers", "scene_value_0": "", "scene_voiceover_0": "Sound familiar?"})
+    assert "Feature + screenshot" in html and "One inbox" in html and "Editorial" in html
+    client.post(url, {"action": "save-script", "product": "LeadPilot Pro", "style": "editorial", "scene_type_0": "problem",
+                      "scene_voiceover_0": "Sound familiar?", "scene_screen_0": ""})
     a.refresh_from_db()
-    assert a.script["product"] == "LeadPilot Pro"
-    assert a.script["scenes"] == [{"type": "problem", "text": "Slow replies", "sub": ["Lost leads", "Angry customers"],
-                                   "value": "", "voiceover": "Sound familiar?"}]
+    assert a.script["product"] == "LeadPilot Pro" and a.script["style"] == "editorial"
+    assert a.script["scenes"] == [{"type": "problem", "voiceover": "Sound familiar?", "screen": ""}]
+    assert a.script["story_for"] == ["x"]  # kept: render.py re-plans only when the words change

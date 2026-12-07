@@ -31,6 +31,8 @@ services:
       OLLAMA_API_BASE: http://host.docker.internal:11434
       DATABASE_URL: sqlite:////data/db.sqlite3
       MEDIA_ROOT: /data/media
+      STUDIO_CHATTERBOX_URL: http://host.docker.internal:8765  # tools/chatterbox.sh on the Mac (GPU)
+      HF_HOME: /data/hf-cache  # the faster-whisper model that times every spoken word, downloaded once
       LIVEKIT_URL: ws://livekit:7880
       LIVEKIT_PUBLIC_URL: ws://127.0.0.1:7880
       LIVEKIT_API_KEY: devkey
@@ -59,12 +61,15 @@ services:
       OLLAMA_API_BASE: http://host.docker.internal:11434
       DATABASE_URL: sqlite:////data/db.sqlite3
       MEDIA_ROOT: /data/media
+      STUDIO_CHATTERBOX_URL: http://host.docker.internal:8765  # tools/chatterbox.sh on the Mac (GPU)
+      HF_HOME: /data/hf-cache  # the faster-whisper model that times every spoken word, downloaded once
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - ./backend:/app/backend
       - ./remotion/src:/app/remotion/src  # edit video templates without rebuilding
-      - ./remotion/public:/app/remotion/public  # bundled fonts (also used for posters and PDFs)
+      - ./remotion/public:/app/remotion/public  # fonts, stickers, textures, sound effects (videos and posters)
+      - ./remotion/stills.mjs:/app/remotion/stills.mjs
       - ${HOME}/hello-guys-data:/data
     depends_on:
       redis:

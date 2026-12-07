@@ -3,9 +3,12 @@
 import io
 import mimetypes
 import subprocess
+import tempfile
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from django.contrib import messages
+from django.core.files.base import ContentFile
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Q
 from django.http import FileResponse, Http404, HttpResponse
@@ -19,14 +22,26 @@ from core.audit import log_event
 from core.roles import ADMIN, AGENT, VIEWER, RoleRequiredMixin, has_role
 from core.safety import ActionsMixin, int_or
 from hello_guy_ai.services.voice import VOICE_CHOICES
-from creative_studio.media import check_image, check_music, image_slots, images_by_slot
-from creative_studio.models import AssetImage, ContentIdea, CreativeAsset, MusicTrack, StudioSkill
-from creative_studio.script import builtin_skill, clean_script, normalized
+from creative_studio.media import check_image, check_music, image_slots, images_by_slot, voice_sample
+from creative_studio.models import AssetImage, ContentIdea, CreativeAsset, MusicTrack, StudioSkill, StudioVoice
+from creative_studio.script import VIDEO_STATE, builtin_skill, clean_script, normalized
 from creative_studio.tasks import approve_idea, queue_render, queue_script, request_rework, research_task
 
 EXTRA_ROWS = 2  # empty scene/section rows offered when editing a script
-PRODUCT_SCENE_TYPES = [("hook", "Hook"), ("problem", "Problem"), ("feature", "Feature + app mockup"), ("stat", "Big number"),
+PRODUCT_SCENE_TYPES = [("hook", "Hook"), ("problem", "Problem"), ("feature", "Feature + screenshot"), ("stat", "Big number"),
                        ("quote", "Customer quote"), ("cta", "Call to action")]
+BEATS = [("hook", "Hook"), ("tension", "Tension"), ("turn", "Turn"), ("proof", "Proof / how"), ("cta", "Call to action")]
+
+
+def voice_choices() -> dict:
+    """The voices a video can speak in, for _voice_select.html: your cloned voices first (Chatterbox), then the
+    Microsoft Edge voices. "values" is what a submitted form may choose."""
+    own = [(f"clone:{v.pk}", f"{v.name}{' (default)' if v.is_default else ''}") for v in StudioVoice.objects.all()]
+    groups = [("My voices · Chatterbox", own + [("chatterbox", "Chatterbox's own voice")]),
+              ("Microsoft Edge", list(VOICE_CHOICES))]
+    default = next((name for v, name in own if name.endswith("(default)")), "")
+    return {"groups": groups, "values": {v for _, opts in groups for v, _ in opts} | {""},
+            "auto": f"{default.removesuffix(' (default)')} (your default voice)" if default else "picked from the language"}
 
 
 STALL_AFTER = timedelta(minutes=5)
@@ -107,7 +122,7 @@ class AssetListView(StudioView, ListView):
             **production_context(),
             kind_chips=[(k, label, counts.get(k, 0)) for k, label in CreativeAsset.Kind.choices], total_count=sum(counts.values()),
             view=view, filtered=bool(view or g.get("q")), doc_types=CreativeAsset.DocType.choices,
-            kinds=CreativeAsset.Kind.choices, formats=CreativeAsset.Format.choices, voices=VOICE_CHOICES,
+            kinds=CreativeAsset.Kind.choices, formats=CreativeAsset.Format.choices, voices=voice_choices(),
             kind_filter=self.request.GET.get("kind", ""), review_filter=self.request.GET.get("review", ""),
             q=self.request.GET.get("q", "").strip(), **kwargs)
 
@@ -122,7 +137,7 @@ class AssetListView(StudioView, ListView):
             fmt = CreativeAsset.Format.A4
         elif fmt not in CreativeAsset.Format.values or fmt == CreativeAsset.Format.A4:
             fmt = CreativeAsset.Format.PORTRAIT if kind == CreativeAsset.Kind.IMAGE else CreativeAsset.Format.STORY
-        voice = p.get("voice", "") if p.get("voice", "") in {v for v, _ in VOICE_CHOICES} else ""
+        voice = p.get("voice", "") if p.get("voice", "") in voice_choices()["values"] else ""
         doc_type = p.get("doc_type") if p.get("doc_type") in CreativeAsset.DocType.values else CreativeAsset.DocType.ONE_PAGER
         asset = CreativeAsset.objects.create(kind=kind, format=fmt, title=title, brief=brief, voice=voice, doc_type=doc_type,
                                              created_by=request.user)
@@ -162,7 +177,7 @@ class AssetDetailView(StudioView, ActionsMixin, DetailView):
         asset = self.object
         s = asset.script = normalized(asset)  # show older scripts in today's editor
         blank = {"heading": "", "body": ""} if asset.kind == CreativeAsset.Kind.PDF else \
-            {"type": "feature", "text": "", "sub": [], "value": "", "voiceover": ""}
+            {"type": "feature", "beat": "proof", "voiceover": "", "screen": ""}
         source = s.get("scenes") or s.get("slides") or s.get("sections") or []
         rows = [{**r, "sub_text": "\n".join(r.get("sub", [])), "table_text": _table_text(r.get("table"))} for r in source]
         if asset.kind == CreativeAsset.Kind.IMAGE:
@@ -172,8 +187,8 @@ class AssetDetailView(StudioView, ActionsMixin, DetailView):
         rows += [blank] * EXTRA_ROWS
         have = images_by_slot(asset)
         slots = [{**slot, "image": have.get(slot["slot"])} for slot in image_slots(asset)]
-        return super().get_context_data(rows=rows, hashtags=" ".join(s.get("hashtags", [])), voices=VOICE_CHOICES,
-                                        scene_types=PRODUCT_SCENE_TYPES, slide_types=SLIDE_TYPES, slots=slots,
+        return super().get_context_data(rows=rows, hashtags=" ".join(s.get("hashtags", [])), voices=voice_choices(),
+                                        scene_types=PRODUCT_SCENE_TYPES, beats=BEATS, slide_types=SLIDE_TYPES, slots=slots,
                                         tracks=MusicTrack.objects.all(), doc_types=CreativeAsset.DocType.choices,
                                         slide_count=len(s.get("slides", [])) if asset.output else 0,
                                         references_text="\n".join(s.get("references", [])),
@@ -195,11 +210,10 @@ class AssetDetailView(StudioView, ActionsMixin, DetailView):
         self._guard()
         p, kind = self.request.POST, self.object.kind
         data = {"caption": p.get("caption", ""), "hashtags": p.get("hashtags", "").split(), "cta": p.get("cta", "")}
-        if kind == CreativeAsset.Kind.VIDEO:
-            data["scenes"] = _rows(p, "scene_", ("text", "voiceover"))
-        elif kind == CreativeAsset.Kind.PRODUCT:
-            data["product"] = p.get("product", "")
-            data["scenes"] = _rows(p, "scene_", ("type", "text", "sub", "value", "voiceover"))
+        if kind in (CreativeAsset.Kind.VIDEO, CreativeAsset.Kind.PRODUCT):
+            fields = ("type", "voiceover", "screen") if kind == CreativeAsset.Kind.PRODUCT else ("beat", "voiceover")
+            data.update({"product": p.get("product", ""), "style": p.get("style", ""), "scenes": _rows(p, "scene_", fields)})
+            data.update({k: self.object.script[k] for k in VIDEO_STATE if k in self.object.script})
         elif kind == CreativeAsset.Kind.IMAGE:
             data.update({"image_prompt": p.get("image_prompt", ""), "slides": _rows(p, "slide_", ("type", "title", "body", "value"))})
         else:
@@ -212,7 +226,7 @@ class AssetDetailView(StudioView, ActionsMixin, DetailView):
             if p.get("doc_type") in CreativeAsset.DocType.values:
                 self.object.doc_type = p["doc_type"]
         self.object.script = clean_script(kind, data)
-        if p.get("voice", "") in {v for v, _ in VOICE_CHOICES} | {""}:
+        if p.get("voice", "") in voice_choices()["values"]:
             self.object.voice = p.get("voice", "")
         music = p.get("music", self.object.music)
         if music in ("auto", "none", "builtin") or (music.isdigit() and MusicTrack.objects.filter(pk=music).exists()):
@@ -470,6 +484,67 @@ class MusicFileView(StudioView, View):
             return FileResponse(open(builtin_sound("music"), "rb"), content_type="audio/mpeg")
         track = get_object_or_404(MusicTrack, pk=int_or(pk))
         return FileResponse(track.file.open("rb"), content_type=mimetypes.guess_type(track.file.name)[0] or "audio/mpeg")
+
+
+class VoicesView(StudioView, ListView):
+    """Voices Chatterbox can speak in, cloned from a recording: yours, or one you have permission to use."""
+    template_name = "creative_studio/voices.html"
+    context_object_name = "voices"
+    model = StudioVoice
+
+    def get_context_data(self, **kwargs):
+        from creative_studio.narrator import chatterbox_online, chatterbox_url
+
+        return super().get_context_data(online=chatterbox_online(), server_url=chatterbox_url(), **kwargs)
+
+    def post(self, request):
+        action = request.POST.get("action", "")
+        if action == "upload":
+            upload, name = request.FILES.get("file"), request.POST.get("name", "").strip()[:80]
+            try:
+                if upload is None:
+                    raise ValueError("Pick a recording.")
+                if not request.POST.get("consent"):
+                    raise ValueError("Confirm that this is your voice or that you have the speaker's permission.")
+                wav = voice_sample(upload)
+            except ValueError as exc:
+                messages.error(request, str(exc))
+                return redirect("creative_studio:voices")
+            voice = StudioVoice(name=name or "My voice", created_by=request.user,
+                                is_default=not StudioVoice.objects.exists() or bool(request.POST.get("is_default")))
+            voice.sample.save("voice.wav", ContentFile(wav), save=True)
+            log_event(request, app="creative_studio", action="voice.add", target_label=voice.name)
+            messages.success(request, f"“{voice.name}” added." + (" New videos speak in it now." if voice.is_default else ""))
+        else:
+            voice = get_object_or_404(StudioVoice, pk=int_or(request.POST.get("voice_id")))
+            if action == "default":
+                voice.is_default = True
+                voice.save()
+                messages.success(request, f"New videos speak in “{voice.name}” now.")
+            elif action == "delete":
+                CreativeAsset.objects.filter(voice=f"clone:{voice.pk}").update(voice="")
+                voice.delete()
+                log_event(request, app="creative_studio", action="voice.delete", target_label=voice.name)
+                messages.success(request, "Voice removed. Videos that used it use the default voice now.")
+        return redirect("creative_studio:voices")
+
+
+class VoiceFileView(StudioView, View):
+    """?hear=1 speaks a sample line in the cloned voice (Chatterbox, a few seconds); otherwise the recording itself."""
+
+    def get(self, request, pk: int):
+        from creative_studio.narrator import VoiceError, narrate
+
+        voice = get_object_or_404(StudioVoice, pk=pk)
+        if not request.GET.get("hear"):
+            return FileResponse(voice.sample.open("rb"), content_type="audio/wav")
+        with tempfile.TemporaryDirectory() as d:
+            try:
+                narrate(["Hi, this is how your videos will sound. Clear, warm, and ready to post."], f"clone:{pk}",
+                        Path(d) / "hear.wav")
+            except VoiceError as exc:
+                return HttpResponse(str(exc), status=503, content_type="text/plain")
+            return HttpResponse((Path(d) / "hear.wav").read_bytes(), content_type="audio/wav")
 
 
 class SkillsView(StudioView, TemplateView):

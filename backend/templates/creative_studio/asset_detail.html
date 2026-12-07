@@ -29,7 +29,7 @@
     <div class="rounded-xl border border-warn/30 bg-warn/10 px-4 py-3 text-[13.5px]" role="status">
         <i class="fa-solid fa-spinner fa-spin"></i>
         {% if asset.status == 'queued' %}Queued: waiting for the worker to start the {% if asset.queued_for == 'script' %}script{% else %}render{% endif %}… this page refreshes by itself.
-        {% elif asset.status == 'scripting' %}Writing the script… this page refreshes by itself.{% else %}Rendering{% if asset.kind == 'video' or asset.kind == 'product' %} the video (voiceover + animation, about a minute){% endif %}… this page refreshes by itself.{% endif %}
+        {% elif asset.status == 'scripting' %}Writing the script… this page refreshes by itself.{% else %}Rendering{% if asset.kind == 'video' or asset.kind == 'product' %} the video (voiceover, word timing and animation: usually 2-5 minutes){% endif %}… this page refreshes by itself.{% endif %}
     </div>
     {% endif %}
 
@@ -81,39 +81,35 @@
             <form method="post" class="flex flex-col gap-3">
                 {% csrf_token %}<input type="hidden" name="action" value="save-script">
                 <fieldset {% if not can_edit or asset.busy %}disabled{% endif %} class="flex flex-col gap-3">
-                {% if asset.kind == 'video' %}
+                {% if asset.kind == 'video' or asset.kind == 'product' %}
+                    <div class="grid sm:grid-cols-2 gap-3">
+                        {% if asset.kind == 'product' %}<div class="field flex flex-col gap-1"><label for="pr-name" class="caps">Product name</label><input id="pr-name" name="product" value="{{ asset.script.product }}" maxlength="40"></div>{% endif %}
+                        <div class="field flex flex-col gap-1"><label for="sc-style" class="caps">Look</label>
+                            <select id="sc-style" name="style"><option value="kinetic" {% if asset.script.style != 'editorial' %}selected{% endif %}>Kinetic: bold flat colours, energetic</option><option value="editorial" {% if asset.script.style == 'editorial' %}selected{% endif %}>Editorial: paper and serif, calm</option></select></div>
+                    </div>
+                    <p class="text-[12.5px] text-muted">Every word of the voiceover appears on screen the moment it is said, so keep sentences short (up to 12 words).</p>
                     <ol class="flex flex-col gap-3">
                         {% for s in rows %}
-                        <li class="rounded-xl border border-line p-3 flex flex-col gap-2 {% if not s.text and not s.voiceover %}border-dashed{% endif %}">
-                            <span class="caps">{% if s.text or s.voiceover %}Scene {{ forloop.counter }}{% else %}Add a scene{% endif %}</span>
-                            <div class="field"><label for="st-{{ forloop.counter0 }}" class="sr-only">On-screen text</label><input id="st-{{ forloop.counter0 }}" name="scene_text_{{ forloop.counter0 }}" value="{{ s.text }}" maxlength="80" placeholder="On-screen text (short)"></div>
-                            <div class="field"><label for="sv-{{ forloop.counter0 }}" class="sr-only">Voiceover</label><textarea id="sv-{{ forloop.counter0 }}" name="scene_voiceover_{{ forloop.counter0 }}" rows="2" maxlength="300" placeholder="What the narrator says">{{ s.voiceover }}</textarea></div>
+                        <li class="rounded-xl border border-line p-3 grid sm:grid-cols-[190px_minmax(0,1fr)] gap-2 {% if not s.voiceover %}border-dashed{% endif %}">
+                            <div class="field flex flex-col gap-1">
+                                <label for="sb-{{ forloop.counter0 }}" class="caps">{% if s.voiceover %}Scene {{ forloop.counter }}{% else %}Add a scene{% endif %}</label>
+                                {% if asset.kind == 'product' %}
+                                <select id="sb-{{ forloop.counter0 }}" name="scene_type_{{ forloop.counter0 }}">{% for v, l in scene_types %}<option value="{{ v }}" {% if s.type == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+                                {% else %}
+                                <select id="sb-{{ forloop.counter0 }}" name="scene_beat_{{ forloop.counter0 }}">{% for v, l in beats %}<option value="{{ v }}" {% if s.beat == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+                                {% endif %}
+                            </div>
+                            <div class="flex flex-col gap-2">
+                                <div class="field"><label for="sv-{{ forloop.counter0 }}" class="sr-only">Voiceover</label><textarea id="sv-{{ forloop.counter0 }}" name="scene_voiceover_{{ forloop.counter0 }}" rows="2" maxlength="300" placeholder="What the narrator says (shown word by word)">{{ s.voiceover }}</textarea></div>
+                                {% if asset.kind == 'product' %}<div class="field"><label for="ss-{{ forloop.counter0 }}" class="sr-only">Screen to show</label><input id="ss-{{ forloop.counter0 }}" class="w-full" name="scene_screen_{{ forloop.counter0 }}" value="{{ s.screen }}" maxlength="160" placeholder="Feature scenes: the product screen to show (asks you for a screenshot)"></div>{% endif %}
+                            </div>
                         </li>
                         {% endfor %}
                     </ol>
                     <div class="field flex flex-col gap-1"><label for="sc-voice" class="caps">Voiceover voice</label>
-                        <select id="sc-voice" name="voice"><option value="">Auto (by language)</option>{% for v, l in voices %}<option value="{{ v }}" {% if asset.voice == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-                {% elif asset.kind == 'product' %}
-                    <div class="field flex flex-col gap-1"><label for="pr-name" class="caps">Product name</label><input id="pr-name" name="product" value="{{ asset.script.product }}" maxlength="40"></div>
-                    <ol class="flex flex-col gap-3">
-                        {% for s in rows %}
-                        <li class="rounded-xl border border-line p-3 grid sm:grid-cols-[180px_minmax(0,1fr)] gap-2 {% if not s.text and not s.voiceover %}border-dashed{% endif %}">
-                            <div class="field flex flex-col gap-1">
-                                <label for="pt-{{ forloop.counter0 }}" class="caps">{% if s.text or s.voiceover %}Scene {{ forloop.counter }}{% else %}Add a scene{% endif %}</label>
-                                <select id="pt-{{ forloop.counter0 }}" name="scene_type_{{ forloop.counter0 }}">{% for v, l in scene_types %}<option value="{{ v }}" {% if s.type == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
-                                <label for="pv-{{ forloop.counter0 }}" class="sr-only">Big number</label>
-                                <input id="pv-{{ forloop.counter0 }}" name="scene_value_{{ forloop.counter0 }}" value="{{ s.value }}" maxlength="12" placeholder="Number (Big number only), e.g. 70%">
-                            </div>
-                            <div class="flex flex-col gap-2">
-                                <div class="field"><label for="ph-{{ forloop.counter0 }}" class="sr-only">Headline</label><input id="ph-{{ forloop.counter0 }}" name="scene_text_{{ forloop.counter0 }}" value="{{ s.text }}" maxlength="80" placeholder="Headline on screen"></div>
-                                <div class="field"><label for="ps-{{ forloop.counter0 }}" class="sr-only">Supporting lines</label><textarea id="ps-{{ forloop.counter0 }}" name="scene_sub_{{ forloop.counter0 }}" rows="2" placeholder="Supporting lines, one per line (pain points, feature bullets, quote author, button text)">{{ s.sub_text }}</textarea></div>
-                                <div class="field"><label for="po-{{ forloop.counter0 }}" class="sr-only">Voiceover</label><textarea id="po-{{ forloop.counter0 }}" name="scene_voiceover_{{ forloop.counter0 }}" rows="2" maxlength="300" placeholder="What the narrator says">{{ s.voiceover }}</textarea></div>
-                            </div>
-                        </li>
-                        {% endfor %}
-                    </ol>
-                    <div class="field flex flex-col gap-1"><label for="pr-voice" class="caps">Voiceover voice</label>
-                        <select id="pr-voice" name="voice"><option value="">Auto (by language)</option>{% for v, l in voices %}<option value="{{ v }}" {% if asset.voice == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+                        {% include "creative_studio/_voice_select.html" with select_id="sc-voice" current=asset.voice %}
+                        {% if asset.script.voice_used %}<span class="text-[12px] text-muted">Last render spoke with {{ asset.script.voice_used }}.</span>{% endif %}
+                    </div>
                 {% elif asset.kind == 'image' %}
                     <p class="text-[12.5px] text-muted">Wrap key words in *stars* to print them in the accent colour. Slide 1 is always the cover.</p>
                     <ol class="flex flex-col gap-3">

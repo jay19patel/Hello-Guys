@@ -182,6 +182,27 @@ class MusicTrack(models.Model):
             MusicTrack.objects.filter(is_default=True).exclude(pk=self.pk).update(is_default=False)
 
 
+class StudioVoice(models.Model):
+    """A voice Chatterbox speaks in, cloned from a 10-30 s recording: your own, or one you have permission to use."""
+
+    name = models.CharField(max_length=80)
+    sample = models.FileField(upload_to="creative_studio/voices/", help_text="24 kHz mono WAV, at most 30 s")
+    is_default = models.BooleanField(default=False, help_text="Speaks every video whose voice is Auto")
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-is_default", "name")
+
+    def __str__(self) -> str:
+        return self.name
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        if self.is_default:  # one default
+            StudioVoice.objects.filter(is_default=True).exclude(pk=self.pk).update(is_default=False)
+
+
 class StudioSkill(models.Model):
     """Your edited copy of a skill (creative_studio/skills/<kind>.md). Deleting it brings the built-in one back."""
 
@@ -197,6 +218,8 @@ class StudioSkill(models.Model):
 @receiver(post_delete, sender=CreativeAsset)
 @receiver(post_delete, sender=AssetImage)
 @receiver(post_delete, sender=MusicTrack)
+@receiver(post_delete, sender=StudioVoice)
 def _remove_file(sender, instance, **kwargs):
     # A signal, not delete(): bulk/admin deletes skip Model.delete() and would leave files behind.
-    (instance.output if sender is CreativeAsset else instance.file).delete(save=False)
+    field = instance.output if sender is CreativeAsset else instance.sample if sender is StudioVoice else instance.file
+    field.delete(save=False)

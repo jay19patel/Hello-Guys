@@ -1,0 +1,103 @@
+{% extends "creative_studio/base.html" %}
+{% block page_title %}Voices{% endblock %}
+
+{% block content %}
+<div class="flex flex-col gap-5">
+    {% include "components/_page_header.html" with title="Voices" subtitle="Videos speak in a voice cloned from a short recording, by Chatterbox (open source, runs on your Mac). Without it they use Microsoft Edge voices." %}
+
+    <section class="card p-4 flex flex-wrap items-center gap-3 {% if online %}border-ok/40{% else %}border-warn/50{% endif %}" aria-label="Chatterbox status">
+        <span class="w-9 h-9 rounded-xl flex items-center justify-center {% if online %}bg-ok/15 text-ok{% else %}bg-warn/15 text-warn{% endif %}"><i class="fa-solid {% if online %}fa-microphone-lines{% else %}fa-plug-circle-xmark{% endif %}" aria-hidden="true"></i></span>
+        <div class="flex-1 min-w-0">
+            <p class="font-semibold text-ink">{% if online %}Chatterbox is running{% else %}Chatterbox is not running{% endif %}</p>
+            <p class="text-[12.5px] text-muted">{% if online %}Cloned voices speak your videos ({{ server_url }}).{% else %}Videos fall back to Edge voices until you start it on the Mac: <code>tools/chatterbox.sh</code> (expected at {{ server_url }}).{% endif %}</p>
+        </div>
+    </section>
+
+    {% if can_edit %}
+    <section class="card p-5 flex flex-col gap-4" aria-labelledby="add-title" x-data="recorder()">
+        <div>
+            <h2 id="add-title" class="font-display text-[16px] font-semibold">Add a voice</h2>
+            <p class="text-[12.5px] text-muted mt-0.5">15-30 seconds of one person speaking naturally, in a quiet room, no music. Upload a voice note, or record here and read this aloud:</p>
+        </div>
+        <blockquote class="rounded-xl bg-subtle/60 border border-line p-4 text-[14px] leading-relaxed text-ink">
+            “Hi, I run a small team and we talk to customers all day, on WhatsApp, Instagram and email. Every lead matters to us.
+            So when a message comes in at midnight, I want it answered, politely and quickly, the way I would answer it myself.”
+        </blockquote>
+        <form method="post" enctype="multipart/form-data" class="flex flex-col gap-3">
+            {% csrf_token %}<input type="hidden" name="action" value="upload">
+            <div class="grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-3 items-end">
+                <div class="field flex flex-col gap-1"><label for="v-name" class="caps">Name</label><input id="v-name" name="name" maxlength="80" placeholder="e.g. Jay (my voice)"></div>
+                <div class="field flex flex-col gap-1">
+                    <label for="v-file" class="caps">Recording (MP3, M4A, WAV, WEBM · max 20 MB)</label>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <input id="v-file" x-ref="file" type="file" name="file" required accept=".mp3,.m4a,.wav,.ogg,.aac,.webm,audio/*" class="min-w-0 flex-1">
+                        <button type="button" class="btn btn-sm" :class="recording ? 'btn-primary' : 'btn-ghost'" @click="toggle()" x-show="supported">
+                            <i class="fa-solid" :class="recording ? 'fa-stop' : 'fa-microphone'"></i>
+                            <span x-text="recording ? 'Stop (' + seconds + ' s)' : 'Record'"></span>
+                        </button>
+                    </div>
+                    <audio x-ref="preview" controls x-show="hasTake" class="h-8 mt-1"></audio>
+                </div>
+            </div>
+            <label class="flex items-start gap-2 text-[13px]"><input type="checkbox" name="consent" value="1" required class="mt-0.5"> This is my own voice, or I have the speaker's permission to clone it.</label>
+            <div class="flex items-center gap-3">
+                <label class="flex items-center gap-2 text-[13px]"><input type="checkbox" name="is_default" value="1" checked> Use it for new videos</label>
+                <button class="btn btn-primary ml-auto"><i class="fa-solid fa-plus"></i> Add voice</button>
+            </div>
+        </form>
+    </section>
+    {% endif %}
+
+    <section class="card overflow-hidden" aria-labelledby="voices-title">
+        <h2 id="voices-title" class="px-5 py-3.5 border-b border-line font-display text-[15.5px] font-semibold">My voices</h2>
+        <ul class="divide-y divide-line">
+            {% for v in voices %}
+            <li class="px-5 py-3 flex flex-wrap items-center gap-3" x-data="{ hearing: false, error: '' }">
+                <i class="fa-solid fa-user-astronaut text-muted" aria-hidden="true"></i>
+                <span class="flex-1 min-w-0">
+                    <span class="font-medium text-ink truncate">{{ v.name }}</span>{% if v.is_default %} <span class="pill bg-ok/10 text-ok text-[11px]">Default</span>{% endif %}
+                    <span class="block text-[12px] text-muted">Recording · added {{ v.created_at|date:"d M Y" }}</span>
+                </span>
+                <audio src="{% url 'creative_studio:voice-file' v.pk %}" controls preload="none" class="h-8 max-w-[220px]" aria-label="The recording"></audio>
+                {% if online %}
+                <button type="button" class="btn btn-ghost btn-sm" :disabled="hearing" title="Chatterbox says a sample line in this voice"
+                        @click="hearing = true; error = ''; fetch('{% url 'creative_studio:voice-file' v.pk %}?hear=1').then(r => r.ok ? r.blob() : r.text().then(t => Promise.reject(t))).then(b => { const a = new Audio(URL.createObjectURL(b)); a.play(); }).catch(e => error = String(e)).finally(() => hearing = false)">
+                    <i class="fa-solid" :class="hearing ? 'fa-spinner fa-spin' : 'fa-volume-high'"></i> <span x-text="hearing ? 'Speaking…' : 'Hear the clone'"></span>
+                </button>
+                {% endif %}
+                {% if can_edit %}
+                {% if not v.is_default %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="default"><input type="hidden" name="voice_id" value="{{ v.pk }}"><button class="btn btn-ghost btn-sm">Make default</button></form>{% endif %}
+                {% include "components/_delete_button.html" with name=v.name field="voice_id" value=v.pk %}
+                {% endif %}
+                <p x-show="error" x-text="error" class="basis-full text-[12px] text-bad"></p>
+            </li>
+            {% empty %}
+            <li class="px-5 py-8 text-center text-[13px] text-muted">No voices yet. Add a recording above and your videos will speak in it.</li>
+            {% endfor %}
+        </ul>
+    </section>
+</div>
+<script>
+function recorder() {
+    return {
+        supported: !!(navigator.mediaDevices && window.MediaRecorder), recording: false, hasTake: false, seconds: 0,
+        async toggle() {
+            if (this.recording) { this.rec.stop(); return; }
+            const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+            const chunks = [];
+            this.rec = new MediaRecorder(stream);
+            this.rec.ondataavailable = (e) => chunks.push(e.data);
+            this.rec.onstop = () => {
+                clearInterval(this.timer); stream.getTracks().forEach((t) => t.stop()); this.recording = false;
+                const blob = new Blob(chunks, {type: this.rec.mimeType});
+                const file = new File([blob], 'recording.webm', {type: blob.type});
+                const dt = new DataTransfer(); dt.items.add(file); this.$refs.file.files = dt.files;
+                this.$refs.preview.src = URL.createObjectURL(blob); this.hasTake = true;
+            };
+            this.seconds = 0; this.timer = setInterval(() => { if (++this.seconds >= 30) this.rec.stop(); }, 1000);
+            this.rec.start(); this.recording = true;
+        },
+    };
+}
+</script>
+{% endblock %}

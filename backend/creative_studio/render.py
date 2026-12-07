@@ -1,4 +1,4 @@
-"""Renderers: Pillow for images, fpdf2 for PDFs, Remotion (Node) + Edge TTS voiceover for short videos.
+"""Renderers: Pillow for images, fpdf2 for PDFs, kinetic typography (Remotion + Chatterbox/Edge voiceover) for videos.
 Each returns (bytes, file extension); tasks.py saves the file and the status."""
 
 import base64
@@ -95,266 +95,128 @@ def _cover(img, size: tuple[int, int]):
     return img.crop((left, top, left + w, top + h))
 
 
-def _gradient(size: tuple[int, int]):
-    from PIL import Image
-
-    w, h = size
-    a, b = _rgb(PRIMARY), _rgb(SECONDARY)
-    column = Image.new("RGB", (1, h))
-    for y in range(h):
-        t = y / max(h - 1, 1)
-        column.putpixel((0, y), tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3)))
-    return column.resize((w, h))
+SLIDE_S = 1.4  # seconds each poster slide animates before its still is taken (everything has landed by then)
+KEYWORD_SKIP = {"your", "while", "with", "from", "that", "this", "every", "into", "about", "what", "when", "does", "have",
+                "will", "they", "them", "then", "than", "more", "just", "only", "make", "makes", "made", "here", "there"}
+POSTER_BGS = ["blue", "beige", "orange", "charcoal", "crimson", "beige", "blue", "orange", "charcoal", "crimson"]
 
 
-def _wrap(draw, text: str, font, max_width: int) -> list[str]:
-    lines, line = [], ""
-    for word in text.split():
-        trial = f"{line} {word}".strip()
-        if draw.textlength(trial, font=font) <= max_width or not line:
-            line = trial
+def _number(value: str) -> tuple[float, str, str] | None:
+    """"70%" -> (70, "", "%"), "₹2.5L" -> (2.5, "₹", "L"), "3x" -> (3, "", "x"); None when there is no number."""
+    m = re.match(r"^\s*([^\d\s.]*)\s*([\d.,]+)\s*(\S*)\s*$", value or "")
+    try:
+        return (float(m.group(2).replace(",", "")), m.group(1)[:3], m.group(3)[:6]) if m else None
+    except ValueError:
+        return None
+
+
+def _poster_story(slides: list[dict], cta: str, cover_bg: str | None) -> list[dict]:
+    """Storyboard scenes for poster slides: the same kinetic look as the videos (flat colour, highlighter, 3D sticker,
+    a number that counts up), one scene per slide."""
+    from creative_studio.kinetic.plan import FALLBACK_STICKERS, FILLER, STICKER_HINTS
+    from creative_studio.kinetic.transcribe import norm
+
+    def marked(text: str, box: bool) -> str:  # the script's *stars* become a highlight box or a highlighter stroke
+        text = text.replace("!!", "!").translate(str.maketrans("", "", "[]~{}|"))
+        if text.count("*") % 2:  # an unpaired star would break the markup
+            return text.replace("*", "")
+        return re.sub(r"\*([^*]+)\*", r"[\1]", text) if box else text
+
+    scenes, n, used = [], len(slides), set()
+    for k, slide in enumerate(slides):
+        kind, title, body = slide.get("type", "point"), slide.get("title", ""), slide.get("body", "")
+        content: list[dict] = []
+        if n > 1:
+            content.append({"tag_pill": {"label": "swipe →" if k == 0 else f"{k + 1:02d} / {n:02d}",
+                                         "color": "yellow" if k == 0 else "black", "text_color": "ink" if k == 0 else "yellow"}})
+        if kind == "quote":
+            quote = body.strip('“”"')
+            content += [{"hero": f"“{quote}”"}] + ([{"sub": f"— {title}"}] if title else [])
         else:
-            lines.append(line)
-            line = word
-    return lines + [line] if line else lines
-
-
-def _marked_words(text: str) -> list[tuple[str, bool]]:
-    """ "AI replies in *seconds*" → [("AI", False), ("replies", False), ("in", False), ("seconds", True)]"""
-    words, on = [], False
-    for part in re.split(r"(\*)", text or ""):
-        if part == "*":
-            on = not on
-            continue
-        for w in part.split():
-            if words and not re.search(r"\w", w) and not part[:part.index(w)].endswith((" ", "\n")):
-                words[-1] = (words[-1][0] + w, words[-1][1])  # "*midnight*?" keeps the "?" on the word
-            else:
-                words.append((w, on))
-    return words
-
-
-def _marked_height(text: str, role: str, size: int, max_width: int, line_gap: float = 1.12) -> int:
-    """How tall _draw_marked would be, so layouts can be built from the bottom up."""
-    from PIL import ImageDraw
-
-    from creative_studio.fonts import pil_font, script_of
-
-    font = pil_font(role, size, script_of(text))
-    draw = ImageDraw.Draw(Image.new("RGB", (1, 1)))
-    space, rows, width = draw.textlength(" ", font=font), 1, 0.0
-    for word, _ in _marked_words(text):
-        w = draw.textlength(word, font=font)
-        if width and width + space + w > max_width:
-            rows, width = rows + 1, w
-        else:
-            width += (space if width else 0) + w
-    return int(rows * size * line_gap)
-
-
-def _draw_marked(img, xy, text: str, role: str, size: int, max_width: int, color, accent, line_gap: float = 1.12) -> int:
-    """Draw a title whose *marked* words get the accent colour on a soft marker. Returns the y below the text."""
-    from PIL import ImageDraw
-
-    from creative_studio.fonts import pil_font, script_of
-
-    font = pil_font(role, size, script_of(text))
-    draw = ImageDraw.Draw(img)
-    space = draw.textlength(" ", font=font)
-    lines, line, width = [], [], 0.0
-    for word, mark in _marked_words(text):
-        w = draw.textlength(word, font=font)
-        if line and width + space + w > max_width:
-            lines.append(line)
-            line, width = [], 0.0
-        line.append((word, mark, w))
-        width += (space if len(line) > 1 else 0) + w
-    if line:
-        lines.append(line)
-    x0, y = xy
-    step = int(size * line_gap)
-    overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    marker = ImageDraw.Draw(overlay)
-    for row in lines:
-        x = x0
-        for word, mark, w in row:
-            if mark:
-                marker.rounded_rectangle((x - size * 0.08, y + size * 0.55, x + w + size * 0.08, y + size * 1.02),
-                                         radius=int(size * 0.12), fill=(*accent, 70))
-            x += w + space
-        y += step
-    img.alpha_composite(overlay)
-    y = xy[1]
-    for row in lines:
-        x = x0
-        for word, mark, w in row:
-            draw.text((x, y), word, font=font, fill=accent if mark else color)
-            x += w + space
-        y += step
-    return y
-
-
-def _poster_background(size: tuple[int, int], seed: int):
-    """Deep navy with two soft brand-colour glows and a faint grid (matches the product videos)."""
-    from PIL import ImageDraw, ImageFilter
-
-    w, h = size
-    img = Image.new("RGBA", size, (11, 16, 32, 255))
-    glow = Image.new("RGBA", size, (0, 0, 0, 0))
-    g = ImageDraw.Draw(glow)
-    spots = [(0.2, 0.15), (0.85, 0.3), (0.3, 0.85), (0.8, 0.9)]
-    for i, color in enumerate((PRIMARY, SECONDARY)):
-        cx, cy = spots[(seed + i * 2) % len(spots)]
-        r = int(w * (0.55 if i == 0 else 0.45))
-        g.ellipse((cx * w - r, cy * h - r, cx * w + r, cy * h + r), fill=(*_rgb(color), 120 if i == 0 else 90))
-    img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(w * 0.12)))
-    lines = Image.new("RGBA", size, (0, 0, 0, 0))  # drawn on its own layer: ImageDraw does not blend alpha
-    grid = ImageDraw.Draw(lines)
-    for x in range(0, w, int(w * 0.06)):
-        grid.line((x, 0, x, h), fill=(255, 255, 255, 9))
-    for y in range(0, h, int(w * 0.06)):
-        grid.line((0, y, w, y), fill=(255, 255, 255, 9))
-    img.alpha_composite(lines)
-    return img
+            content += [{"hero": marked(title, kind in ("cover", "cta"))}] if title else []
+            content += [{"sub": marked(body, False)}] if body else []
+        visual = None
+        if kind == "stat" and (num := _number(slide.get("value", ""))):
+            visual = {"chart": "number", "title": "", "prefix": num[1], "unit": num[2],
+                      "items": [{"label": " ", "value": num[0]}]}
+        elif kind == "cta" and cta:
+            visual = {"card": f"{cta} →", "color": "crimson", "enter": "bottom"}
+        if visual:
+            content.append(visual)
+        if kind not in ("stat", "quote"):
+            words = [norm(w) for w in f"{title} {body}".split()]
+            hit = next((STICKER_HINTS[h] for w in words for h in STICKER_HINTS if w.startswith(h) and STICKER_HINTS[h] not in used), None)
+            name = hit or next(x for x in FALLBACK_STICKERS * 2 if x not in used or len(used) >= len(FALLBACK_STICKERS))
+            used.add(name)
+            content.append({"sticker": name, "x": 0.7, "y": 0.45, "size": 1.9})
+        bg: str | dict = "black" if kind == "cta" else POSTER_BGS[k % len(POSTER_BGS)]
+        if k == 0 and cover_bg:
+            bg = {"kind": "image", "image": cover_bg, "color": "black"}
+        scene = {"bg": bg, "layout": "text_plus_window" if kind == "stat" else "left_text", "content": content,
+                 "watermark": "top_right"}
+        keys = [norm(w) for w in re.sub(r"[*]", "", title).split() if 3 <= len(norm(w)) <= 7 and norm(w) not in FILLER | KEYWORD_SKIP]
+        if keys and scene["layout"] == "left_text":  # a huge outline word behind fills the lower half like a poster
+            scene["bg_word"] = max(keys, key=len)
+        scenes.append(scene)
+    return scenes
 
 
 def render_image(asset: CreativeAsset) -> tuple[bytes, str]:
-    """A poster, or a carousel of posters (a ZIP of PNGs; the page also offers it as one PDF for LinkedIn)."""
+    """A poster, or a carousel of posters (a ZIP of PNGs; the page also offers it as one PDF for LinkedIn), drawn by
+    the kinetic renderer so posters and videos share one look. Each slide is a scene; its still is taken once the
+    words, highlighter, sticker and counters have landed."""
+    from creative_studio.kinetic import plan
+    from creative_studio.kinetic.schema import Brand, VideoInfo
+    from creative_studio.kinetic.transcribe import TimedWord
     from creative_studio.script import normalized
 
     asset.script = normalized(asset)  # older single images become a one-slide poster
     slides = asset.script.get("slides") or []
     if not slides:
         raise RenderError("The poster has no slides.")
-    pages = [_render_slide(asset, i, slide, len(slides)) for i, slide in enumerate(slides)]
+    root, (w, h), files = _remotion_root(), asset.size, _slot_files(asset)
+    with tempfile.TemporaryDirectory(prefix="studio-") as tmp:
+        job = Path(tmp)
+        shutil.copytree(root / "public", job, dirs_exist_ok=True)
+        cover = None
+        if "photo" in files:
+            cover = _stage_file(files["photo"], job, "photo")
+        elif (made := _ai_background(asset.script.get("image_prompt", ""), (w, h))) is not None:
+            made.save(job / "photo.jpg", quality=92)
+            cover = "photo.jpg"
+        avatar = _stage_file(files["logo"], job, "logo") if "logo" in files else None
+        story = plan.Story(scenes=[plan.StoryScene.model_validate(x)
+                                   for x in _poster_story(slides, asset.script.get("cta", ""), cover)])
+        words, t = [], 0.0
+        for k, scene in enumerate(story.scenes):  # made-up times: every word of a slide lands in its first half second
+            toks = plan.script_of(plan.Story(scenes=[scene]))
+            words += [TimedWord(word=tok.text, start=round(k * SLIDE_S + 0.15 + j * 0.02, 3),
+                                end=round(k * SLIDE_S + 0.17 + j * 0.02, 3)) for j, tok in enumerate(toks)]
+        info = VideoInfo(width=w, height=h, fps=FPS, duration_frames=1, brand=Brand(handle=_handle(), avatar=avatar))
+        try:
+            timeline = plan.plan(story, words, info, len(slides) * SLIDE_S, job)
+        except ValueError as exc:
+            raise RenderError(f"The poster could not be planned: {exc}") from exc
+        (job / "props.json").write_text(json.dumps({"timeline": timeline.model_dump(mode="json")}))
+        out = job / "slides"
+        out.mkdir()
+        frames = [str(min(round(sc.end * FPS) - 2, timeline.video.duration_frames - 1)) for sc in timeline.scenes]
+        try:
+            done = subprocess.run(["node", "stills.mjs", str(job / "props.json"), str(job), str(out), *frames], cwd=root,
+                                  capture_output=True, text=True, timeout=15 * 60,
+                                  env={**os.environ, "NODE_OPTIONS": "--dns-result-order=ipv4first"})
+        except subprocess.TimeoutExpired:
+            raise RenderError("Drawing the slides took longer than 15 minutes and was stopped.") from None
+        pages = [p.read_bytes() for p in sorted(out.glob("slide-*.png"))]
+        if done.returncode != 0 or len(pages) != len(slides):
+            raise RenderError("Drawing the slides failed: " + (done.stderr or done.stdout).strip()[-800:])
     if len(pages) == 1:
         return pages[0], "png"
-    out = io.BytesIO()
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for i, page in enumerate(pages, 1):
             zf.writestr(f"slide-{i:02d}.png", page)
-    return out.getvalue(), "zip"
-
-
-def _render_slide(asset: CreativeAsset, index: int, slide: dict, total: int) -> bytes:
-    from PIL import ImageDraw
-
-    from creative_studio.fonts import pil_font, script_of
-
-    s, (w, h) = asset.script, asset.size
-    files = _slot_files(asset)
-    u = w / 100
-    white, muted, accent = (248, 250, 252), (203, 213, 225), _rgb(SECONDARY)
-    img = _poster_background((w, h), index)
-    kind = slide.get("type", "point")
-    pad = int(u * 8)
-    if kind == "cover":
-        bg = _cover(Image.open(files["photo"]).convert("RGB"), (w, h)) if "photo" in files else \
-            (_ai_background(s.get("image_prompt", ""), (w, h)) if index == 0 else None)
-        if bg is not None:
-            img = bg.convert("RGBA")
-            shade = Image.new("L", (1, h))
-            for y in range(h):  # a light tint everywhere, then a deep fade under the text block
-                shade.putpixel((0, y), int(70 + 175 * max(0.0, min(1.0, (y / h - 0.25) / 0.45))))
-            img = Image.alpha_composite(img, Image.merge("RGBA", (*[Image.new("L", (w, h), 11)] * 3, shade.resize((w, h)))))
-    draw = ImageDraw.Draw(img)
-
-    # Header: logo (or brand name) and the slide counter.
-    if "logo" in files:
-        logo = Image.open(files["logo"]).convert("RGBA")
-        logo.thumbnail((int(u * 30), int(u * 8)))
-        img.alpha_composite(logo, (pad, pad))
-    else:
-        draw.text((pad, pad), _brand()["name"].upper(), font=pil_font("title", int(u * 3)), fill=white)
-    if total > 1:
-        counter = f"{index + 1}/{total}"
-        cf = pil_font("strong", int(u * 2.8))
-        draw.text((w - pad - draw.textlength(counter, font=cf), pad + u * 0.3), counter, font=cf, fill=muted)
-
-    title, body = slide.get("title", ""), slide.get("body", "")
-    body_font = pil_font("body", int(u * 4), script_of(body))
-    if kind == "cover":
-        lines = _wrap(draw, body, body_font, w - 2 * pad) if body else []
-        footer = u * 14 if (total > 1 or s.get("cta")) else u * 4  # room for the Swipe pill / button and the dots
-        title_size = int(u * 10)
-        y = h - pad - footer - len(lines) * u * 5.4 - u * 3 - _marked_height(title, "display", title_size, w - 2 * pad)
-        y = _draw_marked(img, (pad, y), title, "display", title_size, w - 2 * pad, white, accent)
-        draw = ImageDraw.Draw(img)
-        y += u * 3
-        for line in lines:
-            draw.text((pad, y), line, font=body_font, fill=muted)
-            y += u * 5.4
-        if total == 1 and s.get("cta"):
-            _button(draw, (pad, h - pad - u * 10), s["cta"], u)
-        elif total > 1:
-            sw = pil_font("strong", int(u * 3))
-            label = "Swipe →"
-            tw = draw.textlength(label, font=sw)
-            draw.rounded_rectangle((w - pad - tw - u * 6, h - pad - u * 7, w - pad, h - pad), radius=int(u * 3.5), fill=(*_rgb(PRIMARY), 255))
-            draw.text((w - pad - tw - u * 3, h - pad - u * 5.5), label, font=sw, fill=white)
-    elif kind == "stat":
-        vf = pil_font("display", int(u * 26), script_of(slide.get("value", "")))
-        y = h * 0.28
-        draw.text((pad, y), slide.get("value") or "—", font=vf, fill=accent)
-        y = _draw_marked(img, (pad, y + u * 30), title, "display", int(u * 7), w - 2 * pad, white, accent)
-        draw = ImageDraw.Draw(img)
-        for line in _wrap(draw, body, body_font, w - 2 * pad):
-            draw.text((pad, y + u * 2), line, font=body_font, fill=muted)
-            y += u * 5.4
-    elif kind == "quote":
-        draw.text((pad - u, h * 0.2), "“", font=pil_font("display", int(u * 30)), fill=accent)
-        qf = pil_font("title", int(u * 5.6), script_of(body))
-        y = h * 0.42
-        for line in _wrap(draw, body or title, qf, w - 2 * pad):
-            draw.text((pad, y), line, font=qf, fill=white)
-            y += u * 7.2
-        if body and title:
-            draw.text((pad, y + u * 3), f"— {title}", font=pil_font("strong", int(u * 3.4), script_of(title)), fill=muted)
-    elif kind == "cta":
-        y = h * 0.34
-        y = _draw_marked(img, (pad, y), title, "display", int(u * 9), w - 2 * pad, white, accent)
-        draw = ImageDraw.Draw(img)
-        for line in _wrap(draw, body, body_font, w - 2 * pad):
-            draw.text((pad, y + u * 2), line, font=body_font, fill=muted)
-            y += u * 5.4
-        _button(draw, (pad, y + u * 6), s.get("cta") or "Get in touch", u)
-        brand = _brand()
-        contact = " · ".join(x for x in (brand["email"], brand["phone"]) if x)
-        draw.text((pad, y + u * 20), contact, font=pil_font("body", int(u * 3.2)), fill=muted)
-    else:  # point
-        number = f"{index:02d}"
-        layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
-        ImageDraw.Draw(layer).text((pad - u, h * 0.14), number, font=pil_font("display", int(u * 30)), fill=(*accent, 70))
-        img.alpha_composite(layer)
-        y = h * 0.14 + u * 36
-        draw = ImageDraw.Draw(img)
-        draw.rounded_rectangle((pad, y, pad + u * 12, y + u * 1.2), radius=int(u), fill=accent)
-        y = _draw_marked(img, (pad, y + u * 4), title, "display", int(u * 8), w - 2 * pad, white, accent)
-        draw = ImageDraw.Draw(img)
-        y += u * 2
-        for line in _wrap(draw, body, body_font, w - 2 * pad):
-            draw.text((pad, y), line, font=body_font, fill=muted)
-            y += u * 5.6
-
-    if total > 1:  # progress dots
-        for i in range(total):
-            x = pad + i * u * 3.4
-            r = u * (1.1 if i == index else 0.8)
-            cy = h - pad - u * 3.5
-            draw.ellipse((x - r, cy - r, x + r, cy + r), fill=accent if i == index else (100, 116, 139))
-    out = io.BytesIO()
-    img.convert("RGB").save(out, "PNG", optimize=True)
-    return out.getvalue()
-
-
-def _button(draw, xy, label: str, u: float) -> None:
-    from creative_studio.fonts import pil_font, script_of
-
-    font = pil_font("strong", int(u * 3.8), script_of(label))
-    x, y = xy
-    tw = draw.textlength(label, font=font)
-    draw.rounded_rectangle((x, y, x + tw + u * 9, y + u * 9), radius=int(u * 4.5), fill=(255, 255, 255))
-    draw.text((x + u * 4.5, y + u * 2.2), label, font=font, fill=_rgb(PRIMARY))
+    return buf.getvalue(), "zip"
 
 
 def slides_from_output(asset: CreativeAsset) -> list[bytes]:
@@ -700,69 +562,112 @@ def _stage_file(src: Path, job: Path, name: str) -> str:
     return target
 
 
-def render_video(asset: CreativeAsset) -> tuple[bytes, str]:
-    """Short video (composition "Short") or SaaS product video (composition "Product"), both with voiceover."""
-    from hello_guy_ai.services.voice import synthesize_speech
+def _handle() -> str:
+    """The brand's social handle for the watermark and end screen: the YouTube @handle, else the brand name."""
+    from cms.models import SiteSettings
 
+    site = SiteSettings.get_solo()
+    if found := re.search(r"/(@[\w.-]+)", site.youtube_url or ""):
+        return found.group(1)
+    return "@" + re.sub(r"\W+", "", site.brand_name.lower())
+
+
+def _remotion_root() -> Path:
     root = Path(settings.STUDIO_REMOTION_DIR)
-    cli = root / "node_modules" / ".bin" / "remotion"
-    if not cli.exists():
+    if not (root / "node_modules" / ".bin" / "remotion").exists():
         raise RenderError(f"Remotion is not installed. Run `npm ci` in {root}.")
-    w, h = asset.size
-    product = asset.kind == CreativeAsset.Kind.PRODUCT
+    return root
+
+
+def _remotion(root: Path, args: list[str]) -> None:
+    cli = root / "node_modules" / ".bin" / "remotion"
+    try:
+        result = subprocess.run(
+            [str(cli), *args, "--log=error", "--timeout=120000"], cwd=root, capture_output=True, text=True, timeout=25 * 60,
+            # Node 18 (Debian) resolves localhost to ::1 first while Remotion's asset server listens on IPv4.
+            env={**os.environ, "NODE_OPTIONS": "--dns-result-order=ipv4first"},
+        )
+    except subprocess.TimeoutExpired:
+        raise RenderError("Rendering took longer than 25 minutes and was stopped.") from None
+    if result.returncode != 0:
+        raise RenderError("Remotion failed: " + (result.stderr or result.stdout).strip()[-800:])
+
+
+def render_video(asset: CreativeAsset) -> tuple[bytes, str]:
+    """Kinetic typography video (short or SaaS product): the voiceover is spoken (Chatterbox or Edge) and every word
+    appears on screen as it is said, in scenes the LLM storyboarded; music ducks under the voice, -14 LUFS.
+    The storyboard and the voice used are kept in the script, so a re-render of the same words looks the same."""
+    from creative_studio import narrator
+    from creative_studio.kinetic import markup, mux, plan, storyboard
+    from creative_studio.kinetic.schema import Brand, VideoInfo
+    from creative_studio.kinetic.transcribe import align
+    from creative_studio.sounds import builtin_sound
+
+    root = _remotion_root()
+    scenes = asset.script.get("scenes", [])
     files = _slot_files(asset)
+    w, h = asset.size
     with tempfile.TemporaryDirectory(prefix="studio-") as tmp:
         job = Path(tmp)
-        scenes = []
-        for i, scene in enumerate(asset.script.get("scenes", [])):
-            audio, seconds = "", 2.5
-            if scene.get("voiceover"):
-                (job / f"scene-{i}.mp3").write_bytes(synthesize_speech(scene["voiceover"], voice=asset.voice))
-                audio, seconds = f"scene-{i}.mp3", _seconds(job / f"scene-{i}.mp3") + 0.5  # a breath between scenes
-            frames = max(75 if product else 45, math.ceil(seconds * FPS))  # product scenes animate more: give them time
-            scenes.append({"text": scene.get("text") or scene.get("voiceover", ""), "audio": audio, "frames": frames,
-                           **({"type": scene.get("type", "feature"), "sub": scene.get("sub", []), "value": scene.get("value", "")}
-                              if product else {"caption": scene.get("voiceover", "")})})
-            if product and (shot := files.get(f"scene-{i}")):
-                scenes[-1]["shot"] = _stage_file(shot, job, f"shot-{i}")
-        if not scenes:
-            raise RenderError("The script has no scenes.")
-        brand = _brand()
-        props = {"width": w, "height": h, "fps": FPS, "scenes": scenes,
-                 "brand": {"name": brand["name"], "primary": PRIMARY, "secondary": SECONDARY,
-                           "contact": " · ".join(x for x in (brand["email"], brand["phone"]) if x)}}
-        if product:
-            props["product"] = asset.script.get("product") or asset.title
-            if "logo" in files:
-                props["logo"] = _stage_file(files["logo"], job, "logo")
-        from creative_studio.sounds import builtin_sound
-
-        if (music := music_path(asset)) is not None:
-            # Uploaded tracks come at any loudness: level them so the voiceover always sits clearly on top.
-            done = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(music), "-af", "loudnorm=I=-23:TP=-2:LRA=11",
-                                   "-ar", "44100", "-b:a", "160k", str(job / "music.mp3")], capture_output=True, timeout=180)
-            props["music"] = "music.mp3" if done.returncode == 0 else _stage_file(music, job, "music")
-        for sfx in ("whoosh", "click"):
-            shutil.copyfile(builtin_sound(sfx), job / f"{sfx}.mp3")
-        from creative_studio.fonts import font_dir
-
-        if font_dir().exists():  # the job folder is Remotion's public dir: it needs the fonts too
-            shutil.copytree(font_dir(), job / "fonts")
-        props["sfx"] = True
-        (job / "props.json").write_text(json.dumps(props))
-        out = job / "out.mp4"
+        shutil.copytree(root / "public", job, dirs_exist_ok=True)  # fonts, stickers, textures, sfx: Remotion's public dir
         try:
-            result = subprocess.run(
-                [str(cli), "render", "src/index.ts", "Product" if product else "Short", str(out), f"--props={job / 'props.json'}",
-                 f"--public-dir={job}", "--log=error", "--timeout=120000"],
-                cwd=root, capture_output=True, text=True, timeout=20 * 60,
-                # Node 18 (Debian) resolves localhost to ::1 first while Remotion's asset server listens on IPv4.
-                env={**os.environ, "NODE_OPTIONS": "--dns-result-order=ipv4first"},
-            )
-        except subprocess.TimeoutExpired:
-            raise RenderError("Rendering took longer than 20 minutes and was stopped.") from None
-        if result.returncode != 0 or not out.exists():
-            raise RenderError("Remotion failed: " + (result.stderr or result.stdout).strip()[-800:])
+            units, voice_used = narrator.narrate([s.get("voiceover", "") for s in scenes], asset.voice, job / "voice.wav")
+        except narrator.VoiceError as exc:
+            raise RenderError(str(exc)) from exc
+        words, sentences = narrator.timed_words(units), [u["text"] for u in units]
+        if not words:
+            raise RenderError("The voiceover has no words to show.")
+        screens, screen_at, first = {}, {}, 0  # screenshot file -> what it shows / the sentence that says it
+        for i, scene in enumerate(scenes):
+            if shot := files.get(f"scene-{i}"):
+                name = _stage_file(shot, job, f"shot-{i}")
+                screens[name], screen_at[name] = (scene.get("screen") or scene.get("voiceover", ""))[:160], first
+            first += len(narrator.sentences([scene.get("voiceover", "")]))
+        avatar = _stage_file(files["logo"], job, "logo") if "logo" in files else None
+        style = asset.script.get("style") if asset.script.get("style") in ("kinetic", "editorial") else "kinetic"
+        info = VideoInfo(width=w, height=h, fps=FPS, duration_frames=1, brand=Brand(handle=_handle(), avatar=avatar),
+                         style=style)
+        story = asset.script.get("story")
+        if not story or asset.script.get("story_for") != sentences or asset.script.get("story_screens") != sorted(screens):
+            story = storyboard.plan_storyboard(sentences, screen_at, vertical=h > w, style=style, sticker_names=storyboard.stickers(job),
+                                               screens=screens, language=narrator.language_of(" ".join(sentences)))
+        planned = None
+        if story:
+            try:
+                planned = plan.from_sentences(story, sentences, info, job)
+                words = align([t.text for t in plan.script_of(planned)], words)
+            except (ValueError, KeyError, TypeError) as exc:
+                logger.warning("Storyboard for asset %s not usable (%s); planning by rule", asset.pk, exc)
+        chosen = planned or plan.auto_story([markup.Token(x.word) for x in words], words, 3, 8, False)
+        total = _seconds(job / "voice.wav")
+        try:
+            timeline = plan.plan(chosen, words, info, total, job)
+        except ValueError as exc:
+            raise RenderError(f"The video could not be planned: {exc}") from exc
+        if missing := plan.missing_assets(timeline, job):
+            raise RenderError(f"Missing pictures: {', '.join(missing)}")
+        asset.script = {**asset.script, "story": story if planned else None, "story_for": sentences,
+                        "story_screens": sorted(screens), "voice_used": voice_used}
+        CreativeAsset.objects.filter(pk=asset.pk).update(script=asset.script)
+
+        (job / "props.json").write_text(json.dumps({"timeline": timeline.model_dump(mode="json")}))
+        silent, out = job / "silent.mp4", job / "out.mp4"
+        _remotion(root, ["render", "src/index.ts", "Kinetic", str(silent), f"--props={job / 'props.json'}",
+                         f"--public-dir={job}", "--codec=h264", "--pixel-format=yuv420p", "--crf=18"])
+        for sfx in ("whoosh", "click"):
+            shutil.copyfile(builtin_sound(sfx), job / "sfx" / f"{sfx}.mp3")
+        music = music_path(asset)
+        if music is not None:  # uploaded tracks come at any loudness: level them first, so the bed level means the same
+            leveled = job / "music.wav"
+            done = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(music), "-af", "loudnorm=I=-23:TP=-2:LRA=11",
+                                   "-ar", "48000", str(leveled)], capture_output=True, timeout=180)
+            music = leveled if done.returncode == 0 else music
+        duration = timeline.video.duration_frames / timeline.video.fps
+        cmd = mux.mux_cmd(silent, job / "voice.wav", out, duration, mux.AudioCfg(music_db=-8), music,
+                          mux.sfx_cues(timeline, job / "sfx"))
+        done = subprocess.run(["ffmpeg", "-v", "error", "-y", *cmd], capture_output=True, text=True, timeout=600)
+        if done.returncode != 0 or not out.exists():
+            raise RenderError("Mixing the audio failed: " + done.stderr.strip()[-500:])
         return out.read_bytes(), "mp4"
 
 

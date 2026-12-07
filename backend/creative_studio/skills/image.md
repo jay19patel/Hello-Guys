@@ -17,10 +17,10 @@ description: Poster-style social images: a multi-slide carousel (Instagram / Lin
 - Never invent numbers, prices or client names.
 
 ## Visual rules (the renderer follows these)
-- Bold poster typography: Plus Jakarta Sans ExtraBold titles, Inter body; Noto Sans for Hindi/Gujarati.
-- Every slide: brand label, big slide number on point slides, progress dots and "2/6" counter, "Swipe →" on the cover.
-- The user can attach a cover photo or screenshot ("photo") and a logo; the cover uses the photo with a dark fade under the text.
-- image_prompt (only used with an image model): a scene with no text or logos, calm area at the bottom for the title.
+- The same kinetic look as the videos: bold flat colour slides (blue, beige, orange, charcoal, crimson; the CTA on black), Inter Tight headlines, a yellow highlighter or highlight box on the starred words, a big 3D emoji sticker matched to the words, a huge outline keyword behind.
+- Cover: a yellow "swipe →" pill; other slides: a "02 / 08" counter. Stat slides show the number counting up big; the CTA slide shows the `cta` as a red button.
+- The user can attach a cover photo or screenshot ("photo", shown behind the cover with a dark tint) and a logo.
+- image_prompt (only used with an image model): a scene with no text or logos, for the cover background.
 
 ## Caption
 Hook line, 2-3 lines that summarise the slides, CTA, 3-6 specific hashtags.
