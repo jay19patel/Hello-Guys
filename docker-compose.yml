@@ -50,9 +50,36 @@ services:
       livekit:
         condition: service_started
 
-  worker:
+  # Two pools so a long video render never queues ahead of a chat reply or a Meta webhook.
+  # Milvus Lite (RAG) lets one process open data/milvus.db: everything that uses it stays in worker-fast, 1 process.
+  worker-fast:  # chat, webhooks, triggers, knowledge ingest: short jobs that need an answer now
     build: .
-    command: dramatiq hello_guy_ai.tasks.worker creative_studio.tasks --processes 1 --threads 4 --watch .
+    command: dramatiq hello_guy_ai.tasks.worker creative_studio.tasks -Q hello_guy_ai_chat meta_webhooks hello_guy_ai_triggers hello_guy_ai_ingest --processes 1 --threads 8 --watch .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      OLLAMA_API_BASE: http://host.docker.internal:11434
+      DATABASE_URL: sqlite:////data/db.sqlite3
+      MEDIA_ROOT: /data/media
+      STUDIO_CHATTERBOX_URL: http://host.docker.internal:8765  # tools/chatterbox.sh on the Mac (GPU)
+      HF_HOME: /data/hf-cache  # the faster-whisper model that times every spoken word, downloaded once
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./backend:/app/backend
+      - ./remotion/src:/app/remotion/src  # edit video templates without rebuilding
+      - ./remotion/public:/app/remotion/public  # fonts, stickers, textures, sound effects (videos and posters)
+      - ./remotion/stills.mjs:/app/remotion/stills.mjs
+      - ${HOME}/hello-guys-data:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  worker-heavy:  # Creative Studio renders: long CPU/GPU jobs, low concurrency so they don't fight over the Mac's GPU
+    build: .
+    command: dramatiq hello_guy_ai.tasks.worker creative_studio.tasks -Q creative_studio --processes 1 --threads 2 --watch .
     env_file:
       - path: .env
         required: false

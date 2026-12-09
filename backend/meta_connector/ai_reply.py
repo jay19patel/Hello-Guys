@@ -31,7 +31,6 @@ from meta_connector.signals import message_received
 logger = logging.getLogger(__name__)
 
 # Longer texts are rejected: Instagram/Messenger 1000 chars, WhatsApp and Telegram 4096.
-MAX_REPLY_CHARS = {PlatformAccount.PLATFORM_WHATSAPP: 4096, PlatformAccount.PLATFORM_TELEGRAM: 4096}
 BUSY_RETRIES = 10
 # A team member's reply silences the AI for this long (they are handling the chat). 0 = never pause.
 HUMAN_PAUSE = timedelta(minutes=getattr(settings, 'META_AI_HUMAN_PAUSE_MINUTES', 60))
@@ -162,7 +161,9 @@ def for_platform(text: str, platform: str) -> str:
     text = re.sub(r'\*\*(.+?)\*\*|__(.+?)__', lambda m: star + (m.group(1) or m.group(2)) + star, text)
     text = re.sub(r'\[([^\]]+)\]\((https?://[^)]+)\)', r'\1: \2', text)  # [title](url) -> title: url
     text = re.sub(r'^#{1,6}\s*', '', text, flags=re.M)  # headings
-    return text.strip()[:MAX_REPLY_CHARS.get(platform, 1000)]
+    from meta_connector.providers import channel
+
+    return text.strip()[:channel(platform).max_text]
 
 
 # One run per conversation: a DM that arrives while the previous answer is still running waits and retries.

@@ -72,7 +72,7 @@ def test_research_ideas_saves_sources_and_skips_repeats():
     answer = {"ideas": [
         {"title": "Why clinics lose patients at night", "angle": "Hook…", "why": "Trend", "kind": "video", "format": "story", "sources": [0, 9]},
         {"title": "Old idea", "angle": "dup"},
-        {"title": "Clinic bot checklist", "angle": "Points", "kind": "pdf", "format": "story"},
+        {"title": "Clinic bot checklist", "angle": "Points", "kind": "pack", "format": "story"},
         {"title": "Weird", "angle": "a", "kind": "podcast"},
     ]}
     with patch.object(research, "gather_signals", return_value=(signals, [])), \
@@ -81,37 +81,37 @@ def test_research_ideas_saves_sources_and_skips_repeats():
     assert "Old idea" in llm.call_args.args[0]  # told not to repeat
     assert [i.title for i in ideas] == ["Why clinics lose patients at night", "Clinic bot checklist", "Weird"]
     assert ideas[0].sources == [{"type": "news", "title": "Clinics adopt bots", "url": "https://n/a", "detail": "ET"}]
-    assert (ideas[1].kind, ideas[1].format) == ("pdf", "a4") and ideas[2].kind == "video"
+    assert (ideas[1].kind, ideas[1].format) == ("pack", "story") and ideas[2].kind == "video"
     assert all(i.origin == "manual" and i.status == "pending" for i in ideas)
 
 
-def test_full_pipeline_idea_to_review_to_rework(agent):
+def test_full_pipeline_idea_to_review_to_rework(agent, pack_render):
     idea = ContentIdea.objects.create(title="Night patients", angle="Hook", why="Trend", kind="video",
                                       sources=[{"type": "news", "title": "T", "url": "https://n", "detail": ""}])
     with patch.object(tasks.write_script_task, "send") as script_send:
-        asset = tasks.approve_idea(idea, agent, kind="pdf", fmt="story")
+        asset = tasks.approve_idea(idea, agent, kind="pack", fmt="story")
     idea.refresh_from_db()
-    assert idea.status == "approved" and idea.asset == asset and asset.autopilot and asset.format == "a4"
+    assert idea.status == "approved" and idea.asset == asset and asset.autopilot and asset.format == "landscape"
     assert "Inspired by" in asset.brief and script_send.call_args.args == (asset.pk,)
     with pytest.raises(ValueError):
         tasks.approve_idea(idea, agent, kind="video", fmt="story")
 
-    pdf = {"title": "Night patients", "sections": [{"heading": "Why", "body": "Because."}]}
-    with patch("creative_studio.script.complete_json", return_value=pdf), patch.object(tasks.render_task, "send") as render_send:
+    pack = {"topic": "Clinics", "beats": [{"say": " ".join(["word"] * 20), "title": "Why", "visual": {"type": "none"}}] * 9}
+    with patch("creative_studio.script.complete_json", return_value=pack), patch.object(tasks.render_task, "send") as render_send:
         tasks.run_script(asset.pk)
     asset.refresh_from_db()
     assert (asset.status, asset.queued_for) == ("queued", "render") and render_send.call_args.args == (asset.pk,)  # straight on to render
 
     tasks.run_render(asset.pk)
     asset.refresh_from_db()
-    assert (asset.status, asset.review) == ("done", "pending")
+    assert (asset.status, asset.review) == ("done", "pending") and asset.output and asset.short_output and asset.images_output
     assert GlobalNotification.objects.filter(user=agent, title__startswith="Ready for review").exists()
 
     with patch.object(tasks.write_script_task, "send"):
         tasks.request_rework(asset, "Add our phone number")
     asset.refresh_from_db()
     assert (asset.review, asset.status, asset.queued_for, asset.feedback) == ("rework", "queued", "script", "Add our phone number")
-    with patch("creative_studio.script.complete_json", return_value=pdf) as llm, patch.object(tasks.render_task, "send"):
+    with patch("creative_studio.script.complete_json", return_value=pack) as llm, patch.object(tasks.render_task, "send"):
         tasks.run_script(asset.pk)
     assert "Add our phone number" in llm.call_args.args[0] and "<previous>" in llm.call_args.args[0]
 
@@ -196,7 +196,7 @@ def test_production_strip_lists_queue_positions_and_stalls(client, agent):
 
     for t in ("First", "Second"):
         CreativeAsset.objects.create(kind="video", title=t, brief="b", status="queued", queued_for="script")
-    CreativeAsset.objects.create(kind="pdf", title="Broken", brief="b", status="failed", error="Remotion failed: boom")
+    CreativeAsset.objects.create(kind="pack", title="Broken", brief="b", status="failed", error="Remotion failed: boom")
     client.force_login(agent)
     html = client.get(reverse("creative_studio:production")).content.decode()
     assert "#1 in line" in html and "#2 in line" in html and "Failed · Remotion failed: boom" in html
@@ -206,3 +206,37 @@ def test_production_strip_lists_queue_positions_and_stalls(client, agent):
     assert 'id="production"' in client.get(reverse("creative_studio:ideas")).content.decode()
     CreativeAsset.objects.all().delete()
     assert 'data-busy=""' in client.get(reverse("creative_studio:production")).content.decode()  # polling stops
+
+
+def test_a_job_that_never_reached_the_worker_is_stuck_and_can_be_queued_again(client, agent):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    orphan = CreativeAsset.objects.create(kind="video", title="Orphan", brief="b", status="queued", script={"scenes": []})
+    assert CreativeAsset.objects.create(kind="video", title="New", brief="b").status == "draft"  # queued only when sent
+    assert orphan.stuck  # queued, but no job was ever sent
+    client.force_login(agent)
+    url = reverse("creative_studio:asset", args=[orphan.pk])
+    assert "never sent to the worker queue" in client.get(url).content.decode()
+    with patch.object(tasks.write_script_task, "send") as send:
+        client.post(url, {"action": "queue-again"})
+    orphan.refresh_from_db()
+    assert (orphan.status, orphan.queued_for, orphan.stuck) == ("queued", "script", False) and send.call_args.args == (orphan.pk,)
+
+    with patch.object(tasks.render_task, "send"):
+        client.post(url, {"action": "queue-again"})  # not stuck any more: refused, nothing sent twice
+    CreativeAsset.objects.filter(pk=orphan.pk).update(status="rendering", updated_at=timezone.now() - timedelta(minutes=70))
+    orphan.refresh_from_db()
+    assert orphan.stuck  # the worker died mid-render
+    with patch.object(tasks.render_task, "send") as send:
+        tasks.queue_again(orphan)
+    assert send.called
+
+
+def test_queueing_without_redis_fails_with_a_reason():
+    a = CreativeAsset.objects.create(kind="video", title="t", brief="b")
+    with patch.object(tasks.write_script_task, "send", side_effect=ConnectionError("redis down")):
+        tasks.queue_script(a)
+    a.refresh_from_db()
+    assert a.status == "failed" and "Redis" in a.error and "redis down" in a.error

@@ -73,14 +73,77 @@ def test_heard_times_are_laid_onto_the_script_spelling():
 
 
 def test_a_cloned_voice_falls_back_to_edge_when_chatterbox_is_off():
-    v = StudioVoice.objects.create(name="Jay", is_default=True)
+    # With no cloned voice at all, Auto uses the built-in studio narrator (Andrew Multilingual for English).
+    assert narrator.resolve_voice("", "Hello there") == ("edge", "en-US-AndrewMultilingualNeural")
+    assert narrator.resolve_voice("", "नमस्ते दोस्तों") == ("edge", "hi-IN-SwaraNeural")
+    assert narrator.resolve_voice("", "કેમ છો") == ("edge", "gu-IN-DhwaniNeural")
+
+    v = StudioVoice.objects.create(name="Custom", is_default=True)
     with patch.object(narrator, "chatterbox_online", return_value=True):
         assert narrator.resolve_voice("", "Hello there") == ("chatterbox", v)
         assert narrator.resolve_voice(f"clone:{v.pk}", "કેમ છો")[0] == "edge"  # Chatterbox does not speak Gujarati
         assert narrator.resolve_voice("en-US-GuyNeural", "Hello") == ("edge", "en-US-GuyNeural")
     with patch.object(narrator, "chatterbox_online", return_value=False):
         engine, who = narrator.resolve_voice("", "Hello there")
-        assert engine == "edge" and who.startswith("en-")
+        assert engine == "edge" and who == "en-US-AndrewMultilingualNeural"
+
+
+def test_dual_engine_hyperframes_and_remotion_modes(remotion, voice):
+    from creative_studio import render
+    from creative_studio.script import clean_script
+
+    script = clean_script("video", {
+        "scenes": [
+            {"beat": "hook", "voiceover": "Still answering leads at midnight?"},
+            {"beat": "turn", "voiceover": "Meet Hello Guys."},
+            {"beat": "cta", "voiceover": "Book a free demo today."},
+        ]
+    })
+    with patch("hello_guy_ai.services.agents.complete_json", side_effect=RuntimeError("no model")):
+        both_asset = CreativeAsset.objects.create(kind="video", format="story", title="Both", brief="b",
+                                                  script=script, renderer=CreativeAsset.Renderer.BOTH)
+        assert render.render_video(both_asset) == (b"mp4", "mp4")
+        both_asset.refresh_from_db()
+        assert both_asset.script["renderer_used"] == "HyperFrames + Remotion"
+        assert len(remotion["hyperframes_projects"]) >= 1 and len(remotion["remotion_cmds"]) >= 1
+
+        hf_asset = CreativeAsset.objects.create(kind="video", format="story", title="HF", brief="b",
+                                                script=script, renderer=CreativeAsset.Renderer.HYPERFRAMES)
+        before_remotion = len(remotion["remotion_cmds"])
+        assert render.render_video(hf_asset) == (b"mp4", "mp4")
+        hf_asset.refresh_from_db()
+        assert hf_asset.script["renderer_used"] == "HyperFrames"
+        assert len(remotion["remotion_cmds"]) == before_remotion  # Remotion not invoked in pure HyperFrames mode
+
+        rem_asset = CreativeAsset.objects.create(kind="video", format="story", title="Rem", brief="b",
+                                                 script=script, renderer=CreativeAsset.Renderer.REMOTION)
+        before_hf = len(remotion["hyperframes_projects"])
+        assert render.render_video(rem_asset) == (b"mp4", "mp4")
+        rem_asset.refresh_from_db()
+        assert rem_asset.script["renderer_used"] == "Remotion"
+        assert len(remotion["hyperframes_projects"]) == before_hf  # HyperFrames not invoked in pure Remotion mode
+
+
+def test_hyperframes_builder_generates_lint_clean_project(tmp_path):
+    import subprocess
+    from creative_studio.kinetic import hyperframes as hf, markup
+
+    words = [
+        plan.TimedWord(word="Hello", start=0.1, end=0.5),
+        plan.TimedWord(word="world!", start=0.5, end=1.0),
+    ]
+    story = plan.auto_story([markup.Token(w.word) for w in words], words, 2, 8, False)
+    info = VideoInfo(width=1080, height=1920, fps=30, duration_frames=1, brand=Brand(handle="@helloguys"))
+    public = Path(__file__).resolve().parents[3] / "remotion" / "public"
+    timeline = plan.plan(story, words, info, 2.0, public)
+    hf_root = Path(__file__).resolve().parents[3] / "hyperframes"
+    if not (hf_root / "node_modules" / ".bin" / "hyperframes").exists():
+        pytest.skip("hyperframes node_modules not installed")
+    proj = hf.build_project(timeline, public, tmp_path / "hf_proj", hf_root)
+    assert (proj / "index.html").exists() and (proj / "assets" / "gsap.min.js").exists()
+    cli = hf_root / "node_modules" / ".bin" / "hyperframes"
+    lint = subprocess.run([str(cli), "lint", str(proj), "--json"], cwd=hf_root, capture_output=True, text=True, timeout=60)
+    assert lint.returncode == 0, lint.stdout + lint.stderr
 
 
 def test_narrate_with_edge_concatenates_sentences_with_word_times(tmp_path):

@@ -136,7 +136,7 @@ def test_inbox_lists_every_channel_and_filters_by_channel(bot, agent, client):
 
 def test_old_and_universal_chat_links_open_the_right_page(bot, agent, client):
     web = chat.external_thread(bot, "website_assistant", "web:old", "Website visitor")
-    assert client.get(f"/chats/{web.pk}/").url.startswith("/meta/login/")  # signed out: log in first
+    assert client.get(f"/chats/{web.pk}/").url.startswith("/channels/login/")  # signed out: log in first
     client.force_login(agent)
     assert client.get(f"/crm/inbox/{web.pk}/").url == f"/chats/{web.pk}/"  # links in old notifications
     assert client.get(f"/chats/{web.pk}/").url == f"/ai/website-chat/{web.pk}/"

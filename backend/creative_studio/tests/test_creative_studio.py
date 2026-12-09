@@ -1,4 +1,4 @@
-"""Creative Studio: script cleaning, the three renderers, background jobs and the pages."""
+"""Creative Studio: script cleaning, the renderers, background jobs and the pages."""
 
 import io
 import json
@@ -11,7 +11,7 @@ from django.urls import reverse
 from core.roles import AGENT, VIEWER, set_role
 from hello_guy_ai.exceptions import NotAllowed
 from creative_studio import render, tasks
-from creative_studio.tests.conftest import elements, spoken
+from creative_studio.tests.conftest import PACK, elements, spoken
 from creative_studio.models import CreativeAsset
 from creative_studio.script import clean_script
 
@@ -21,8 +21,6 @@ VIDEO = {"scenes": [{"beat": "hook", "voiceover": "Still answering leads at midn
                     {"beat": "cta", "voiceover": "Book a free demo today."}], "caption": "Try it", "hashtags": ["#ai", ""]}
 IMAGE = {"headline": "AI that answers every lead", "subtext": "24/7 replies on WhatsApp and your website", "cta": "Book a demo",
          "image_prompt": "", "caption": "c", "hashtags": []}
-PDF = {"title": "Clinic Chatbot", "subtitle": "One-pager", "cta": "Call us",
-       "sections": [{"heading": "Why", "body": "Patients ask the same things.\n- Timings\n- Fees"}, {"heading": "", "body": ""}]}
 
 
 @pytest.fixture(autouse=True)
@@ -48,7 +46,9 @@ def test_clean_script_trims_and_drops_empty_rows():
     assert out["hashtags"] == ["#ai"] and out["style"] == "kinetic"
     old = clean_script("video", {"scenes": [{"text": "Only on-screen text"}]})  # scripts from before kinetic
     assert old["scenes"] == [{"beat": "turn", "voiceover": "Only on-screen text"}]
-    assert len(clean_script("pdf", PDF)["sections"]) == 1
+    assert len(clean_script("pack", PACK)["beats"]) == 5
+    with pytest.raises(ValueError):
+        clean_script("pdf", {"sections": [{"heading": "Gone"}]})  # the PDF system was removed
     with pytest.raises(ValueError):
         clean_script("image", {"headline": ""})
     with pytest.raises(ValueError):
@@ -75,15 +75,6 @@ def test_image_render_has_the_right_size(fmt, size):
     assert ext == "png" and Image.open(io.BytesIO(data)).size == size
 
 
-def test_pdf_render_and_job_saves_file():
-    a = asset("pdf", clean_script("pdf", PDF), "a4")
-    data, ext = render.render_pdf(a)
-    assert ext == "pdf" and data.startswith(b"%PDF")
-    tasks.run_render(a.pk)
-    a.refresh_from_db()
-    assert a.status == "done" and a.output.name.endswith(".pdf") and Path(a.output.path).exists()
-
-
 def test_video_is_kinetic_every_spoken_word_on_screen_and_mixed(remotion, voice):
     a = asset("video", clean_script("video", VIDEO), voice="clone:7")
     with patch("hello_guy_ai.services.agents.complete_json", side_effect=RuntimeError("no model")):
@@ -107,13 +98,14 @@ def test_video_without_remotion_fails_clearly(settings, tmp_path):
     assert a.status == "failed" and "npm ci" in a.error
 
 
-def test_pages_create_edit_render_download_delete(client, agent, django_user_model):
+def test_pages_create_edit_render_download_delete(client, agent, django_user_model, pack_render):
     client.force_login(agent)
     assert client.get(reverse("creative_studio:assets")).status_code == 200
     with patch.object(tasks.write_script_task, "send") as send:
-        res = client.post(reverse("creative_studio:assets"), {"kind": "pdf", "format": "story", "title": "Guide", "brief": "How we work"})
+        res = client.post(reverse("creative_studio:assets"), {"kind": "pack", "format": "story", "title": "Guide", "brief": "How we work",
+                                                              "make_long": "on", "make_short": "on", "make_images": "on"})
     a = CreativeAsset.objects.get()
-    assert (a.format, a.status, a.queued_for) == ("a4", "queued", "script") and res.url == reverse("creative_studio:asset", args=[a.pk])
+    assert (a.format, a.status, a.queued_for) == ("landscape", "queued", "script") and res.url == reverse("creative_studio:asset", args=[a.pk])
     send.assert_called_once_with(a.pk)
     assert client.post(reverse("creative_studio:asset", args=[a.pk]), {"action": "save-script"}).status_code == 302  # busy: refused
     a.status = "draft"
@@ -121,16 +113,33 @@ def test_pages_create_edit_render_download_delete(client, agent, django_user_mod
 
     url = reverse("creative_studio:asset", args=[a.pk])
     with patch.object(tasks.render_task, "send") as render_send:
-        client.post(url, {"action": "save-script", "title": "Our process", "section_heading_0": "Step 1",
-                          "section_body_0": "- Call\n- Plan", "section_heading_1": "", "section_body_1": "", "then": "render"})
+        client.post(url, {"action": "save-script", "topic": "Our process", "theme": "dark", "make_long": "on", "make_short": "on",
+                          "make_images": "on", "beat_say_0": "Call us first.", "beat_title_0": "Step *one*", "beat_vtype_0": "checklist",
+                          "beat_vlines_0": "✓ Call\r\n✕ Wait", "beat_short_0": "on", "beat_mood_0": "sky",
+                          "beat_say_1": "", "beat_title_1": "", "beat_vtype_1": "none", "beat_vlines_1": "", "then": "render"})
     a.refresh_from_db()
-    assert a.script["sections"] == [{"heading": "Step 1", "level": 1, "body": "- Call\n- Plan"}] and (a.status, a.queued_for) == ("queued", "render")
+    assert a.script["beats"] == [{"say": "Call us first.", "title": "Step *one*", "visual": {"type": "checklist", "lines": ["✓ Call", "✕ Wait"]},
+                                  "short": True, "mood": "sky"}] and (a.status, a.queued_for, a.theme) == ("queued", "render", "dark")
     render_send.assert_called_once_with(a.pk)
     assert "Our process" in client.get(url).content.decode()
 
     tasks.run_render(a.pk)
-    res = client.get(reverse("creative_studio:file", args=[a.pk]), {"download": 1})
-    assert res["Content-Type"] == "application/pdf" and "attachment" in res["Content-Disposition"]
+    a.refresh_from_db()
+    assert a.script["slides_made"] == 2 and a.duration == 30.0
+    html = client.get(url).content.decode()
+    assert "Long video · 16:9" in html and "Short · 9:16" in html and "Carousel · 2 slides" in html
+    for part, body in (("long", b"long-mp4"), ("short", b"short-mp4")):
+        res = client.get(reverse("creative_studio:file", args=[a.pk]), {"part": part, "download": 1})
+        assert res["Content-Type"] == "video/mp4" and "attachment" in res["Content-Disposition"] and b"".join(res.streaming_content) == body
+    assert client.get(reverse("creative_studio:file", args=[a.pk]), {"part": "images"})["Content-Type"] == "application/zip"
+    assert client.get(reverse("creative_studio:slide", args=[a.pk, 2]))["Content-Type"] == "image/png"
+
+    with patch.object(tasks.render_task, "send"):  # switch the short off: its old file goes on the next render
+        client.post(url, {"action": "save-script", "make_long": "on", "make_images": "on", "beat_say_0": "Call us first.",
+                          "beat_vtype_0": "none", "then": "render"})
+    tasks.run_render(a.pk)
+    a.refresh_from_db()
+    assert a.output and a.images_output and not a.short_output and a.parts == ["long", "images"]
 
     viewer = django_user_model.objects.create_user("viewer", "v@t.com", "pw")
     set_role(viewer, VIEWER)
@@ -138,9 +147,10 @@ def test_pages_create_edit_render_download_delete(client, agent, django_user_mod
     assert client.get(url).status_code == 200
     assert client.post(url, {"action": "delete"}).status_code == 403
     client.force_login(agent)
-    path = Path(CreativeAsset.objects.get().output.path)
+    a = CreativeAsset.objects.get()
+    paths = [Path(a.output.path), Path(a.images_output.path)]
     client.post(url, {"action": "delete"})
-    assert not CreativeAsset.objects.exists() and not path.exists()
+    assert not CreativeAsset.objects.exists() and not any(p.exists() for p in paths)
 
 
 def test_detail_page_works_when_the_creator_was_removed(client, agent):
@@ -149,12 +159,14 @@ def test_detail_page_works_when_the_creator_was_removed(client, agent):
     assert client.get(reverse("creative_studio:asset", args=[a.pk])).status_code == 200
 
 
-def test_bulk_delete_removes_rendered_files():
-    a = asset("pdf", clean_script("pdf", PDF), "a4")
+def test_bulk_delete_removes_rendered_files(pack_render):
+    a = asset("pack", clean_script("pack", PACK), "landscape")
     tasks.run_render(a.pk)
-    path = Path(CreativeAsset.objects.get(pk=a.pk).output.path)
+    a.refresh_from_db()
+    paths = [Path(f.path) for f in (a.output, a.short_output, a.images_output)]
+    assert all(p.exists() for p in paths)
     CreativeAsset.objects.all().delete()
-    assert not path.exists()
+    assert not any(p.exists() for p in paths)
 
 
 def test_review_views_look_different_and_filter(client, agent):
@@ -168,15 +180,16 @@ def test_review_views_look_different_and_filter(client, agent):
     assert "new-title" in client.get(url).content.decode()
 
 
-def test_approved_is_my_ready_content_with_downloads(client, agent):
-    pdf = asset("pdf", clean_script("pdf", PDF), "a4")
-    tasks.run_render(pdf.pk)  # made from my own brief: no review step, so it counts as mine
-    CreativeAsset.objects.filter(pk=pdf.pk).update(title="My own brief")
+def test_approved_is_my_ready_content_with_downloads(client, agent, pack_render):
+    pack = asset("pack", clean_script("pack", PACK), "landscape")
+    tasks.run_render(pack.pk)  # made from my own brief: no review step, so it counts as mine
+    CreativeAsset.objects.filter(pk=pack.pk).update(title="My own brief")
     asset("image", IMAGE, review="pending")
     client.force_login(agent)
     html = client.get(reverse("creative_studio:assets"), {"review": "approved"}).content.decode()
     assert "My own brief" in html and "Clinic bot" not in html
-    assert reverse("creative_studio:file", args=[pdf.pk]) + "?download=1" in html
+    for part in ("long", "short", "images"):
+        assert reverse("creative_studio:file", args=[pack.pk]) + f"?part={part}&download=1" in html
 
 
 PRODUCT = {"product": "LeadPilot", "caption": "c", "hashtags": [], "scenes": [

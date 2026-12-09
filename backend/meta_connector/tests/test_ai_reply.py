@@ -76,7 +76,7 @@ def test_reply_from_the_meta_contact_page_takes_the_inbox_thread(account, client
     boss = django_user_model.objects.create_superuser("boss", password="pw")
     client.force_login(boss)
     with patch(SEND, return_value=(True, {"messages": [{"id": "wamid.out"}]}, "")):
-        client.post(f"/meta/contacts/{Contact.objects.get().pk}/", {"text": "₹50k, details by email"})
+        client.post(f"/channels/contacts/{Contact.objects.get().pk}/", {"text": "₹50k, details by email"})
     thread = Thread.objects.get()
     assert not thread.needs_human and thread.human_mode and thread.handled_by == boss
     assert list(thread.messages.values_list("content", flat=True)) == ["price?", "₹50k, details by email"]
@@ -88,12 +88,12 @@ def test_ai_switches_on_the_account_page_are_admin_only(account, client, django_
     agent = django_user_model.objects.create_user("agent1", password="pw")
     set_role(agent, AGENT)
     client.force_login(agent)
-    assert client.post(f"/meta/accounts/{account.pk}/", {"action": "ai_settings"}).status_code == 403
+    assert client.post(f"/channels/accounts/{account.pk}/", {"action": "ai_settings"}).status_code == 403
     client.force_login(django_user_model.objects.create_superuser("boss", password="pw"))
-    client.post(f"/meta/accounts/{account.pk}/", {"action": "ai_settings"})  # both switches off
+    client.post(f"/channels/accounts/{account.pk}/", {"action": "ai_settings"})  # both switches off
     account.refresh_from_db()
     assert not account.ai_auto_reply
-    client.post(f"/meta/accounts/{account.pk}/", {"action": "ai_settings", "ai_auto_reply": "on", "ai_require_approval": "on"})
+    client.post(f"/channels/accounts/{account.pk}/", {"action": "ai_settings", "ai_auto_reply": "on", "ai_require_approval": "on"})
     account.refresh_from_db()
     assert account.ai_auto_reply and account.ai_require_approval
 
@@ -156,7 +156,7 @@ def test_contact_page_shows_who_answers_and_takes_or_hands_back(account, client,
     contact = Contact.objects.get()
     boss = django_user_model.objects.create_superuser("boss", password="pw")
     client.force_login(boss)
-    url = f"/meta/contacts/{contact.pk}/"
+    url = f"/channels/contacts/{contact.pk}/"
     assert "AI answers" in client.get(url).content.decode()
 
     client.post(url, {"action": "take"})
@@ -165,7 +165,7 @@ def test_contact_page_shows_who_answers_and_takes_or_hands_back(account, client,
     assert "You are handling it" in client.get(url).content.decode()
     # "open this chat" links (notifications, CRM) open WhatsApp chats on this page
     assert client.get(f"/chats/{thread.pk}/").url == url
-    assert client.get("/meta/chats/", {"show": "team"}).content.decode().count(f"/meta/contacts/{contact.pk}/") == 1
+    assert client.get("/channels/chats/", {"show": "team"}).content.decode().count(f"/channels/contacts/{contact.pk}/") == 1
 
     client.post(url, {"action": "release"})
     thread.refresh_from_db()
@@ -193,7 +193,7 @@ def test_ai_on_answers_again_right_after_hand_back(account, client, django_user_
     receive(wa_payload("wamid.h1", "hi"), django_capture_on_commit_callbacks)
     contact = Contact.objects.get()
     client.force_login(django_user_model.objects.create_superuser("boss", password="pw"))
-    url = f"/meta/contacts/{contact.pk}/"
+    url = f"/channels/contacts/{contact.pk}/"
     with patch(SEND, return_value=(True, {"messages": [{"id": "wamid.o1"}]}, "")):
         client.post(url, {"text": "Hello from the team"})  # replying = taking over
     assert Thread.objects.get().human_mode

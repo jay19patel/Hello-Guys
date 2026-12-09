@@ -20,6 +20,11 @@ DEFAULT_WHISPER_MODEL = os.environ.get("HG_WHISPER_MODEL", "mlx-community/whispe
 
 # Voices the UI may pick (agent voices, language defaults, Creative Studio voiceovers).
 VOICE_CHOICES = [
+    ("en-US-AndrewMultilingualNeural", "English · Andrew (warm, natural male)"),
+    ("en-US-AvaMultilingualNeural", "English · Ava (expressive, natural female)"),
+    ("en-US-BrianMultilingualNeural", "English · Brian (approachable, sincere male)"),
+    ("en-US-EmmaMultilingualNeural", "English · Emma (clear, conversational female)"),
+    ("en-IN-NeerjaExpressiveNeural", "English (India) · Neerja Expressive (friendly female)"),
     ("en-IN-NeerjaNeural", "English (India) · Neerja, female"),
     ("en-IN-PrabhatNeural", "English (India) · Prabhat, male"),
     ("en-GB-SoniaNeural", "English (UK) · Sonia, female"),

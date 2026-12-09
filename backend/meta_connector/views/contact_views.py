@@ -11,7 +11,6 @@ from meta_connector.models import Contact, Message
 from core.roles import RoleRequiredMixin
 from meta_connector.services import SendError, send_message
 
-REPLY_WINDOW = timedelta(hours=24)  # Meta only allows free-form replies this long after the contact's last DM
 
 
 class ContactDetailView(RoleRequiredMixin, DetailView):
@@ -60,7 +59,7 @@ class ContactDetailView(RoleRequiredMixin, DetailView):
             return redirect('dashboard-contact', pk=pk)
 
         text = request.POST.get('text', '').strip()
-        max_len = 4096 if contact.platform == contact.platform_account.PLATFORM_WHATSAPP else 1000
+        max_len = contact.platform_account.channel.max_text
         if not text:
             messages.error(request, "Type a message first.")
         elif len(text) > max_len:
@@ -89,7 +88,8 @@ class ContactDetailView(RoleRequiredMixin, DetailView):
         )
         last_dm = (contact.messages.filter(direction=Message.DIRECTION_INCOMING)
                    .exclude(message_type__in=(Message.TYPE_COMMENT, Message.TYPE_REACTION)).order_by('-created_at').first())
-        window_closes = last_dm.created_at + REPLY_WINDOW if last_dm else None
+        hours = account.channel.reply_window_hours  # Meta: free-form replies only 24 h after the last DM; Telegram: none
+        window_closes = last_dm.created_at + timedelta(hours=hours) if last_dm and hours else None
         crm_customer = contact.crm_customers.first()
         from crm.models import Customer
         if apps.is_installed('hello_guy_ai'):

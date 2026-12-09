@@ -7,7 +7,7 @@
     <div class="flex flex-wrap items-end justify-between gap-3">
         <div>
             <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight">Webhook Logs</h1>
-            <p class="text-muted mt-0.5">Raw events Meta sent to your callback URL. If a message is missing in the inbox, look here first.</p>
+            <p class="text-muted mt-0.5">Raw events every channel sent us: Meta (WhatsApp, Instagram, Messenger), Telegram and any other connected channel. If a message is missing in the inbox, look here first.</p>
         </div>
         {% if failed_count %}
         <form method="post" action="{% url 'dashboard-webhooks' %}">{% csrf_token %}
@@ -17,17 +17,27 @@
         {% endif %}
     </div>
     {% include "dashboard/_activity_tabs.html" with tab="webhooks" %}
+    {% if channels %}
+    <nav class="flex flex-wrap gap-2" aria-label="Channels">
+        <a href="?{% if f.status %}status={{ f.status }}{% endif %}" class="pill border transition-colors {% if not f.platform %}bg-accent text-on-accent border-accent{% else %}bg-surface border-line text-muted hover:text-ink{% endif %}">All channels</a>
+        {% for key, ch, n, failed in channels %}
+        <a href="?platform={{ key }}{% if f.status %}&status={{ f.status }}{% endif %}" class="pill border transition-colors {% if f.platform == key %}bg-accent/10 text-accent border-accent{% else %}bg-surface border-line text-ink hover:border-accent{% endif %}">
+            <i class="{{ ch.icon }} {{ ch.color }}"></i> {{ ch.label }} <span class="text-muted tabular-nums">{{ n }}</span>{% if failed %} <span class="text-bad tabular-nums" title="Failed">· {{ failed }} failed</span>{% endif %}
+        </a>
+        {% endfor %}
+    </nav>
+    {% endif %}
 </header>
 
 <form method="get" class="card p-3 flex flex-wrap items-center gap-2" role="search">
     <div class="relative flex-1 min-w-[220px]">
         <i class="fa-solid fa-magnifying-glass text-muted text-[12.5px] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-        <input type="search" name="q" value="{{ f.q }}" placeholder="Search error message…" aria-label="Search webhook errors"
+        <input type="search" name="q" value="{{ f.q }}" placeholder="Search log #, error or text in the payload…" aria-label="Search webhooks"
                class="w-full h-9 pl-9 pr-3 rounded-xl border border-line bg-subtle/40 text-[13px] focus:outline-none focus:border-accent">
     </div>
-    <select name="platform" onchange="this.form.submit()" aria-label="Platform" class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] focus:outline-none focus:border-accent">
-        <option value="">All platforms</option>
-        {% for p in platforms %}<option value="{{ p }}" {% if f.platform == p %}selected{% endif %}>{{ p|title }}</option>{% endfor %}
+    <select name="platform" onchange="this.form.submit()" aria-label="Channel" class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] focus:outline-none focus:border-accent">
+        <option value="">All channels</option>
+        {% for key, ch, n, failed in channels %}<option value="{{ key }}" {% if f.platform == key %}selected{% endif %}>{{ ch.label }}</option>{% endfor %}
     </select>
     <select name="status" onchange="this.form.submit()" aria-label="Result" class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] focus:outline-none focus:border-accent">
         <option value="">Any result</option>
@@ -53,7 +63,8 @@
                 {% else %}
                 <span class="pill bg-warn/10 text-warn"><i class="fa-regular fa-clock text-[10px]"></i> Waiting</span>
                 {% endif %}
-                <span class="text-[13px] font-medium">{{ log.platform|default:"unknown"|title }}</span>
+                <span class="text-[13px] font-medium"><i class="{{ log.channel.icon }} {{ log.channel.color }}"></i> {{ log.channel.label }}</span>
+                {% if log.account_name %}<span class="text-[12.5px] text-muted">· {{ log.account_name }}</span>{% endif %}
                 <span class="text-[12.5px] text-muted" title="{{ log.created_at }}">{{ log.created_at|naturaltime }}</span>
                 {% if not log.processed %}
                 <form method="post" class="ml-auto">{% csrf_token %}
@@ -62,6 +73,7 @@
                 </form>
                 {% endif %}
             </div>
+            {% if log.summary %}<p class="text-[13.5px] text-ink break-words line-clamp-2">{{ log.summary }}</p>{% endif %}
             {% if log.error_message %}<p class="text-[12.5px] text-bad break-words">{{ log.error_message }}</p>{% endif %}
             <details>
                 <summary class="text-[12.5px] text-muted cursor-pointer select-none">Show payload</summary>
@@ -72,7 +84,7 @@
     </ul>
     {% include "components/_pagination.html" %}
     {% else %}
-    {% include "components/_empty_state.html" with icon="fa-satellite-dish" title="No webhooks received" subtitle="If Meta should be sending events, check the Callback URL and verify token in Meta Settings → Meta app." %}
+    {% include "components/_empty_state.html" with icon="fa-satellite-dish" title="No webhooks received" subtitle="No events match. For Meta, check the Callback URL and verify token in Channel Settings → Meta app; other channels register their webhook when the account is saved." %}
     {% endif %}
 </section>
 {% endblock %}

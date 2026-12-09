@@ -9,15 +9,21 @@
             AI Approval Queue
             {% if pending_count %}<span class="pill bg-warn/15 text-warn border border-warn/30">{{ pending_count }} pending</span>{% endif %}
         </h1>
-        <p class="text-muted mt-0.5">Review, edit, and approve AI-drafted replies before they are sent to Instagram or WhatsApp.</p>
+        <p class="text-muted mt-0.5">Review, edit, and approve AI-drafted replies before they are sent, on every channel (WhatsApp, Instagram, Telegram, …).</p>
+        {% if channels|length > 1 %}
+        <nav class="flex flex-wrap gap-2 mt-3" aria-label="Channels">
+            <a href="?status={{ status_filter }}" class="pill border transition-colors {% if not platform_filter %}bg-accent text-on-accent border-accent{% else %}bg-surface border-line text-muted hover:text-ink{% endif %}">All channels</a>
+            {% for key, ch in channels %}<a href="?status={{ status_filter }}&platform={{ key }}" class="pill border transition-colors {% if platform_filter == key %}bg-accent/10 text-accent border-accent{% else %}bg-surface border-line text-ink hover:border-accent{% endif %}"><i class="{{ ch.icon }} {{ ch.color }}"></i> {{ ch.label }}</a>{% endfor %}
+        </nav>
+        {% endif %}
     </div>
 
     <nav class="flex gap-1 bg-subtle border border-line rounded-xl p-1 text-[13px] font-medium self-start sm:self-auto" aria-label="Filter approvals">
-        <a href="?status=pending" class="h-8 px-3 rounded-lg flex items-center transition-colors {% if status_filter == 'pending' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Pending</a>
-        <a href="?status=approved" class="h-8 px-3 rounded-lg flex items-center transition-colors {% if status_filter == 'approved' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Approved</a>
-        <a href="?status=failed" class="h-8 px-3 rounded-lg flex items-center transition-colors {% if status_filter == 'failed' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Failed</a>
-        <a href="?status=rejected" class="h-8 px-3 rounded-lg flex items-center transition-colors {% if status_filter == 'rejected' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Rejected</a>
-        <a href="?status=all" class="h-8 px-3 rounded-lg flex items-center transition-colors {% if status_filter == 'all' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">All</a>
+        <a href="?status=pending{% if platform_filter %}&platform={{ platform_filter }}{% endif %}" class="h-8 px-3 rounded-lg flex items-center transition-colors {% if status_filter == 'pending' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Pending</a>
+        <a href="?status=approved{% if platform_filter %}&platform={{ platform_filter }}{% endif %}" class="h-8 px-3 rounded-lg flex items-center transition-colors {% if status_filter == 'approved' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Approved</a>
+        <a href="?status=failed{% if platform_filter %}&platform={{ platform_filter }}{% endif %}" class="h-8 px-3 rounded-lg flex items-center transition-colors {% if status_filter == 'failed' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Failed</a>
+        <a href="?status=rejected{% if platform_filter %}&platform={{ platform_filter }}{% endif %}" class="h-8 px-3 rounded-lg flex items-center transition-colors {% if status_filter == 'rejected' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Rejected</a>
+        <a href="?status=all{% if platform_filter %}&platform={{ platform_filter }}{% endif %}" class="h-8 px-3 rounded-lg flex items-center transition-colors {% if status_filter == 'all' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">All</a>
     </nav>
 </header>
 

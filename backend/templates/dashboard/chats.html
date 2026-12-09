@@ -6,7 +6,7 @@
 <header class="flex flex-col gap-3">
     <div>
         <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight">Chats</h1>
-        <p class="text-muted mt-0.5">WhatsApp and Instagram conversations. Each account's "AI replies" setting decides who answers; take over any chat to reply yourself. Website chats are in <a href="{% url 'conversations:website-chat' %}" class="text-accent hover:underline">AI → Website Chat</a>.</p>
+        <p class="text-muted mt-0.5">WhatsApp, Instagram and Telegram conversations. Each account's "AI replies" setting decides who answers; take over any chat to reply yourself. Website chats are in <a href="{% url 'conversations:website-chat' %}" class="text-accent hover:underline">AI → Website Chat</a>.</p>
     </div>
     <nav class="flex flex-wrap gap-1 bg-subtle border border-line rounded-xl p-1 text-[13px] font-medium self-start" aria-label="Show">
         {% with on="bg-surface text-ink shadow-soft font-semibold" off="text-muted hover:text-ink" %}

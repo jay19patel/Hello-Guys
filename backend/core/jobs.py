@@ -187,9 +187,9 @@ def describe_job(job: JobRunLog) -> dict[str, Any]:
             msg = Message.objects.filter(pk=int(first)).select_related("contact").first()
             if msg:
                 who = msg.contact.name or msg.contact.username or msg.contact.phone or msg.contact.platform_user_id
-                target_label, target_url = f"Message from {who}", f"/meta/contacts/{msg.contact_id}/"
+                target_label, target_url = f"Message from {who}", f"/channels/contacts/{msg.contact_id}/"
         elif job.job_name == "process_webhook" and first.isdigit():
-            target_label, target_url = f"Webhook log #{first}", f"/meta/webhooks/logs/?q={first}"
+            target_label, target_url = f"Webhook log #{first}", f"/channels/webhooks/logs/?q={first}"
         elif job.job_name == "ingest_document" and first.isdigit():
             target_label, target_url = f"Document #{first}", "/ai/knowledge/"
     except Exception:  # a broken link must never break the jobs page

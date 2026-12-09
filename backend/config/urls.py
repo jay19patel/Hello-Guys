@@ -1,12 +1,12 @@
 from django.contrib import admin
-from django.urls import path, include
+from django.urls import include, path, re_path
 from django.views.generic import RedirectView
 from django.contrib.auth import views as auth_views
 from rest_framework.authtoken.views import ObtainAuthToken
 from rest_framework.throttling import ScopedRateThrottle
 from meta_connector.views import (
     AccountDetailView, AccountFormView, ApprovalActionView, ApprovalQueueView, AutoDMRedirectView, ChatListView,
-    ContactDetailView, DashboardIndexView, MessageLogView, MetaAppView, SettingsView, WebhookActionsView,
+    ContactDetailView, ContactListView, DashboardIndexView, MessageLogView, MetaAppView, SettingsView, WebhookActionsView,
     WebhookLogView,
 )
 
@@ -21,25 +21,29 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/auth/token/', ThrottledObtainAuthToken.as_view(), name='api_token_auth'),
 
-    # Meta Inbox (/meta/)
-    path('meta/login/', auth_views.LoginView.as_view(template_name='dashboard/login.html', redirect_authenticated_user=True), name='dashboard-login'),
-    path('meta/logout/', auth_views.LogoutView.as_view(), name='dashboard-logout'),
-    path('meta/settings/', SettingsView.as_view(), name='dashboard-settings'),
-    path('meta/settings/app/', MetaAppView.as_view(), name='dashboard-meta-app'),
-    path('meta/settings/accounts/new/', AccountFormView.as_view(), name='dashboard-account-new'),
-    path('meta/settings/accounts/<int:pk>/edit/', AccountFormView.as_view(), name='dashboard-account-edit'),
-    path('meta/webhooks/', WebhookActionsView.as_view(), name='dashboard-webhooks'),
-    path('meta/webhooks/logs/', WebhookLogView.as_view(), name='dashboard-webhook-logs'),
-    path('meta/chats/', ChatListView.as_view(), name='dashboard-chats'),
-    path('meta/messages/', MessageLogView.as_view(), name='dashboard-messages'),
-    path('meta/auto-dm/', AutoDMRedirectView.as_view(), name='dashboard-autodm-rules'),  # moved into the Instagram account page
-    path('meta/auto-dm/logs/', AutoDMRedirectView.as_view(), {'logs': True}, name='dashboard-autodm-logs'),
-    path('meta/accounts/<int:pk>/', AccountDetailView.as_view(), name='dashboard-account'),
-    path('meta/insights/', RedirectView.as_view(pattern_name='dashboard', query_string=True), name='dashboard-insights'),
-    path('meta/contacts/<int:pk>/', ContactDetailView.as_view(), name='dashboard-contact'),
-    path('meta/approvals/', ApprovalQueueView.as_view(), name='dashboard-approvals'),
-    path('meta/approvals/<int:pk>/action/', ApprovalActionView.as_view(), name='dashboard-approval-action'),
-    path('meta/', DashboardIndexView.as_view(), name='dashboard'),
+    # Channels (/channels/): WhatsApp, Instagram, Messenger, Telegram and any provider in meta_connector.providers
+    path('channels/login/', auth_views.LoginView.as_view(template_name='dashboard/login.html', redirect_authenticated_user=True), name='dashboard-login'),
+    path('channels/logout/', auth_views.LogoutView.as_view(), name='dashboard-logout'),
+    path('channels/settings/', SettingsView.as_view(), name='dashboard-settings'),
+    path('channels/settings/app/', MetaAppView.as_view(), name='dashboard-meta-app'),
+    path('channels/settings/accounts/new/', AccountFormView.as_view(), name='dashboard-account-new'),
+    path('channels/settings/accounts/<int:pk>/edit/', AccountFormView.as_view(), name='dashboard-account-edit'),
+    path('channels/webhooks/', WebhookActionsView.as_view(), name='dashboard-webhooks'),
+    path('channels/webhooks/logs/', WebhookLogView.as_view(), name='dashboard-webhook-logs'),
+    path('channels/chats/', ChatListView.as_view(), name='dashboard-chats'),
+    path('channels/messages/', MessageLogView.as_view(), name='dashboard-messages'),
+    path('channels/auto-dm/', AutoDMRedirectView.as_view(), name='dashboard-autodm-rules'),  # moved into the Instagram account page
+    path('channels/auto-dm/logs/', AutoDMRedirectView.as_view(), {'logs': True}, name='dashboard-autodm-logs'),
+    path('channels/accounts/<int:pk>/', AccountDetailView.as_view(), name='dashboard-account'),
+    path('channels/insights/', RedirectView.as_view(pattern_name='dashboard', query_string=True), name='dashboard-insights'),
+    path('channels/contacts/', ContactListView.as_view(), name='dashboard-contacts'),
+    path('channels/contacts/<int:pk>/', ContactDetailView.as_view(), name='dashboard-contact'),
+    path('channels/approvals/', ApprovalQueueView.as_view(), name='dashboard-approvals'),
+    path('channels/approvals/<int:pk>/action/', ApprovalActionView.as_view(), name='dashboard-approval-action'),
+    path('channels/', DashboardIndexView.as_view(), name='dashboard'),
+    # Old /meta/... links and bookmarks (the webhook URLs under /api/meta/ never moved)
+    path('meta/', RedirectView.as_view(url='/channels/', permanent=False, query_string=True)),
+    re_path(r'^meta/(?P<rest>.*)$', RedirectView.as_view(url='/channels/%(rest)s', permanent=False, query_string=True)),
     path('dashboard/', RedirectView.as_view(pattern_name='dashboard', permanent=False)),
 
     # CMS Studio (/cms/)

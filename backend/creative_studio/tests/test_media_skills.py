@@ -21,7 +21,6 @@ PRODUCT = {"product": "LeadPilot", "scenes": [
     {"type": "hook", "text": "Leads waiting?", "sub": [], "voiceover": "v"},
     {"type": "feature", "text": "Replies in seconds", "sub": ["AI answers"], "voiceover": "v"},
     {"type": "cta", "text": "Try it", "sub": ["Book a demo"], "voiceover": "v"}]}
-PDF = {"title": "Guide", "sections": [{"heading": "Why", "body": "- One\n- Two"}, {"heading": "How", "body": "Text."}], "cta": "Call us"}
 
 
 def png(size=(1600, 1000), color="#4f46e5", mode="RGB") -> SimpleUploadedFile:
@@ -67,7 +66,9 @@ def test_skills_go_into_the_prompt_and_can_be_overridden():
 def test_slots_per_kind():
     assert [s["slot"] for s in image_slots(make("product", clean_script("product", PRODUCT)))] == ["scene-1", "logo"]
     assert [s["slot"] for s in image_slots(make("image", {}))] == ["photo", "logo"]
-    assert [s["slot"] for s in image_slots(make("pdf", clean_script("pdf", PDF), "a4"))] == ["logo", "section-0", "section-1"]
+    pack = {"beats": [{"say": "a", "title": "Your *app*", "visual": {"type": "device", "lines": ["App"]}},
+                      {"say": "b", "visual": {"type": "terminal", "lines": ["$ x"]}}, {"say": "c", "visual": {"type": "screens", "lines": ["A"]}}]}
+    assert [s["slot"] for s in image_slots(make("pack", clean_script("pack", pack), "landscape"))] == ["beat-0", "beat-2", "logo"]
 
 
 def test_upload_replace_and_reject_pictures(client, agent):
@@ -129,7 +130,7 @@ def test_video_mixes_music_and_sfx_and_shows_logo_and_screens(remotion, voice):
     assert "music.wav" in mix and "sidechaincompress" in mix  # then ducked under the voice
 
 
-def test_image_and_pdf_use_attached_pictures(remotion):
+def test_image_uses_attached_pictures(remotion):
     from PIL import Image
 
     img = make("image", {"headline": "Hello there", "subtext": "s", "cta": "Go", "image_prompt": ""}, "square")
@@ -141,23 +142,20 @@ def test_image_and_pdf_use_attached_pictures(remotion):
     assert timeline["scenes"][0]["background"]["image"] == "photo.png"  # the photo is behind the cover's words
     assert timeline["video"]["brand"]["avatar"] == "logo.png"
 
-    pdf = make("pdf", clean_script("pdf", PDF), "a4")
-    attach(pdf, "logo"), attach(pdf, "section-1", png((1600, 900)))
-    data, _ = render.render_pdf(pdf)
-    assert data.startswith(b"%PDF") and data.count(b"/Subtype /Image") >= 2
 
 
 def test_skills_page_admin_edits_agent_reads(client, agent, django_user_model):
     client.force_login(agent)
     url = reverse("creative_studio:skills")
     assert "SaaS product video" in client.get(url).content.decode()
-    assert client.post(url, {"kind": "pdf", "content": "x"}).status_code == 403
+    assert "Content pack" in client.get(url).content.decode()
+    assert client.post(url, {"kind": "pack", "content": "x"}).status_code == 403
     boss = django_user_model.objects.create_user("boss", "b@t.com", "pw", is_staff=True)
     set_role(boss, ADMIN)
     client.force_login(boss)
-    client.post(url, {"kind": "pdf", "content": "Use British spelling."})
-    assert skill_for("pdf") == "Use British spelling."
-    client.post(url, {"kind": "pdf", "action": "reset"})
+    client.post(url, {"kind": "pack", "content": "Use British spelling."})
+    assert skill_for("pack") == "Use British spelling."
+    client.post(url, {"kind": "pack", "action": "reset"})
     assert not StudioSkill.objects.exists()
 
 

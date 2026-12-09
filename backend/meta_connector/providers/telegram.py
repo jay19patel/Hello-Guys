@@ -84,6 +84,16 @@ def handle_update(account: PlatformAccount, payload: dict) -> Message | None:
     return message
 
 
+def describe(payload: dict) -> str:
+    """One readable line for the webhook log: "Riya: price please?" or the kind of update."""
+    msg = payload.get("message") or payload.get("edited_message") or {}
+    if not msg:
+        return next((k.replace("_", " ").capitalize() for k in payload if k != "update_id"), "Update")
+    who = (msg.get("from") or {}).get("first_name") or (msg.get("chat") or {}).get("title") or "?"
+    kind = next((k for k in ("photo", "voice", "video", "document", "sticker", "location", "contact") if k in msg), "message")
+    return f"{who}: {msg.get('text') or msg.get('caption') or f'[{kind}]'}"
+
+
 def send_text(account: PlatformAccount, to: str, text: str) -> tuple[bool, dict, str, str | None]:
     ok, data, error = _call(account, "sendMessage", chat_id=to, text=text[:MAX_TEXT])
     return ok, data, error, _external_id(account, to, data["message_id"]) if ok else None

@@ -16,7 +16,15 @@ def image_slots(asset: CreativeAsset) -> list[dict]:
     """The pictures this asset can use, with what each should show. "recommended" ones make a clear difference."""
     s = asset.script or {}
     slots = []
-    if asset.kind == CreativeAsset.Kind.PRODUCT:
+    if asset.kind == CreativeAsset.Kind.PACK:
+        for i, beat in enumerate(s.get("beats", [])):
+            if (beat.get("visual") or {}).get("type") in ("device", "screens"):
+                slots.append({"slot": f"beat-{i}", "label": f"Screenshot: {(beat.get('title') or beat.get('say', ''))[:80]}".replace("*", ""),
+                              "recommended": True, "hint": "Your real product screen, shown in the laptop / screen wall of this beat. "
+                              "Desktop browser, 16:10, at least 1600 px wide, no personal data."})
+        slots.append({"slot": "logo", "label": "Logo or profile picture", "recommended": False,
+                      "hint": "Square PNG. Shown on the follow card and the logo reveal."})
+    elif asset.kind == CreativeAsset.Kind.PRODUCT:
         for i, scene in enumerate(s.get("scenes", [])):
             if scene.get("type") == "feature" or scene.get("screen"):
                 slots.append({"slot": f"scene-{i}", "label": f"Screenshot: {scene.get('screen') or scene.get('voiceover', '')[:80]}",
@@ -31,11 +39,6 @@ def image_slots(asset: CreativeAsset) -> list[dict]:
         slots += [{"slot": "photo", "label": "Photo or screenshot", "recommended": True,
                    "hint": "The main picture behind the text. Keep the lower half calm: the headline goes there."},
                   {"slot": "logo", "label": "Logo", "recommended": False, "hint": "PNG with a transparent background, placed top-left."}]
-    elif asset.kind == CreativeAsset.Kind.PDF:
-        slots.append({"slot": "logo", "label": "Logo", "recommended": True, "hint": "PNG with a transparent background, shown on the cover."})
-        for i, section in enumerate(s.get("sections", [])):
-            slots.append({"slot": f"section-{i}", "label": f"Picture for “{section.get('heading', '')}”", "recommended": False,
-                          "hint": "Optional screenshot or photo placed under this heading. Landscape works best."})
     return slots
 
 

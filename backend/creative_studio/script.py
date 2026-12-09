@@ -10,7 +10,7 @@ from creative_studio.models import CreativeAsset
 MAX_SCENES = 10
 MIN_VIDEO_WORDS = 90  # ~2.5 spoken words a second: below this a "40-50 s" video comes out at 30 s or less
 # Kept from the last render so the same words get the same storyboard (render.py re-plans when the words change).
-VIDEO_STATE = ("story", "story_for", "story_screens", "voice_used")
+VIDEO_STATE = ("story", "story_for", "story_screens", "voice_used", "renderer_used")
 HIGHLIGHT = "Wrap the 1-2 most important words of each on-screen headline in *asterisks* (they are shown in the accent colour)."
 
 SHAPES = {
@@ -44,40 +44,32 @@ SHAPES = {
     ),
 }
 
-DOC_SHAPE = (
-    '{"title": "document title", "subtitle": "one line", '
-    '"meta": {"version": "1.0", "status": "Draft", "prepared_for": "", "prepared_by": ""}, '
-    '"abstract": "research papers only, 120-200 words", '
-    '"sections": [{"heading": "statement heading", "level": 1 or 2, "body": "paragraphs, or lines starting with - for bullets", '
-    '"table": {"columns": ["..."], "rows": [["...", "..."]]} or null}], '
-    '"references": ["only real sources given in the brief"], "cta": "closing next step (one-pager and proposal only)"}'
+PACK_STATE = ("slides_made", "voice_used")  # kept from the last render
+PACK_MIN_WORDS = 160
+PACK_SHAPE = (
+    '{"topic": "1-3 word topic label", "beats": [{"say": "narration, 1-3 short sentences", '
+    '"title": "on-screen headline, max 7 words, one *key* word in stars", '
+    '"visual": {"type": "one visual type", "lines": ["the visual written as lines"]}, '
+    '"short": true or false, "mood": "base|sky|dark"}], "caption": "post caption", "hashtags": ["#tag"]}'
 )
-DOC_GOALS = {
-    CreativeAsset.DocType.ONE_PAGER: "A 1-2 page marketing one-pager or brochure with 3-7 sections, written for a busy buyer.",
-    CreativeAsset.DocType.PROPOSAL: (
-        "A project proposal, 3-6 pages: Executive summary; Our understanding of your needs; Proposed solution; Scope "
-        "(in scope / out of scope as bullets); Deliverables and timeline (table: Phase, Duration, Deliverables); Team and approach; "
-        "Assumptions; Commercials only if the brief gives prices; Next steps."),
-    CreativeAsset.DocType.BRD: (
-        "A Business Requirements Document (BRD), formal and numbered: 1 Introduction (purpose, scope); 2 Business objectives "
-        "(table: ID BO-1.., Objective, Measure); 3 Stakeholders (table: Stakeholder, Role, Interest); 4 Current state and problems; "
-        "5 Business requirements (table: ID BR-01.., Requirement, Priority Must/Should/Could, Rationale; 8-20 rows); "
-        "6 Success metrics; 7 Assumptions and constraints; 8 Risks (table: Risk, Impact, Mitigation); 9 Glossary (table)."),
-    CreativeAsset.DocType.FRS: (
-        "A Functional Requirements Specification (FRS), formal and numbered: 1 Introduction; 2 System overview; 3 User roles "
-        "(table: Role, Description, Key permissions); 4 Functional requirements: one level-2 section per module, each with a table "
-        "(ID FR-01.., Requirement, Priority, Acceptance criteria); 5 Non-functional requirements (table: ID NFR-01.., Category, "
-        "Requirement); 6 Integrations; 7 Reports and data; 8 Assumptions and open questions."),
-    CreativeAsset.DocType.REQUIREMENTS: (
-        "A project requirements document / SRS: 1 Purpose and scope; 2 Stakeholders (table); 3 User stories (table: ID US-01.., "
-        "As a, I want, So that; 8-15 rows); 4 Functional requirements (table: ID, Requirement, Priority); 5 Non-functional "
-        "requirements; 6 Milestones (table: Milestone, Target, Owner); 7 Acceptance criteria; 8 Out of scope."),
-    CreativeAsset.DocType.RESEARCH: (
-        "A research paper / report: abstract (120-200 words); 1 Introduction (problem, why it matters, research question); "
-        "2 Background and related work; 3 Methodology; 4 Findings (use a table when there is data); 5 Discussion; "
-        "6 Conclusion and recommendations; references only from sources in the brief (never invent citations; if none, leave the "
-        "list empty). Neutral academic tone."),
-}
+
+
+def _pack_goal() -> str:
+    from creative_studio.explainer import VISUALS
+
+    kinds = "\n".join(f"- {k}: {label}. Lines: {how}" for k, (label, how) in VISUALS.items())
+    return (
+        "ONE script that becomes three things: a 1.5-3 minute long video (16:9), a 45-60 second short (9:16, made from the "
+        "beats marked short) and an Instagram carousel (one slide per beat that has a visual). Write 9-14 beats in this order: "
+        "a hook (a pain, a surprising fact or a bold question), the problem, why it happens, proof or a demo, the fix / the "
+        "product's answer (2-4 beats), a quick recap, and the call to action as the LAST beat (visual type comment). "
+        "say = what the narrator says, 1-3 short sentences, in the brief's language; all beats together 220-380 words. "
+        "title = the words on screen (max 7 words, not a copy of say). Mark 5-7 beats short: true, always the first and the "
+        "last, at most 140 words together. mood: dark for at most one dramatic beat, sky for at most two big reveal beats, "
+        "else base. Give most beats a visual that SHOWS what is said, from these types (use the line format exactly):\n"
+        f"{kinds}\n"
+        "Never invent numbers, prices, names or quotes the brief does not give: use number / grid only with real numbers."
+    )
 
 
 SKILLS_DIR = Path(__file__).resolve().parent / "skills"
@@ -106,8 +98,8 @@ def _brand() -> dict:
 
 def write_script(asset: CreativeAsset) -> dict:
     """Ask the default chat model for the asset's script and return it cleaned (raises on no model / bad answer)."""
-    if asset.kind == CreativeAsset.Kind.PDF:
-        shape, goal = DOC_SHAPE, DOC_GOALS.get(asset.doc_type, DOC_GOALS[CreativeAsset.DocType.ONE_PAGER])
+    if asset.kind == CreativeAsset.Kind.PACK:
+        shape, goal = PACK_SHAPE, _pack_goal()
     else:
         shape, goal = SHAPES[asset.kind]
     brand = _brand()
@@ -123,8 +115,10 @@ def write_script(asset: CreativeAsset) -> dict:
            if asset.feedback and asset.script else "")
         + f"Reply ONLY with JSON in this shape: {shape}"
     )
-    script = clean_script(asset.kind, complete_json(prompt, timeout=240 if asset.kind == CreativeAsset.Kind.PDF else 120,
-                                                    temperature=0.4 if asset.kind == CreativeAsset.Kind.PDF else 0.7))
+    pack = asset.kind == CreativeAsset.Kind.PACK
+    script = clean_script(asset.kind, complete_json(prompt, timeout=240 if pack else 120, temperature=0.6 if pack else 0.7))
+    if pack:
+        return _longer_pack(prompt, script)
     words = sum(len(x["voiceover"].split()) for x in script.get("scenes", []))
     if asset.kind in (CreativeAsset.Kind.VIDEO, CreativeAsset.Kind.PRODUCT) and words < MIN_VIDEO_WORDS:
         # small models write one short line per scene: a 20 s video. Ask once more, saying exactly what is wrong.
@@ -140,6 +134,25 @@ def write_script(asset: CreativeAsset) -> dict:
     return script
 
 
+def _pack_words(script: dict) -> int:
+    return sum(len(b["say"].split()) for b in script.get("beats", []))
+
+
+def _longer_pack(prompt: str, script: dict) -> dict:
+    """Small models write too few beats: ask once more, saying exactly what is wrong; keep the longer answer."""
+    words = _pack_words(script)
+    if words >= PACK_MIN_WORDS and len(script["beats"]) >= 8:
+        return script
+    retry = (f"{prompt}\nYour previous answer had only {len(script['beats'])} beats and {words} spoken words, far too short:\n"
+             f"<previous>\n{json.dumps(script, ensure_ascii=False)[:5000]}\n</previous>\n"
+             "Rewrite it with 10-13 beats and 240-360 spoken words in total. Keep the same JSON shape.")
+    try:
+        longer = clean_script(CreativeAsset.Kind.PACK, complete_json(retry, timeout=240, temperature=0.6))
+        return longer if _pack_words(longer) > words else script
+    except Exception:  # the short script is still a usable script
+        return script
+
+
 def _text(value, limit: int) -> str:
     return " ".join(str(value or "").split())[:limit]
 
@@ -147,6 +160,8 @@ def _text(value, limit: int) -> str:
 def clean_script(kind: str, data: dict) -> dict:
     """Keep only known keys, trim lengths, drop empty rows. Also used for scripts edited by hand."""
     tags = [_text(t, 40) for t in (data.get("hashtags") or []) if _text(t, 40)][:12]
+    if kind == CreativeAsset.Kind.PACK:
+        return _clean_pack(data, tags)
     if kind in (CreativeAsset.Kind.VIDEO, CreativeAsset.Kind.PRODUCT):
         product = kind == CreativeAsset.Kind.PRODUCT
         types = ("hook", "problem", "feature", "stat", "quote", "cta") if product else ("hook", "tension", "turn", "proof", "cta")
@@ -182,32 +197,31 @@ def clean_script(kind: str, data: dict) -> dict:
         slides[0]["type"] = "cover"
         return {"slides": slides, "cta": _text(data.get("cta"), 40), "image_prompt": _text(data.get("image_prompt"), 1000),
                 "caption": _text(data.get("caption"), 2200), "hashtags": tags}
-    sections = []
-    for raw in data.get("sections") or []:
+    raise ValueError(f"Unknown kind {kind!r}.")
+
+
+def _clean_pack(data: dict, tags: list[str]) -> dict:
+    from creative_studio.explainer import MOODS, VISUALS
+
+    beats = []
+    for raw in data.get("beats") or data.get("scenes") or []:
         if not isinstance(raw, dict):
             continue
-        heading = re.sub(r"^\s*\d+(\.\d+)*[.)]?\s+", "", _text(raw.get("heading"), 150))  # the renderer numbers sections
-        if re.fullmatch(r"(?i)document (information|control|details|history)", heading):
-            continue  # the title page already shows this
-        section = {"heading": heading, "level": 2 if str(raw.get("level")) == "2" else 1,
-                   "body": str(raw.get("body") or "").strip()[:5000]}
-        table = raw.get("table") if isinstance(raw.get("table"), dict) else None
-        if table and table.get("columns"):
-            columns = [_text(c, 40) for c in table["columns"]][:6]
-            rows = [[_text(cell, 300) for cell in row][:len(columns)] + [""] * max(0, len(columns) - len(row))
-                    for row in (table.get("rows") or []) if isinstance(row, list) and any(row)][:40]
-            if rows:
-                section["table"] = {"columns": columns, "rows": rows}
-        if section["heading"] or section["body"] or section.get("table"):
-            sections.append(section)
-    if not sections:
-        raise ValueError("The document has no sections.")
-    meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
-    return {"title": _text(data.get("title"), 150), "subtitle": _text(data.get("subtitle"), 200),
-            "meta": {k: _text(meta.get(k), 80) for k in ("version", "status", "prepared_for", "prepared_by")},
-            "abstract": str(data.get("abstract") or "").strip()[:3000], "sections": sections[:40],
-            "references": [_text(r, 400) for r in (data.get("references") or []) if _text(r, 400)][:30],
-            "cta": _text(data.get("cta"), 300)}
+        visual = raw.get("visual") if isinstance(raw.get("visual"), dict) else {}
+        vtype = str(visual.get("type") or raw.get("visual_type") or "none").strip().lower()
+        lines = visual.get("lines") if visual else raw.get("visual_lines")
+        if isinstance(lines, str):
+            lines = lines.splitlines()
+        beat = {"say": _text(raw.get("say") or raw.get("voiceover"), 400), "title": _text(raw.get("title"), 90),
+                "visual": {"type": vtype if vtype in VISUALS else "none",
+                           "lines": [_text(x, 140) for x in (lines or []) if _text(x, 140)][:12]},
+                "short": raw.get("short") in (True, "true", "on", "1", 1), "mood": raw.get("mood") if raw.get("mood") in MOODS else "base"}
+        if beat["say"] or beat["title"]:
+            beats.append(beat)
+    if not beats:
+        raise ValueError("The script has no beats.")
+    out = {"topic": _text(data.get("topic"), 40), "beats": beats[:16], "caption": _text(data.get("caption"), 2200), "hashtags": tags}
+    return out | {k: data[k] for k in PACK_STATE if data.get(k)}
 
 
 def normalized(asset: CreativeAsset) -> dict:

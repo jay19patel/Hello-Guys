@@ -7,7 +7,7 @@ from django.views import View
 from django.views.generic import ListView
 
 from core.safety import safe_next
-from meta_connector.models import PendingAIReply, PlatformAccount
+from meta_connector.models import PendingAIReply
 from core.roles import AGENT, RoleRequiredMixin
 from meta_connector.services import SendError, send_message
 
@@ -15,8 +15,6 @@ from meta_connector.services import SendError, send_message
 logger = logging.getLogger(__name__)
 
 # Platform text limits (IG/Messenger 1000, WhatsApp 4096).
-MAX_REPLY_CHARS = {PlatformAccount.PLATFORM_WHATSAPP: 4096}
-DEFAULT_MAX_REPLY_CHARS = 1000
 
 
 class ApprovalQueueView(RoleRequiredMixin, ListView):
@@ -31,11 +29,17 @@ class ApprovalQueueView(RoleRequiredMixin, ListView):
         qs = PendingAIReply.objects.select_related('contact', 'platform_account', 'trigger_message', 'reviewed_by')
         if status != 'all':
             qs = qs.filter(status=status)
+        if platform := self.request.GET.get('platform', '').strip():
+            qs = qs.filter(platform_account__platform=platform)
         return qs
 
     def get_context_data(self, **kwargs):
+        from meta_connector.views.log_views import channel_choices
+
         ctx = super().get_context_data(**kwargs)
         ctx['status_filter'] = self.request.GET.get('status', PendingAIReply.STATUS_PENDING)
+        ctx['platform_filter'] = self.request.GET.get('platform', '').strip()
+        ctx['channels'] = channel_choices(PendingAIReply.objects.values_list('platform_account__platform', flat=True).distinct())
         ctx['pending_count'] = PendingAIReply.objects.filter(status=PendingAIReply.STATUS_PENDING).count()
         return ctx
 
@@ -71,9 +75,9 @@ class ApprovalActionView(RoleRequiredMixin, View):
             if not text:
                 messages.error(request, "Reply text cannot be empty.")
                 return redirect(next_url)
-            limit = MAX_REPLY_CHARS.get(item.platform_account.platform, DEFAULT_MAX_REPLY_CHARS)
+            limit = item.platform_account.channel.max_text
             if len(text) > limit:
-                messages.error(request, f"Reply is too long for {item.platform_account.get_platform_display()} ({len(text)}/{limit} characters).")
+                messages.error(request, f"Reply is too long for {item.platform_account.channel.label} ({len(text)}/{limit} characters).")
                 return redirect(next_url)
             # Recover stale 'sending' rows older than 5 minutes before CAS claim.
             stale_cutoff = timezone.now() - timezone.timedelta(minutes=5)

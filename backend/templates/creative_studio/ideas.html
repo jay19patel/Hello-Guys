@@ -65,10 +65,9 @@
                 <div class="flex flex-wrap items-end gap-2">
                     <div class="field"><label for="ik-{{ idea.pk }}" class="caps">Make it as</label>
                         <select id="ik-{{ idea.pk }}" name="kind" x-model="kind">{% for v, l in kinds %}<option value="{{ v }}" {% if v == idea.kind %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-                    <div class="field" x-show="kind === 'pdf'" x-cloak><label for="id-{{ idea.pk }}" class="caps">Document</label>
-                        <select id="id-{{ idea.pk }}" name="doc_type">{% for v, l in doc_types %}<option value="{{ v }}">{{ l|truncatechars:26 }}</option>{% endfor %}</select></div>
-                    <div class="field" x-show="kind !== 'pdf'"><label for="if-{{ idea.pk }}" class="caps">Size</label>
-                        <select id="if-{{ idea.pk }}" name="format">{% for v, l in formats %}{% if v != 'a4' %}<option value="{{ v }}" {% if v == idea.format %}selected{% endif %}>{{ l|truncatechars:22 }}</option>{% endif %}{% endfor %}</select></div>
+                    <div class="field" x-show="kind !== 'pack'"><label for="if-{{ idea.pk }}" class="caps">Size</label>
+                        <select id="if-{{ idea.pk }}" name="format">{% for v, l in formats %}<option value="{{ v }}" {% if v == idea.format %}selected{% endif %}>{{ l|truncatechars:22 }}</option>{% endfor %}</select></div>
+                    <p class="text-[12px] text-muted self-center" x-show="kind === 'pack'" x-cloak>Long video + short + carousel</p>
                     <button type="button" class="btn btn-ghost btn-sm h-9" @click="open = !open"><i class="fa-solid fa-pen text-[11px]"></i> <span x-text="open ? 'Hide' : 'Edit'">Edit</span></button>
                     <span class="flex-1"></span>
                     <button name="action" value="reject" class="btn btn-ghost btn-sm h-9" formnovalidate onclick="return confirm('Reject this idea?')">Reject</button>

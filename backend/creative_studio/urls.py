@@ -13,7 +13,6 @@ urlpatterns = [
     path("<int:pk>/image/<str:slot>/", views.AssetImageView.as_view(), name="image"),
     path("<int:pk>/slide/<int:n>/", views.SlideView.as_view(), name="slide"),
     path("<int:pk>/thumb/", views.ThumbView.as_view(), name="thumb"),
-    path("<int:pk>/carousel.pdf", views.CarouselPdfView.as_view(), name="carousel-pdf"),
     path("music/", views.MusicView.as_view(), name="music"),
     path("music/<str:pk>/file/", views.MusicFileView.as_view(), name="music-file"),
     path("voices/", views.VoicesView.as_view(), name="voices"),

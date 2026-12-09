@@ -85,7 +85,7 @@
         <div class="min-w-0">
             <h2 id="ai-title" class="font-display font-semibold text-[15px]">Setting: AI replies {% if account.ai_auto_reply %}<span class="text-accent">on</span>{% else %}<span class="text-muted">off</span>{% endif %}</h2>
             <p class="text-[13px] text-muted">
-                {% if not account.ai_auto_reply %}New messages wait for your team in <a href="{% url 'dashboard-chats' %}?show=waiting" class="text-accent hover:underline">Meta → Chats → Waiting</a>.
+                {% if not account.ai_auto_reply %}New messages wait for your team in <a href="{% url 'dashboard-chats' %}?show=waiting" class="text-accent hover:underline">Channels → Chats → Waiting</a>.
                 {% elif account.ai_require_approval %}The AI drafts each reply; it is sent after someone approves it in <a href="{% url 'dashboard-approvals' %}" class="text-accent hover:underline">AI Approvals</a>.
                 {% else %}The AI answers new messages, collects name, email and mobile, and creates CRM leads. Asking for a person moves the chat to the CRM Inbox.{% endif %}
             </p>

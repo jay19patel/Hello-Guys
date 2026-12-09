@@ -4,7 +4,7 @@ from django.utils.translation import gettext_lazy as _
 
 class WebhookLog(models.Model):
     """
-    Audit log for every incoming webhook payload from Meta for debugging and replay.
+    Audit log for every incoming webhook payload (Meta and the other channels) for debugging and replay.
     """
     platform = models.CharField(max_length=50, blank=True, default='', db_index=True)
     payload = models.JSONField(default=dict, blank=True)
@@ -17,6 +17,12 @@ class WebhookLog(models.Model):
         verbose_name = _('Webhook Log')
         verbose_name_plural = _('Webhook Logs')
         ordering = ['-created_at']
+
+    @property
+    def channel(self):
+        from meta_connector.providers import channel
+
+        return channel(self.platform)
 
     def __str__(self):
         status = "Processed" if self.processed else "Pending/Failed"

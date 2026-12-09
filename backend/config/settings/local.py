@@ -11,6 +11,7 @@ CORS_ALLOWED_ORIGINS += ['http://localhost:3000', 'http://127.0.0.1:3000']
 
 # ngrok tunnels for testing Meta webhooks / the dashboard over HTTPS
 CSRF_TRUSTED_ORIGINS += ['https://*.ngrok-free.dev', 'https://*.ngrok-free.app', 'https://*.ngrok.io']
+NGROK_DOMAIN = env('NGROK_DOMAIN', default='')  # run.sh tunnels it; Telegram webhooks need this public https host
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')  # so the Callback URL shows https://
 
 # Simple SQLite Database

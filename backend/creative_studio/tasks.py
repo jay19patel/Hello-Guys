@@ -11,7 +11,7 @@ from django.utils import timezone
 from hello_guy_ai.tasks import actors as _broker  # noqa: F401  installs the Redis broker (tests keep their StubBroker)
 from creative_studio.media import image_slots
 from creative_studio.models import ContentIdea, CreativeAsset
-from creative_studio.render import RENDERERS, RenderError, _seconds
+from creative_studio.render import RENDERERS, RenderError, _seconds, render_pack
 from creative_studio.research import research_ideas
 from creative_studio.script import write_script
 
@@ -45,35 +45,51 @@ def missing_pictures(asset: CreativeAsset) -> list[dict]:
     return [s for s in image_slots(asset) if s["recommended"] and s["slot"] not in have]
 
 
+def _queue(asset: CreativeAsset, job: str, actor) -> None:
+    """Mark the asset Queued and send the job. If the queue (Redis) cannot be reached, say so: a "Queued" asset
+    with no job behind it would wait forever."""
+    asset.status, asset.queued_for, asset.error = CreativeAsset.Status.QUEUED, job, ""
+    asset.save(update_fields=["status", "queued_for", "error", "updated_at"])
+    try:
+        actor.send(asset.pk)
+    except Exception as exc:
+        logger.exception("Could not queue %s for asset %s", job, asset.pk)
+        _fail(asset, f"Could not reach the job queue (Redis), so nothing was started: {exc}. Check that Redis and the "
+                     "worker are running, then try again.")
+
+
 def queue_script(asset: CreativeAsset) -> None:
     """Put "write the script" in the worker queue (status Queued until the worker starts it)."""
-    asset.status, asset.queued_for, asset.error = CreativeAsset.Status.QUEUED, "script", ""
-    asset.save(update_fields=["status", "queued_for", "error", "updated_at"])
-    write_script_task.send(asset.pk)
+    _queue(asset, "script", write_script_task)
 
 
 def queue_render(asset: CreativeAsset) -> None:
-    asset.status, asset.queued_for, asset.error = CreativeAsset.Status.QUEUED, "render", ""
-    asset.save(update_fields=["status", "queued_for", "error", "updated_at"])
-    render_task.send(asset.pk)
+    _queue(asset, "render", render_task)
+
+
+def queue_again(asset: CreativeAsset) -> None:
+    """Restart a stuck job: the same step it was waiting for (the script when there is none yet)."""
+    if not asset.stuck:
+        raise ValueError("it is still working; wait until it finishes.")
+    if asset.status == CreativeAsset.Status.RENDERING or (asset.queued_for == "render" and asset.script):
+        queue_render(asset)
+    else:
+        queue_script(asset)
 
 
 # ---- the review pipeline: idea → approved → script → render → review → approved / rework ------------------
 
-def approve_idea(idea: ContentIdea, user, *, kind: str, fmt: str, title: str = "", angle: str = "",
-                 doc_type: str = CreativeAsset.DocType.ONE_PAGER) -> CreativeAsset:
+def approve_idea(idea: ContentIdea, user, *, kind: str, fmt: str, title: str = "", angle: str = "") -> CreativeAsset:
     """Queue the content for an idea. Script and render then run by themselves and end in "Review pending"."""
     if idea.status != ContentIdea.Status.PENDING:
         raise ValueError("This idea was already reviewed.")
     kind = kind if kind in CreativeAsset.Kind.values else idea.kind
-    fmt = CreativeAsset.Format.A4 if kind == CreativeAsset.Kind.PDF else (
-        fmt if fmt in ("story", "portrait", "square", "landscape") else
+    fmt = CreativeAsset.Format.LANDSCAPE if kind == CreativeAsset.Kind.PACK else fmt if fmt in ("story", "portrait", "square", "landscape") else (
         CreativeAsset.Format.PORTRAIT if kind == CreativeAsset.Kind.IMAGE else CreativeAsset.Format.STORY)
     idea.title, idea.angle = (title.strip()[:200] or idea.title), (angle.strip()[:2000] or idea.angle)
     sources = "\n".join(f"- {s['title']} ({s['url']})" for s in idea.sources)
     brief = idea.angle + (f"\n\nWhy now: {idea.why}" if idea.why else "") + (f"\n\nInspired by:\n{sources}" if sources else "")
     asset = CreativeAsset.objects.create(kind=kind, format=fmt, title=idea.title, brief=brief[:4000], autopilot=True,
-                                         doc_type=doc_type if doc_type in CreativeAsset.DocType.values else "one_pager",
                                          created_by=user)
     idea.status, idea.asset, idea.reviewed_by, idea.reviewed_at = ContentIdea.Status.APPROVED, asset, user, timezone.now()
     idea.save()
@@ -130,21 +146,33 @@ def run_render(asset_id: int) -> None:
     asset = CreativeAsset.objects.get(pk=asset_id)
     asset.status, asset.queued_for = CreativeAsset.Status.RENDERING, ""
     asset.save(update_fields=["status", "queued_for", "updated_at"])
+    name = re.sub(r"[^a-z0-9]+", "-", asset.title.lower()).strip("-")[:60] or "asset"
     try:
-        data, ext = RENDERERS[asset.kind](asset)
+        if asset.kind == CreativeAsset.Kind.PACK:
+            outputs, meta = render_pack(asset)
+        else:
+            outputs, meta = {"long": RENDERERS[asset.kind](asset)}, {}
     except RenderError as exc:
         return _fail(asset, str(exc))
     except Exception as exc:
         logger.exception("Render of asset %s failed", asset_id)
         return _fail(asset, f"Rendering failed: {exc}")
-    asset.output.delete(save=False)  # replace the previous render
-    name = re.sub(r"[^a-z0-9]+", "-", asset.title.lower()).strip("-")[:60] or "asset"
-    asset.output.save(f"{name}-{asset.pk}.{ext}", ContentFile(data), save=False)
+    for part, field in (("long", asset.output), ("short", asset.short_output), ("images", asset.images_output)):
+        if part in outputs or asset.kind == CreativeAsset.Kind.PACK:
+            field.delete(save=False)  # replace the previous render; a part switched off loses its old file
+        if part in outputs:
+            data, ext = outputs[part]
+            suffix = f"-{part}" if asset.kind == CreativeAsset.Kind.PACK else ""
+            field.save(f"{name}-{asset.pk}{suffix}.{ext}", ContentFile(data), save=False)
+    if meta:
+        asset.script = {**asset.script, **meta}
     asset.status, asset.error = CreativeAsset.Status.DONE, ""
-    asset.duration = _seconds(Path(asset.output.path)) if asset.is_video else None
+    video = asset.preview_video
+    asset.duration = _seconds(Path(video.path)) if video else None
     if asset.autopilot:
         asset.review = CreativeAsset.Review.PENDING
-    asset.save(update_fields=["output", "status", "error", "review", "duration", "updated_at"])
+    asset.save(update_fields=["output", "short_output", "images_output", "script", "status", "error", "review", "duration",
+                              "updated_at"])
     if asset.autopilot:
         _tell(asset, f"Ready for review: {asset.title}", "Approve it, or ask for a rework with your notes.")
 
@@ -160,6 +188,6 @@ def write_script_task(asset_id: int) -> None:
     run_script(asset_id)
 
 
-@dramatiq.actor(queue_name=QUEUE, max_retries=0, time_limit=25 * 60 * 1000)
+@dramatiq.actor(queue_name=QUEUE, max_retries=0, time_limit=60 * 60 * 1000)  # a pack renders up to three videos
 def render_task(asset_id: int) -> None:
     run_render(asset_id)

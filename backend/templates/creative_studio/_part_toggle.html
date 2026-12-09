@@ -1,0 +1,8 @@
+{# A pack part switch (long video / short / images). with: name icon label sub on #}
+<label class="cursor-pointer">
+    <input type="checkbox" name="{{ name }}" value="on" class="peer sr-only" {% if on %}checked{% endif %}>
+    <span class="flex items-center gap-3 h-14 pl-3 pr-4 rounded-xl border border-line text-muted peer-checked:border-accent peer-checked:bg-accent/5 peer-checked:text-ink peer-focus-visible:ring-2 peer-focus-visible:ring-accent transition-colors">
+        <i class="fa-solid {{ icon }} w-5 text-center text-[15px]" aria-hidden="true"></i>
+        <span class="flex flex-col leading-tight"><span class="text-[13.5px] font-semibold">{{ label }}</span><span class="text-[11.5px] text-muted">{{ sub }}</span></span>
+    </span>
+</label>

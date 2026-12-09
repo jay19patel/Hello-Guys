@@ -39,6 +39,12 @@ QUIET_DB = -45.0  # below this a 20 ms window is silence or a murmur
 LEAD_S, TAIL_S = 0.06, 0.1  # kept before the first sound and after the last word of each sentence
 # Chatterbox Multilingual's languages that Creative Studio writes in; Gujarati is not one of them (Edge speaks it).
 CHATTERBOX_LANGS = {"en", "hi"}
+# Best built-in Edge neural voices for video storytelling when no custom cloned voice or AI setting overrides them.
+STUDIO_DEFAULT_VOICES = {
+    "en": "en-US-AndrewMultilingualNeural",
+    "hi": "hi-IN-SwaraNeural",
+    "gu": "gu-IN-DhwaniNeural",
+}
 
 Heard = list[tuple[str, float, float]]  # (word, start, end) as the recogniser heard them
 
@@ -244,9 +250,13 @@ def _edge(texts: list[str], voice: str, work: Path) -> list[bytes]:
 
 def resolve_voice(voice: str, text: str) -> tuple[str, object]:
     """("chatterbox", StudioVoice | None) or ("edge", voice id) for an asset's voice setting and its words. Blank means
-    the default "My voice" when there is one, else the Edge voice for the language. A Chatterbox voice falls back to
-    Edge when the server is not running or the language is one Chatterbox does not speak."""
+    the default "My voice" when there is one, else an explicit AI-Settings voice, else the best built-in Studio voice
+    (Andrew Multilingual for English, Swara for Hindi, Dhwani for Gujarati). A Chatterbox voice falls back to Edge when
+    the server is not running or the language is one Chatterbox does not speak."""
+    import os
+
     from creative_studio.models import StudioVoice
+    from hello_guy_ai.models import AIConfig
     from hello_guy_ai.services.voice import detect_voice
 
     lang = language_of(text)
@@ -261,6 +271,14 @@ def resolve_voice(voice: str, text: str) -> tuple[str, object]:
     if wants_chatterbox:
         log.warning("Chatterbox is not running or does not speak %s: using the Edge voice", lang)
         voice = ""
+    if not voice:
+        cfg = AIConfig.get_solo()
+        explicit = {
+            "en": cfg.tts_voice_en or os.environ.get("HG_TTS_ENGLISH_VOICE", ""),
+            "hi": cfg.tts_voice_hi or os.environ.get("HG_TTS_HINDI_VOICE", ""),
+            "gu": cfg.tts_voice_gu or os.environ.get("HG_TTS_GUJARATI_VOICE", ""),
+        }.get(lang, "")
+        return "edge", explicit or STUDIO_DEFAULT_VOICES[lang]
     return "edge", detect_voice(text, voice)
 
 

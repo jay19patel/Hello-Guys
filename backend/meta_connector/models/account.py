@@ -102,26 +102,19 @@ class PlatformAccount(models.Model):
     TOKEN_WARN_DAYS = 7
 
     @property
+    def channel(self):
+        """This account's Channel (label, icon, colour, text limit, reply window) from meta_connector.providers."""
+        from meta_connector.providers import channel
+
+        return channel(self.platform)
+
+    @property
     def platform_icon(self) -> str:
-        """FontAwesome icon class for this platform."""
-        icons = {
-            self.PLATFORM_WHATSAPP: 'fa-brands fa-whatsapp',
-            self.PLATFORM_INSTAGRAM: 'fa-brands fa-instagram',
-            self.PLATFORM_FACEBOOK: 'fa-brands fa-facebook-messenger',
-            self.PLATFORM_TELEGRAM: 'fa-brands fa-telegram',
-        }
-        return icons.get(self.platform, 'fa-solid fa-comments')
+        return self.channel.icon
 
     @property
     def platform_color_class(self) -> str:
-        """CSS branding color class for this platform."""
-        colors = {
-            self.PLATFORM_WHATSAPP: 'text-wa',
-            self.PLATFORM_INSTAGRAM: 'text-ig',
-            self.PLATFORM_FACEBOOK: 'text-[#0084FF]',
-            self.PLATFORM_TELEGRAM: 'text-[#229ED9]',
-        }
-        return colors.get(self.platform, 'text-accent')
+        return self.channel.color
 
     @property
     def token_deadline(self):

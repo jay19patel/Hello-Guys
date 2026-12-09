@@ -51,7 +51,7 @@ APP_SCOPES = [
     ("crm", "CRM"),
     ("pms", "Projects (PMS)"),
     ("cms", "CMS Studio"),
-    ("meta_connector", "Meta"),
+    ("meta_connector", "Channels"),
     ("google_workspace", "Google Workspace"),
     ("hello_guy_ai", "Hello Guy AI"),
 ]

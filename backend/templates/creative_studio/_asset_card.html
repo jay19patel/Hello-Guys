@@ -1,29 +1,19 @@
 {# Gallery card: a real preview (video frame, first slide, document page) with a type badge, so the kind is obvious. with: a #}
 <a href="{% url 'creative_studio:asset' a.pk %}" class="card overflow-hidden flex flex-col hover:border-accent transition-colors h-full group">
     <div class="relative aspect-[4/3] bg-[#0b1020] flex items-center justify-center overflow-hidden">
-        {% if a.output and a.is_video %}
+        {% if a.preview_video %}
             <img src="{% url 'creative_studio:thumb' a.pk %}?v={{ a.updated_at|date:'U' }}" alt="" class="h-full w-auto max-w-full object-contain" loading="lazy">
             <span class="absolute inset-0 flex items-center justify-center" aria-hidden="true">
                 <span class="w-14 h-14 rounded-full bg-white/90 text-[#0b1020] flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform"><i class="fa-solid fa-play ml-1"></i></span>
             </span>
             {% if a.duration_label %}<span class="absolute bottom-2 right-2 pill bg-black/70 text-white text-[11.5px] tabular-nums">{{ a.duration_label }}</span>{% endif %}
-        {% elif a.output and a.kind == 'image' %}
+        {% elif a.images_output or a.output and a.kind == 'image' %}
             {% if a.slide_count > 1 %}
             <span class="absolute h-[78%] aspect-[4/5] rounded-lg bg-white/10 translate-x-5 -rotate-3" aria-hidden="true"></span>
             <span class="absolute h-[78%] aspect-[4/5] rounded-lg bg-white/20 translate-x-2.5 -rotate-1" aria-hidden="true"></span>
             {% endif %}
             <img src="{% url 'creative_studio:thumb' a.pk %}?v={{ a.updated_at|date:'U' }}" alt="" class="relative h-[82%] w-auto rounded-lg shadow-xl" loading="lazy">
             {% if a.slide_count > 1 %}<span class="absolute bottom-2 right-2 pill bg-black/70 text-white text-[11.5px]"><i class="fa-regular fa-clone text-[10px]"></i> {{ a.slide_count }} slides</span>{% endif %}
-        {% elif a.output and a.kind == 'pdf' %}
-            <span class="relative h-[84%] aspect-[1/1.414] rounded-md bg-white shadow-xl overflow-hidden flex flex-col" aria-hidden="true">
-                <span class="h-[16%] bg-accent"></span>
-                <span class="px-[9%] pt-[9%] flex flex-col gap-[5%] flex-1">
-                    <span class="text-[7px] font-bold tracking-wider text-sky-500 uppercase leading-tight">{{ a.get_doc_type_display|truncatechars:28 }}</span>
-                    <span class="text-[10px] font-extrabold text-slate-800 leading-tight line-clamp-3">{{ a.script.title|default:a.title }}</span>
-                    <span class="h-[3px] w-[80%] rounded bg-slate-200"></span><span class="h-[3px] w-[95%] rounded bg-slate-200"></span><span class="h-[3px] w-[70%] rounded bg-slate-200"></span>
-                    {% if a.doc_type != 'one_pager' %}<span class="mt-1 h-[10%] w-full rounded-sm bg-accent/80"></span><span class="h-[3px] w-[90%] rounded bg-slate-200"></span>{% endif %}
-                </span>
-            </span>
         {% else %}
             <span class="flex flex-col items-center gap-2 text-white/60 text-[12px]">
                 <i class="{% include 'creative_studio/_kind_icon.html' with kind=a.kind %} text-[30px]" aria-hidden="true"></i>
@@ -31,7 +21,7 @@
             </span>
         {% endif %}
         <span class="absolute top-2 left-2 pill text-[11.5px] font-semibold text-white shadow
-            {% if a.kind == 'video' %}bg-rose-500{% elif a.kind == 'product' %}bg-violet-600{% elif a.kind == 'image' %}bg-sky-600{% else %}bg-amber-600{% endif %}">
+            {% if a.kind == 'video' %}bg-rose-500{% elif a.kind == 'product' %}bg-violet-600{% elif a.kind == 'image' %}bg-sky-600{% else %}bg-indigo-600{% endif %}">
             <i class="{% include 'creative_studio/_kind_icon.html' with kind=a.kind %} text-[10px]" aria-hidden="true"></i> {{ a.type_label }}
         </span>
     </div>
@@ -41,9 +31,10 @@
             {% if a.review and not a.busy %}{% include "creative_studio/_review.html" with asset=a %}{% else %}{% include "creative_studio/_status.html" with asset=a %}{% endif %}
         </div>
         <span class="text-[12px] text-muted">
-            {% if a.is_video %}{{ a.get_format_display|cut:" (Reels, Shorts, Stories)"|cut:" (YouTube, LinkedIn)"|cut:" (feed post)" }}{% if a.duration_label %} · {{ a.duration_label }}{% endif %}
+            {% if a.is_pack %}{{ a.parts|join:" + "|capfirst }}{% if a.duration_label %} · {{ a.duration_label }}{% endif %}{% if a.slide_count %} · {{ a.slide_count }} slides{% endif %}
+            {% elif a.is_video %}{{ a.get_format_display|cut:" (Reels, Shorts, Stories)"|cut:" (YouTube, LinkedIn)"|cut:" (feed post)" }}{% if a.duration_label %} · {{ a.duration_label }}{% endif %}
             {% elif a.kind == 'image' %}{{ a.slide_count }} slide{{ a.slide_count|pluralize }} · {{ a.get_format_display|cut:" (posters, carousels)"|cut:" (feed post)"|cut:" (Reels, Shorts, Stories)" }}
-            {% else %}{{ a.get_doc_type_display }}{% endif %} · {{ a.created_at|timesince }} ago
+            {% endif %} · {{ a.created_at|timesince }} ago
         </span>
     </div>
 </a>

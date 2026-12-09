@@ -25,4 +25,6 @@ db.sqlite3
 # Media, Playwright browser profile & logs
 backend/media/
 playwright_google_profile/
+hyperframes/node_modules/
+remotion/node_modules/
 *.log

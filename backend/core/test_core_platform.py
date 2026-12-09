@@ -164,7 +164,7 @@ def test_module_specific_quick_add(client, django_user_model):
     assert "New Project" in pms_html
 
     meta_html = client.get(reverse("dashboard")).content.decode()
-    assert "Meta Inbox · Quick Add" in meta_html
+    assert "Channels · Quick Add" in meta_html
     assert "AI Approvals" in meta_html
 
     ai_html = client.get(reverse("hello_guy_ai_analytics")).content.decode()

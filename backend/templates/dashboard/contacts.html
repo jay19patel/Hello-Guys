@@ -1,0 +1,70 @@
+{% extends "dashboard/base.html" %}
+{% load humanize %}
+{% block title %}Contacts · Hello Guys{% endblock %}
+
+{% block content %}
+<header class="flex flex-col gap-1">
+    <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight">Contacts <span class="text-muted font-normal text-[18px]">· {{ total }}</span></h1>
+    <p class="text-muted">Everyone who messaged any connected channel (WhatsApp, Instagram, Telegram, …), latest conversation first. Open one to read the chat and reply.</p>
+</header>
+
+<form method="get" class="card p-3 flex flex-wrap items-center gap-2" role="search">
+    <div class="relative flex-1 min-w-[220px]">
+        <i class="fa-solid fa-magnifying-glass text-muted text-[12.5px] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input type="search" name="q" value="{{ f.q }}" placeholder="Search name, @username, phone or email…" aria-label="Search contacts"
+               class="w-full h-9 pl-9 pr-3 rounded-xl border border-line bg-subtle/40 text-[13px] focus:outline-none focus:border-accent">
+    </div>
+    <select name="platform" onchange="this.form.submit()" aria-label="Channel" class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] focus:outline-none focus:border-accent">
+        <option value="">All channels</option>
+        {% for key, ch in channels %}<option value="{{ key }}" {% if f.platform == key %}selected{% endif %}>{{ ch.label }}</option>{% endfor %}
+    </select>
+    <select name="account" onchange="this.form.submit()" aria-label="Account" class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] focus:outline-none focus:border-accent">
+        <option value="">All accounts</option>
+        {% for acc in accounts %}<option value="{{ acc.pk }}" {% if f.account == acc.pk|stringformat:"d" %}selected{% endif %}>{{ acc.display_name }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-ghost btn-sm h-9">Search</button>
+    {% if f.q or f.account or f.platform %}<a href="{% url 'dashboard-contacts' %}" class="btn btn-ghost btn-sm h-9">Clear</a>{% endif %}
+</form>
+
+<section class="card overflow-hidden">
+    {% if rows %}
+    <div class="overflow-x-auto">
+        <table class="w-full text-left text-[13.5px]">
+            <thead>
+                <tr class="table-head border-b border-line">
+                    <th class="px-5">Contact</th><th>Phone / email</th><th>Account</th><th class="text-right">Messages</th><th class="pr-5">Last message</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-line">
+                {% for c in rows %}
+                <tr class="hover:bg-subtle/40 transition-colors">
+                    <td class="cell px-5">
+                        <a href="{% url 'dashboard-contact' c.pk %}" class="flex items-center gap-3 group">
+                            {% if c.profile_pic_url %}<img src="{{ c.profile_pic_url }}" alt="" class="w-9 h-9 rounded-full object-cover shrink-0" loading="lazy" referrerpolicy="no-referrer">
+                            {% else %}<span class="w-9 h-9 rounded-full bg-accent/10 text-accent font-semibold text-[12.5px] flex items-center justify-center shrink-0" aria-hidden="true">{{ c.get_avatar_initials }}</span>{% endif %}
+                            <span class="min-w-0">
+                                <span class="block font-semibold group-hover:text-accent truncate">{{ c.name|default:c.username|default:c.phone|default:c.platform_user_id }}</span>
+                                {% if c.username %}<span class="block text-[12px] text-muted">@{{ c.username }}</span>{% endif %}
+                            </span>
+                            {% if c.is_blocked %}<span class="pill bg-bad/10 text-bad">Blocked</span>{% endif %}
+                        </a>
+                    </td>
+                    <td class="cell text-[12.5px]">
+                        {% if c.phone %}<div>{{ c.phone }}</div>{% endif %}
+                        {% if c.email %}<div class="text-muted">{{ c.email }}</div>{% endif %}
+                        {% if not c.phone and not c.email %}<span class="text-muted">—</span>{% endif %}
+                    </td>
+                    <td class="cell whitespace-nowrap"><i class="{{ c.platform_account.platform_icon }} {{ c.platform_account.platform_color_class }}"></i> {{ c.platform_account.display_name }}</td>
+                    <td class="cell text-right tabular-nums">{{ c.message_count }}</td>
+                    <td class="cell pr-5 whitespace-nowrap text-muted text-[12.5px]" {% if c.last_message_at %}title="{{ c.last_message_at }}"{% endif %}>{{ c.last_message_at|naturaltime|default:"—" }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "components/_pagination.html" %}
+    {% else %}
+    {% include "components/_empty_state.html" with icon="fa-address-book" title="No contacts" subtitle="People show up here when they message a connected channel. Check the filters." %}
+    {% endif %}
+</section>
+{% endblock %}

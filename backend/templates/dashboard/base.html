@@ -3,7 +3,7 @@
 
 {% block sidebar_brand %}
 <a href="{% url 'dashboard' %}" class="flex items-center gap-2.5">
-    <span class="w-8 h-8 rounded-xl bg-accent text-on-accent flex items-center justify-center shadow-soft"><i class="fa-brands fa-meta"></i></span>
+    <span class="w-8 h-8 rounded-xl bg-accent text-on-accent flex items-center justify-center shadow-soft"><i class="fa-solid fa-tower-broadcast"></i></span>
     <span class="font-display font-bold text-[15px] text-ink">Hello Guys</span>
 </a>
 {% endblock %}
@@ -12,7 +12,7 @@
 
 {% block sidebar_nav %}
 {% with url_name=request.resolver_match.url_name current_pk=request.resolver_match.kwargs.pk %}
-<div class="caps px-3 pt-1 pb-1">Meta Inbox</div>
+<div class="caps px-3 pt-1 pb-1">Channels</div>
 <a href="{% url 'dashboard' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'dashboard' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
     <i class="fa-solid fa-chart-simple w-4 text-center shrink-0"></i> Overview
 </a>
@@ -27,6 +27,9 @@
 <a href="{% url 'dashboard-chats' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'dashboard-chats' or url_name == 'dashboard-contact' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
     <i class="fa-regular fa-comments w-4 text-center shrink-0"></i> Chats by contact
     {% if chats_waiting %}<span class="ml-auto pill bg-bad/15 text-bad">{{ chats_waiting }}</span>{% endif %}
+</a>
+<a href="{% url 'dashboard-contacts' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'dashboard-contacts' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
+    <i class="fa-regular fa-address-book w-4 text-center shrink-0"></i> Contacts
 </a>
 <div class="caps px-3 pt-4 pb-1">Activity</div>
 <a href="{% url 'dashboard-messages' %}" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if url_name == 'dashboard-messages' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}">
@@ -70,7 +73,7 @@
 
 {% block user_role_label %}{{ dashboard_role|default:"No role" }}{% endblock %}
 
-{% block quick_add_label %}Meta Inbox · Quick Add{% endblock %}
+{% block quick_add_label %}Channels · Quick Add{% endblock %}
 {% block quick_add_items %}
 <a href="{% url 'dashboard' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-chart-simple w-4 text-accent"></i> Inbox &amp; Contacts</a>
 <a href="{% url 'dashboard-approvals' %}" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-wand-magic-sparkles w-4 text-warn"></i> AI Approvals</a>

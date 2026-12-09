@@ -110,3 +110,13 @@ class TelegramSettingsTests(TestCase):
         hook = setup.call_args.args[1]
         self.assertTrue(hook.endswith(f'/api/meta/hooks/telegram/{acc.pk}/'))
         self.assertContains(resp, 'Connected as @acme_bot.')
+
+    def test_dashboard_on_http_registers_the_ngrok_https_hook(self):
+        self.client.force_login(User.objects.create_superuser('boss', password='pw'))
+        with self.settings(NGROK_DOMAIN='acme.ngrok-free.dev'), \
+                patch.object(telegram, 'setup', return_value=(True, '')) as setup, \
+                patch.object(telegram, 'verify', return_value=('ok', 'Connected.')):
+            self.client.post(reverse('dashboard-account-new'), {
+                'platform': 'telegram', 'display_name': 'Bot', 'raw_access_token': '123:ABC', 'is_active': 'on'})
+        acc = PlatformAccount.objects.get(platform='telegram')
+        self.assertEqual(setup.call_args.args[1], f'https://acme.ngrok-free.dev/api/meta/hooks/telegram/{acc.pk}/')

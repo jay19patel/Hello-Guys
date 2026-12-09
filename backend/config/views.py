@@ -97,7 +97,7 @@ class HubPortalView(RoleRequiredMixin, TemplateView):
                 **accounts,
                 'contacts_count': Contact.objects.count(),
                 'pending_approvals': pending_approvals,
-                'url': '/meta/',
+                'url': '/channels/',
             },
             studio_module={
                 'assets_count': CreativeAsset.objects.count(),

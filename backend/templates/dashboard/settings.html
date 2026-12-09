@@ -4,7 +4,7 @@
 {% block content %}
 <header class="flex flex-col gap-1">
     <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight">Settings</h1>
-    <p class="text-muted">Your Meta app, its webhook and the accounts connected to it. Team &amp; roles are in <a href="{% url 'core:users' %}" class="text-accent hover:underline">Core → Users</a>.</p>
+    <p class="text-muted">Every channel you talk to customers on: the Meta app (WhatsApp, Instagram, Messenger) with its webhook, other channels such as Telegram, and the accounts connected to them. Team &amp; roles are in <a href="{% url 'core:users' %}" class="text-accent hover:underline">Core → Users</a>.</p>
 </header>
 
 <!-- Webhook -->
@@ -47,11 +47,31 @@
     </div>
 </section>
 
+<!-- Available channels (from meta_connector.providers.CHANNELS: a new provider shows up here by itself) -->
+<section class="grid lg:grid-cols-[240px_1fr] gap-4 lg:gap-10 border-t border-line pt-[var(--section-gap)]" aria-labelledby="channels-title">
+    <div class="flex flex-col gap-2">
+        <h2 id="channels-title" class="font-display text-[16px] font-semibold">Available channels</h2>
+        <p class="text-[13.5px] text-muted">What you can connect. Developers add a new platform as one provider file: see <code class="text-[12px]">meta_connector/providers/README.md</code>.</p>
+    </div>
+    <ul class="grid sm:grid-cols-2 gap-3">
+        {% for ch in channels %}
+        <li class="card p-4 flex items-start gap-3">
+            <i class="{{ ch.icon }} {{ ch.color }} text-[22px] mt-0.5 w-6 text-center"></i>
+            <div class="min-w-0 flex flex-col gap-1">
+                <span class="font-semibold text-ink">{{ ch.label }}</span>
+                <span class="text-[12.5px] text-muted">{% if ch.meta %}Through your Meta app: access token + ID{% else %}Own provider: paste the token, the webhook is registered for you{% endif %} · up to {{ ch.max_text }} characters{% if ch.reply_window_hours %} · replies within {{ ch.reply_window_hours }} h{% endif %}</span>
+                <code class="text-[11.5px] text-muted break-all">{{ ch.webhook_path }}</code>
+            </div>
+        </li>
+        {% endfor %}
+    </ul>
+</section>
+
 <!-- Accounts -->
 <section class="grid lg:grid-cols-[240px_1fr] gap-4 lg:gap-10 border-t border-line pt-[var(--section-gap)]" aria-labelledby="accounts-title">
     <div class="flex flex-col gap-2">
         <h2 id="accounts-title" class="font-display text-[16px] font-semibold">Connected accounts</h2>
-        <p class="text-[13.5px] text-muted">WhatsApp numbers and Instagram accounts. Tokens are checked with Meta every 12 hours.</p>
+        <p class="text-[13.5px] text-muted">WhatsApp numbers, Instagram accounts, Telegram bots and any other channel below. Meta tokens are checked every 12 hours.</p>
         <a href="{% url 'dashboard-account-new' %}" class="btn btn-primary btn-sm self-start"><i class="fa-solid fa-plus"></i> Connect account</a>
     </div>
 

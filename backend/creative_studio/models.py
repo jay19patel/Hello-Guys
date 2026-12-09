@@ -1,32 +1,31 @@
-"""Creative Studio: an idea becomes a script (LLM), then a short video (Remotion + voice), an image or a PDF."""
+"""Creative Studio: an idea becomes a script (LLM), then a content pack (long video + short + carousel from one script),
+a short video, a SaaS product video or a poster carousel."""
+
+from datetime import timedelta
 
 from django.conf import settings
 from django.db import models
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
+from django.utils import timezone
 
 
 class CreativeAsset(models.Model):
     class Kind(models.TextChoices):
+        PACK = "pack", "Content pack"
         VIDEO = "video", "Short video"
         PRODUCT = "product", "SaaS product video"
         IMAGE = "image", "Image"
-        PDF = "pdf", "PDF"
 
     class Format(models.TextChoices):
         STORY = "story", "Vertical 9:16 (Reels, Shorts, Stories)"
         PORTRAIT = "portrait", "Portrait 4:5 (posters, carousels)"
         SQUARE = "square", "Square 1:1 (feed post)"
         LANDSCAPE = "landscape", "Landscape 16:9 (YouTube, LinkedIn)"
-        A4 = "a4", "A4 document"
 
-    class DocType(models.TextChoices):
-        ONE_PAGER = "one_pager", "One-pager / brochure"
-        PROPOSAL = "proposal", "Project proposal"
-        BRD = "brd", "BRD (business requirements)"
-        FRS = "frs", "FRS (functional requirements)"
-        REQUIREMENTS = "requirements", "Project requirements / SRS"
-        RESEARCH = "research", "Research paper / report"
+    class Theme(models.TextChoices):
+        LIGHT = "light", "Light: airy gradient, white cards, serif accents"
+        DARK = "dark", "Dark: black tech explainer, blue accents"
 
     class Status(models.TextChoices):
         QUEUED = "queued", "Queued"
@@ -42,6 +41,11 @@ class CreativeAsset(models.Model):
         APPROVED = "approved", "Approved"
         REWORK = "rework", "Rework requested"
 
+    class Renderer(models.TextChoices):
+        BOTH = "both", "HyperFrames + Remotion (Best)"
+        HYPERFRAMES = "hyperframes", "HyperFrames (HTML + GSAP)"
+        REMOTION = "remotion", "Remotion (React Kinetic)"
+
     SIZES = {Format.STORY: (1080, 1920), Format.PORTRAIT: (1080, 1350), Format.SQUARE: (1080, 1080), Format.LANDSCAPE: (1920, 1080)}
 
     kind = models.CharField(max_length=10, choices=Kind.choices, db_index=True)
@@ -49,9 +53,17 @@ class CreativeAsset(models.Model):
     title = models.CharField(max_length=200)
     brief = models.TextField(max_length=4000, help_text="What it is about, who it is for, the tone, the call to action")
     voice = models.CharField(max_length=64, blank=True, help_text="Video voiceover. Blank: picked from the script's language")
-    doc_type = models.CharField(max_length=16, choices=DocType.choices, default=DocType.ONE_PAGER, help_text="PDFs only")
+    renderer = models.CharField(max_length=16, choices=Renderer.choices, default=Renderer.BOTH,
+                                help_text="Videos: render with HyperFrames + Remotion together, HyperFrames only, or Remotion only")
+    # Content packs: one script, up to three outputs. `output` holds the long video; each part can be switched off.
+    make_long = models.BooleanField(default=True, help_text="Packs: make the long video (16:9)")
+    make_short = models.BooleanField(default=True, help_text="Packs: make the short (9:16)")
+    make_images = models.BooleanField(default=True, help_text="Packs: make the carousel images (4:5)")
+    theme = models.CharField(max_length=8, choices=Theme.choices, default=Theme.LIGHT, help_text="Packs: the look")
+    short_output = models.FileField(upload_to="creative_studio/%Y/%m/", blank=True)
+    images_output = models.FileField(upload_to="creative_studio/%Y/%m/", blank=True, help_text="ZIP of the carousel PNGs")
     script = models.JSONField(default=dict, blank=True)
-    status = models.CharField(max_length=12, choices=Status.choices, default=Status.QUEUED, db_index=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT, db_index=True)  # "queued" only once a job is sent
     queued_for = models.CharField(max_length=8, blank=True, help_text="script | render: the job waiting in the worker queue")
     output = models.FileField(upload_to="creative_studio/%Y/%m/", blank=True)
     duration = models.FloatField(null=True, blank=True, help_text="Seconds, for videos")
@@ -80,16 +92,38 @@ class CreativeAsset(models.Model):
         return self.kind in (self.Kind.VIDEO, self.Kind.PRODUCT)
 
     @property
+    def is_pack(self) -> bool:
+        return self.kind == self.Kind.PACK
+
+    @property
     def slide_count(self) -> int:
+        if self.is_pack:
+            return int((self.script or {}).get("slides_made") or 0)
         return len((self.script or {}).get("slides") or []) or (1 if self.kind == self.Kind.IMAGE else 0)
+
+    @property
+    def parts(self) -> list[str]:
+        """The pack outputs switched on, in order: long, short, images."""
+        return [p for p, on in (("long", self.make_long), ("short", self.make_short), ("images", self.make_images)) if on]
+
+    @property
+    def preview_video(self):
+        """The file the gallery card takes a frame from: the video itself, or a pack's long video, else its short."""
+        if self.is_pack:
+            return self.output or self.short_output or None
+        return self.output if self.is_video else None
+
+    @property
+    def has_output(self) -> bool:
+        return bool(self.output or self.short_output or self.images_output)
 
     @property
     def type_label(self) -> str:
         """What it is, in words a reviewer understands at a glance."""
         if self.kind == self.Kind.IMAGE:
             return "Poster carousel" if self.slide_count > 1 else "Poster"
-        if self.kind == self.Kind.PDF:
-            return "PDF · " + self.get_doc_type_display().split(" (")[0]
+        if self.is_pack:
+            return "Content pack"
         return self.get_kind_display()
 
     @property
@@ -99,6 +133,23 @@ class CreativeAsset(models.Model):
     @property
     def busy(self) -> bool:
         return self.status in (self.Status.QUEUED, self.Status.SCRIPTING, self.Status.RENDERING)
+
+    # A job older than this is not running any more: the worker restarted or died (actor time limits: 5 / 60 minutes).
+    STUCK_AFTER = {"queued": timedelta(minutes=10), "scripting": timedelta(minutes=7), "rendering": timedelta(minutes=65)}
+
+    @property
+    def stuck(self) -> bool:
+        """Busy on paper, but no worker will finish it: never sent to the queue, or older than its time limit. A queued
+        job only counts as stuck when nothing else is being made (a long queue is not a stuck one)."""
+        if not self.busy:
+            return False
+        if self.status == self.Status.QUEUED and not self.queued_for:
+            return True
+        if timezone.now() - self.updated_at < self.STUCK_AFTER[self.status]:
+            return False
+        if self.status == self.Status.QUEUED:
+            return not CreativeAsset.objects.filter(status__in=[self.Status.SCRIPTING, self.Status.RENDERING]).exists()
+        return True
 
     @property
     def stage(self) -> str:
@@ -221,5 +272,8 @@ class StudioSkill(models.Model):
 @receiver(post_delete, sender=StudioVoice)
 def _remove_file(sender, instance, **kwargs):
     # A signal, not delete(): bulk/admin deletes skip Model.delete() and would leave files behind.
-    field = instance.output if sender is CreativeAsset else instance.sample if sender is StudioVoice else instance.file
-    field.delete(save=False)
+    if sender is CreativeAsset:
+        for field in (instance.output, instance.short_output, instance.images_output):
+            field.delete(save=False)
+        return
+    (instance.sample if sender is StudioVoice else instance.file).delete(save=False)

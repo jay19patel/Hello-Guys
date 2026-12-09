@@ -7,7 +7,7 @@
         <span class="text-[12px] text-muted">{% if production_busy %}<i class="fa-solid fa-circle-notch fa-spin"></i> Updating live{% else %}All done{% endif %}</span>
     </div>
     {% if production_stalled %}
-    <p class="px-5 py-2.5 text-[13px] bg-warn/10 text-ink border-b border-line" role="alert"><i class="fa-solid fa-triangle-exclamation text-warn"></i> Nothing has started for 5+ minutes. Is the worker running? (<code>docker compose ps worker</code>)</p>
+    <p class="px-5 py-2.5 text-[13px] bg-warn/10 text-ink border-b border-line" role="alert"><i class="fa-solid fa-triangle-exclamation text-warn"></i> Nothing has started for 5+ minutes. Is the worker running? (<code>docker compose ps worker-heavy</code>)</p>
     {% endif %}
     <ul class="divide-y divide-line">
         {% for a in production %}
@@ -18,7 +18,7 @@
             <span class="text-[12px] w-full sm:w-auto sm:text-right {% if a.stage == 'failed' %}text-bad{% else %}text-muted{% endif %}">
                 {% if a.status == 'queued' %}Queued · #{{ a.position }} in line for the {% if a.queued_for == 'script' %}script{% else %}render{% endif %}
                 {% elif a.status == 'scripting' %}Writing the script…
-                {% elif a.status == 'rendering' %}{% if a.kind == 'video' or a.kind == 'product' %}Recording voice &amp; rendering…{% else %}Rendering…{% endif %}
+                {% elif a.status == 'rendering' %}{% if a.kind == 'video' or a.kind == 'product' or a.kind == 'pack' %}Recording voice &amp; rendering…{% else %}Rendering…{% endif %}
                 {% elif a.stage == 'review' %}<a href="{% url 'creative_studio:asset' a.pk %}" class="text-accent font-semibold hover:underline">Ready for your review →</a>
                 {% elif a.stage == 'edit' %}<a href="{% url 'creative_studio:asset' a.pk %}#pictures" class="text-warn font-semibold hover:underline">Waiting for your screenshots →</a>
                 {% elif a.stage == 'failed' %}Failed · {{ a.error|truncatechars:70 }}

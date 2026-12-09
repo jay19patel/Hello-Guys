@@ -104,7 +104,7 @@ if [ "$MODE" = "docker" ]; then
     }
   fi
   echo "✓ Docker running"
-  echo "▶ Starting Docker Compose stack (web, worker, scheduler, redis, livekit, livekit-agent)…"
+  echo "▶ Starting Docker Compose stack (web, worker-fast, worker-heavy, scheduler, redis, livekit, livekit-agent)…"
   echo "✓ Open http://127.0.0.1:$PORT/ai/meeting/  (Ctrl+C to stop everything)"
   docker compose up --build
   exit 0
@@ -119,10 +119,14 @@ if ! redis-cli ping >/dev/null 2>&1; then
 fi
 echo "✓ Redis running"
 
-# Creative Studio videos need the Remotion project's packages (one-time).
+# Creative Studio videos need both Remotion and HyperFrames packages (one-time).
 if [ ! -d "$ROOT/remotion/node_modules" ] && command -v npm >/dev/null; then
   echo "▶ Installing Remotion (Creative Studio videos)…"
   (cd "$ROOT/remotion" && npm ci --no-audit --no-fund) || echo "! Remotion install failed: videos will not render"
+fi
+if [ ! -d "$ROOT/hyperframes/node_modules" ] && command -v npm >/dev/null; then
+  echo "▶ Installing HyperFrames (Creative Studio videos)…"
+  (cd "$ROOT/hyperframes" && npm ci --no-audit --no-fund) || echo "! HyperFrames install failed: HyperFrames renders will fail"
 fi
 
 cd "$ROOT/backend"
@@ -131,8 +135,11 @@ cd "$ROOT/backend"
 
 WATCH=()
 if "$PY" -c "import watchdog" 2>/dev/null; then WATCH=(--watch .); fi
-DJANGO_SETTINGS_MODULE="${DJANGO_SETTINGS_MODULE:-config.settings}" "$ROOT/.venv/bin/dramatiq" hello_guy_ai.tasks.worker creative_studio.tasks --processes 1 --threads 4 ${WATCH[@]+"${WATCH[@]}"} 2>&1 | sed -l 's/^/[worker] /' &
+# Two pools (same as docker-compose.yml): long renders never block chat replies or webhooks.
+DJANGO_SETTINGS_MODULE="${DJANGO_SETTINGS_MODULE:-config.settings}" "$ROOT/.venv/bin/dramatiq" hello_guy_ai.tasks.worker creative_studio.tasks -Q hello_guy_ai_chat meta_webhooks hello_guy_ai_triggers hello_guy_ai_ingest --processes 1 --threads 8 ${WATCH[@]+"${WATCH[@]}"} 2>&1 | sed -l 's/^/[worker-fast] /' &
 W=$!
+DJANGO_SETTINGS_MODULE="${DJANGO_SETTINGS_MODULE:-config.settings}" "$ROOT/.venv/bin/dramatiq" hello_guy_ai.tasks.worker creative_studio.tasks -Q creative_studio --processes 1 --threads 2 ${WATCH[@]+"${WATCH[@]}"} 2>&1 | sed -l 's/^/[worker-heavy] /' &
+H=$!
 "$PY" manage.py hello_guy_scheduler 2>&1 | sed -l 's/^/[scheduler] /' &
 S=$!
 "$PY" manage.py runserver "$PORT" 2>&1 | sed -l 's/^/[web] /' &
@@ -141,5 +148,5 @@ R=$!
 G=$!
 
 echo "✓ Open http://127.0.0.1:$PORT/admin/  (Ctrl+C to stop)"
-while kill -0 $W 2>/dev/null && kill -0 $S 2>/dev/null && kill -0 $R 2>/dev/null && kill -0 $G 2>/dev/null; do sleep 2; done
+while kill -0 $W 2>/dev/null && kill -0 $H 2>/dev/null && kill -0 $S 2>/dev/null && kill -0 $R 2>/dev/null && kill -0 $G 2>/dev/null; do sleep 2; done
 echo "✗ A process exited, stopping the rest."

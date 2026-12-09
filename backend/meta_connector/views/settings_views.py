@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -8,7 +9,7 @@ from core.safety import redirect_next
 from meta_connector.forms import MetaConfigForm, PlatformAccountForm
 from meta_connector.models import MetaConfig, PlatformAccount
 from core.roles import ADMIN, RoleRequiredMixin
-from meta_connector.providers import get_provider
+from meta_connector.providers import CHANNELS, get_provider
 from meta_connector.services.maintenance import retry_webhooks
 from meta_connector.services.token_service import TokenService
 
@@ -43,6 +44,7 @@ class SettingsView(RoleRequiredMixin, View):
             'config': MetaConfig.get_solo(),
             'accounts': PlatformAccount.objects.all(),
             'webhook_url': request.build_absolute_uri(reverse('meta_connector:meta-webhook')),
+            'channels': CHANNELS.values(),
         })
 
     def post(self, request):
@@ -71,6 +73,7 @@ class MetaAppView(RoleRequiredMixin, View):
             'config': config,
             'form': form or MetaConfigForm(instance=config),
             'webhook_url': request.build_absolute_uri(reverse('meta_connector:meta-webhook')),
+            'channels': CHANNELS.values(),
         })
 
     def post(self, request):
@@ -114,7 +117,10 @@ class AccountFormView(RoleRequiredMixin, View):
         saved = form.save()
         messages.success(request, f"Account '{saved.display_name}' saved. {form.token_note}".strip())
         if (provider := get_provider(saved.platform)) and saved.is_active:
-            hook = request.build_absolute_uri(reverse('meta_connector:provider-webhook', args=[saved.platform, saved.pk]))
+            path = reverse('meta_connector:provider-webhook', args=[saved.platform, saved.pk])
+            # Telegram refuses http:// hooks, so a dashboard opened at http://127.0.0.1 registers the ngrok tunnel.
+            tunnel = getattr(settings, 'NGROK_DOMAIN', '')
+            hook = f"https://{tunnel}{path}" if tunnel and not request.is_secure() else request.build_absolute_uri(path)
             ok, error = provider.setup(saved, hook)
             if not ok:
                 messages.error(request, f"{error} The channel needs a public https:// address to reach this server.")

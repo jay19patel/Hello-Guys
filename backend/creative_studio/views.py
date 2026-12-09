@@ -24,8 +24,9 @@ from core.safety import ActionsMixin, int_or
 from hello_guy_ai.services.voice import VOICE_CHOICES
 from creative_studio.media import check_image, check_music, image_slots, images_by_slot, voice_sample
 from creative_studio.models import AssetImage, ContentIdea, CreativeAsset, MusicTrack, StudioSkill, StudioVoice
-from creative_studio.script import VIDEO_STATE, builtin_skill, clean_script, normalized
-from creative_studio.tasks import approve_idea, queue_render, queue_script, request_rework, research_task
+from creative_studio.explainer import MOODS, VISUALS
+from creative_studio.script import PACK_STATE, VIDEO_STATE, builtin_skill, clean_script, normalized
+from creative_studio.tasks import approve_idea, queue_again, queue_render, queue_script, request_rework, research_task
 
 EXTRA_ROWS = 2  # empty scene/section rows offered when editing a script
 PRODUCT_SCENE_TYPES = [("hook", "Hook"), ("problem", "Problem"), ("feature", "Feature + screenshot"), ("stat", "Big number"),
@@ -34,14 +35,18 @@ BEATS = [("hook", "Hook"), ("tension", "Tension"), ("turn", "Turn"), ("proof", "
 
 
 def voice_choices() -> dict:
-    """The voices a video can speak in, for _voice_select.html: your cloned voices first (Chatterbox), then the
-    Microsoft Edge voices. "values" is what a submitted form may choose."""
+    """The voices a video can speak in, for _voice_select.html: any cloned voices first (Chatterbox), then the
+    Microsoft Edge neural voices. "values" is what a submitted form may choose."""
     own = [(f"clone:{v.pk}", f"{v.name}{' (default)' if v.is_default else ''}") for v in StudioVoice.objects.all()]
-    groups = [("My voices · Chatterbox", own + [("chatterbox", "Chatterbox's own voice")]),
-              ("Microsoft Edge", list(VOICE_CHOICES))]
+    groups = [("Microsoft Edge (Recommended)", list(VOICE_CHOICES))]
+    if own:
+        groups.insert(0, ("My voices · Chatterbox", own + [("chatterbox", "Chatterbox's own voice")]))
+    else:
+        groups.append(("Chatterbox", [("chatterbox", "Chatterbox's own voice")]))
     default = next((name for v, name in own if name.endswith("(default)")), "")
     return {"groups": groups, "values": {v for _, opts in groups for v, _ in opts} | {""},
-            "auto": f"{default.removesuffix(' (default)')} (your default voice)" if default else "picked from the language"}
+            "auto": f"{default.removesuffix(' (default)')} (your default voice)" if default
+            else "Andrew · warm natural narrator (auto by language)"}
 
 
 STALL_AFTER = timedelta(minutes=5)
@@ -110,7 +115,8 @@ class AssetListView(StudioView, ListView):
         "product": ("SaaS product videos", "Explainers for a software product: hook, problem, features with an app mockup, proof, call to action.",
                     "No product videos yet", "Pick “SaaS product video” on Everything and describe the product."),
         "image": ("Images", "", "No images yet", "Write a brief on Everything, or approve an image idea."),
-        "pdf": ("PDFs", "", "No PDFs yet", "Write a brief on Everything, or approve a PDF idea."),
+        "pack": ("Content packs", "One script, three outputs: a long video, a short and a carousel, in one matching look.",
+                 "No content packs yet", "Pick “Content pack” on Everything and write a brief."),
     }
 
     def get_context_data(self, **kwargs):
@@ -121,8 +127,9 @@ class AssetListView(StudioView, ListView):
         return super().get_context_data(
             **production_context(),
             kind_chips=[(k, label, counts.get(k, 0)) for k, label in CreativeAsset.Kind.choices], total_count=sum(counts.values()),
-            view=view, filtered=bool(view or g.get("q")), doc_types=CreativeAsset.DocType.choices,
+            view=view, filtered=bool(view or g.get("q")), themes=CreativeAsset.Theme.choices,
             kinds=CreativeAsset.Kind.choices, formats=CreativeAsset.Format.choices, voices=voice_choices(),
+            renderers=CreativeAsset.Renderer.choices,
             kind_filter=self.request.GET.get("kind", ""), review_filter=self.request.GET.get("review", ""),
             q=self.request.GET.get("q", "").strip(), **kwargs)
 
@@ -133,32 +140,32 @@ class AssetListView(StudioView, ListView):
         if kind not in CreativeAsset.Kind.values or not title or not brief:
             messages.error(request, "Pick what to make, give it a title and describe it.")
             return redirect("creative_studio:assets")
-        if kind == CreativeAsset.Kind.PDF:
-            fmt = CreativeAsset.Format.A4
-        elif fmt not in CreativeAsset.Format.values or fmt == CreativeAsset.Format.A4:
+        parts = pack_parts(p) if kind == CreativeAsset.Kind.PACK else {}
+        if kind == CreativeAsset.Kind.PACK:
+            fmt = CreativeAsset.Format.LANDSCAPE
+            if not any(parts.values()):
+                messages.error(request, "Switch on at least one part: long video, short or images.")
+                return redirect("creative_studio:assets")
+        elif fmt not in CreativeAsset.Format.values:
             fmt = CreativeAsset.Format.PORTRAIT if kind == CreativeAsset.Kind.IMAGE else CreativeAsset.Format.STORY
         voice = p.get("voice", "") if p.get("voice", "") in voice_choices()["values"] else ""
-        doc_type = p.get("doc_type") if p.get("doc_type") in CreativeAsset.DocType.values else CreativeAsset.DocType.ONE_PAGER
-        asset = CreativeAsset.objects.create(kind=kind, format=fmt, title=title, brief=brief, voice=voice, doc_type=doc_type,
-                                             created_by=request.user)
+        renderer = p.get("renderer", "") if p.get("renderer", "") in CreativeAsset.Renderer.values else CreativeAsset.Renderer.BOTH
+        theme = p.get("theme") if p.get("theme") in CreativeAsset.Theme.values else CreativeAsset.Theme.LIGHT
+        asset = CreativeAsset.objects.create(kind=kind, format=fmt, title=title, brief=brief, voice=voice,
+                                             renderer=renderer, theme=theme, created_by=request.user, **parts)
         queue_script(asset)
         log_event(request, app="creative_studio", action="asset.create", target_label=title, target_url=f"/creative-studio/{asset.pk}/")
         return redirect("creative_studio:asset", asset.pk)
 
 
 SLIDE_TYPES = [("cover", "Cover"), ("point", "Point"), ("stat", "Big number"), ("quote", "Quote"), ("cta", "Call to action")]
+PACK_PARTS = ("make_long", "make_short", "make_images")
+MOOD_LABELS = {"base": "Normal", "sky": "Sky (big reveal)", "dark": "Dark (dramatic line)"}
 
 
-def _table_text(table) -> str:
-    """A section table as editable text: the header line, then one row per line, cells split by " | "."""
-    if not table:
-        return ""
-    return "\n".join(" | ".join(row) for row in [table["columns"], *table["rows"]])
-
-
-def _parse_table(text: str):
-    lines = [[c.strip() for c in line.split("|")] for line in (text or "").splitlines() if line.strip()]
-    return {"columns": lines[0], "rows": lines[1:]} if len(lines) > 1 else None
+def pack_parts(post) -> dict[str, bool]:
+    """Which pack outputs the form switched on (checkboxes)."""
+    return {f: bool(post.get(f)) for f in PACK_PARTS}
 
 
 def _rows(post, prefix: str, fields: tuple[str, ...]) -> list[dict]:
@@ -176,22 +183,25 @@ class AssetDetailView(StudioView, ActionsMixin, DetailView):
     def get_context_data(self, **kwargs):
         asset = self.object
         s = asset.script = normalized(asset)  # show older scripts in today's editor
-        blank = {"heading": "", "body": ""} if asset.kind == CreativeAsset.Kind.PDF else \
-            {"type": "feature", "beat": "proof", "voiceover": "", "screen": ""}
-        source = s.get("scenes") or s.get("slides") or s.get("sections") or []
-        rows = [{**r, "sub_text": "\n".join(r.get("sub", [])), "table_text": _table_text(r.get("table"))} for r in source]
+        blank = {"type": "feature", "beat": "proof", "voiceover": "", "screen": ""}
+        source = s.get("beats") or s.get("scenes") or s.get("slides") or []
+        rows = [{**r, "visual_text": "\n".join((r.get("visual") or {}).get("lines") or [])} for r in source]
         if asset.kind == CreativeAsset.Kind.IMAGE:
             blank = {"type": "point", "title": "", "body": "", "value": ""}
-        elif asset.kind == CreativeAsset.Kind.PDF:
-            blank = {"heading": "", "body": "", "level": 1, "table_text": ""}
+        elif asset.kind == CreativeAsset.Kind.PACK:
+            blank = {"say": "", "title": "", "visual": {"type": "none", "lines": []}, "visual_text": "", "short": False, "mood": "base"}
         rows += [blank] * EXTRA_ROWS
         have = images_by_slot(asset)
         slots = [{**slot, "image": have.get(slot["slot"])} for slot in image_slots(asset)]
         return super().get_context_data(rows=rows, hashtags=" ".join(s.get("hashtags", [])), voices=voice_choices(),
+                                        renderers=CreativeAsset.Renderer.choices,
                                         scene_types=PRODUCT_SCENE_TYPES, beats=BEATS, slide_types=SLIDE_TYPES, slots=slots,
-                                        tracks=MusicTrack.objects.all(), doc_types=CreativeAsset.DocType.choices,
-                                        slide_count=len(s.get("slides", [])) if asset.output else 0,
-                                        references_text="\n".join(s.get("references", [])),
+                                        tracks=MusicTrack.objects.all(), themes=CreativeAsset.Theme.choices,
+                                        visual_types=[(k, label, how) for k, (label, how) in VISUALS.items()],
+                                        visual_hints={k: how for k, (_, how) in VISUALS.items()},
+                                        slide_numbers=range(1, asset.slide_count + 1) if asset.is_pack else [],
+                                        moods=[(m, MOOD_LABELS[m]) for m in MOODS],
+                                        slide_count=asset.slide_count if asset.is_pack else len(s.get("slides", [])) if asset.output else 0,
                                         missing=[x for x in slots if x["recommended"] and not x["image"]],
                                         can_delete=self.can_delete(), **kwargs)
 
@@ -210,32 +220,45 @@ class AssetDetailView(StudioView, ActionsMixin, DetailView):
         self._guard()
         p, kind = self.request.POST, self.object.kind
         data = {"caption": p.get("caption", ""), "hashtags": p.get("hashtags", "").split(), "cta": p.get("cta", "")}
-        if kind in (CreativeAsset.Kind.VIDEO, CreativeAsset.Kind.PRODUCT):
+        if kind == CreativeAsset.Kind.PACK:
+            beats = _rows(p, "beat_", ("say", "title", "vtype", "vlines", "short", "mood"))
+            data.update({"topic": p.get("topic", ""), "beats": [
+                {"say": b["say"], "title": b["title"], "visual": {"type": b["vtype"] or "none", "lines": b["vlines"].splitlines()},
+                 "short": b["short"] == "on", "mood": b["mood"]} for b in beats]})
+            data.update({k: self.object.script[k] for k in PACK_STATE if k in self.object.script})
+            parts = pack_parts(p)
+            if not any(parts.values()):
+                raise ValueError("switch on at least one part: long video, short or images.")
+            for f, on in parts.items():
+                setattr(self.object, f, on)
+            if p.get("theme") in CreativeAsset.Theme.values:
+                self.object.theme = p["theme"]
+        elif kind in (CreativeAsset.Kind.VIDEO, CreativeAsset.Kind.PRODUCT):
             fields = ("type", "voiceover", "screen") if kind == CreativeAsset.Kind.PRODUCT else ("beat", "voiceover")
             data.update({"product": p.get("product", ""), "style": p.get("style", ""), "scenes": _rows(p, "scene_", fields)})
             data.update({k: self.object.script[k] for k in VIDEO_STATE if k in self.object.script})
         elif kind == CreativeAsset.Kind.IMAGE:
             data.update({"image_prompt": p.get("image_prompt", ""), "slides": _rows(p, "slide_", ("type", "title", "body", "value"))})
-        else:
-            sections = _rows(p, "section_", ("heading", "level", "body", "table"))
-            for section in sections:
-                section["table"] = _parse_table(section.get("table", ""))
-            data.update({"title": p.get("title", ""), "subtitle": p.get("subtitle", ""), "sections": sections,
-                         "abstract": p.get("abstract", ""), "references": p.get("references", "").splitlines(),
-                         "meta": {k: p.get(f"meta_{k}", "") for k in ("version", "status", "prepared_for", "prepared_by")}})
-            if p.get("doc_type") in CreativeAsset.DocType.values:
-                self.object.doc_type = p["doc_type"]
         self.object.script = clean_script(kind, data)
         if p.get("voice", "") in voice_choices()["values"]:
             self.object.voice = p.get("voice", "")
+        if p.get("renderer", "") in CreativeAsset.Renderer.values:
+            self.object.renderer = p["renderer"]
         music = p.get("music", self.object.music)
         if music in ("auto", "none", "builtin") or (music.isdigit() and MusicTrack.objects.filter(pk=music).exists()):
             self.object.music = music
         self.object.status = CreativeAsset.Status.DRAFT
-        self.object.save(update_fields=["script", "voice", "music", "doc_type", "status", "updated_at"])
+        self.object.save(update_fields=["script", "voice", "renderer", "music", "theme", *PACK_PARTS, "status", "updated_at"])
         if p.get("then") == "render":
             return self.post_render()
         messages.success(self.request, "Script saved.")
+        return redirect("creative_studio:asset", self.object.pk)
+
+    def post_queue_again(self):
+        queue_again(self.object)
+        log_event(self.request, app="creative_studio", action="asset.requeue", target_label=self.object.title,
+                  target_url=f"/creative-studio/{self.object.pk}/")
+        messages.success(self.request, "Sent to the worker again.")
         return redirect("creative_studio:asset", self.object.pk)
 
     def post_rewrite(self):
@@ -302,7 +325,7 @@ RESEARCH_GRACE = timedelta(minutes=3)  # after a click the worker may take a mom
 
 
 class IdeasView(StudioView, ListView):
-    """Research results: approve an idea (pick video / image / PDF) to queue it, or reject it."""
+    """Research results: approve an idea (pick pack / video / image) to queue it, or reject it."""
     template_name = "creative_studio/ideas.html"
     context_object_name = "ideas"
     paginate_by = 30
@@ -334,7 +357,6 @@ class IdeasView(StudioView, ListView):
             **production_context(),
             status_filter=self.request.GET.get("status", ContentIdea.Status.PENDING), statuses=ContentIdea.Status.choices,
             kinds=CreativeAsset.Kind.choices, formats=CreativeAsset.Format.choices, researching=self.researching(),
-            doc_types=CreativeAsset.DocType.choices,
             topics=research_topics(), youtube_on=bool(AIConfig.get_solo().youtube_api_key()), last_research=last, **kwargs)
 
     def post(self, request):
@@ -349,8 +371,7 @@ class IdeasView(StudioView, ListView):
         if action == "approve":
             try:
                 asset = approve_idea(idea, request.user, kind=request.POST.get("kind", ""), fmt=request.POST.get("format", ""),
-                                     title=request.POST.get("title", ""), angle=request.POST.get("angle", ""),
-                                     doc_type=request.POST.get("doc_type", "one_pager"))
+                                     title=request.POST.get("title", ""), angle=request.POST.get("angle", ""))
             except ValueError as exc:
                 messages.error(request, str(exc))
                 return redirect("creative_studio:ideas")
@@ -384,16 +405,17 @@ class ThumbView(StudioView, View):
         from creative_studio.render import _seconds, slides_from_output
 
         asset = get_object_or_404(CreativeAsset, pk=pk)
-        if not asset.output or asset.kind == CreativeAsset.Kind.PDF:
+        if not asset.has_output:
             raise Http404("No thumbnail.")
+        video = asset.preview_video
         cache = Path(settings.MEDIA_ROOT) / "creative_studio" / "thumbs" / f"{asset.pk}-{int(asset.updated_at.timestamp())}.jpg"
         if not cache.exists():
             cache.parent.mkdir(parents=True, exist_ok=True)
-            if asset.is_video:
+            if video:
                 if asset.duration is None:
-                    asset.duration = _seconds(Path(asset.output.path))
+                    asset.duration = _seconds(Path(video.path))
                     CreativeAsset.objects.filter(pk=asset.pk).update(duration=asset.duration)  # keeps updated_at, so the cache key holds
-                subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(min(1.8, (asset.duration or 2) / 2)), "-i", asset.output.path,
+                subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(min(1.8, (asset.duration or 2) / 2)), "-i", video.path,
                                 "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", str(cache)], capture_output=True, timeout=60)
             else:
                 from PIL import Image
@@ -418,20 +440,6 @@ class SlideView(StudioView, View):
         response = HttpResponse(slides[n - 1], content_type="image/png")
         if request.GET.get("download"):
             response["Content-Disposition"] = f'attachment; filename="slide-{n:02d}.png"'
-        return response
-
-
-class CarouselPdfView(StudioView, View):
-    """The carousel as one PDF: LinkedIn turns an uploaded PDF into a swipeable carousel."""
-
-    def get(self, request, pk: int):
-        from creative_studio.render import slides_pdf
-
-        asset = get_object_or_404(CreativeAsset, pk=pk, kind=CreativeAsset.Kind.IMAGE)
-        if not asset.output:
-            raise Http404("Not rendered yet.")
-        response = HttpResponse(slides_pdf(asset), content_type="application/pdf")
-        response["Content-Disposition"] = f'attachment; filename="{asset.output.name.rsplit("/", 1)[-1].rsplit(".", 1)[0]}.pdf"'
         return response
 
 
@@ -581,10 +589,13 @@ class SkillsView(StudioView, TemplateView):
 class AssetFileView(StudioView, View):
     """Serves the rendered file to signed-in team members (media is not public)."""
 
+    PARTS = {"long": "output", "short": "short_output", "images": "images_output"}
+
     def get(self, request, pk: int):
         asset = get_object_or_404(CreativeAsset, pk=pk)
-        if not asset.output:
+        field = getattr(asset, self.PARTS.get(request.GET.get("part", "long"), "output"))
+        if not field:
             raise Http404("Not rendered yet.")
-        name = asset.output.name.rsplit("/", 1)[-1]
-        return FileResponse(asset.output.open("rb"), as_attachment=bool(request.GET.get("download")), filename=name,
+        name = field.name.rsplit("/", 1)[-1]
+        return FileResponse(field.open("rb"), as_attachment=bool(request.GET.get("download")), filename=name,
                             content_type=mimetypes.guess_type(name)[0] or "application/octet-stream")

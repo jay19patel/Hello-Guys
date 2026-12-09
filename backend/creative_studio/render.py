@@ -1,5 +1,5 @@
-"""Renderers: Pillow for images, fpdf2 for PDFs, kinetic typography (Remotion + Chatterbox/Edge voiceover) for videos.
-Each returns (bytes, file extension); tasks.py saves the file and the status."""
+"""Renderers: Remotion for posters, HyperFrames + Remotion + Chatterbox/Edge voiceover for videos, and HyperFrames for
+content packs (long video + short + carousel from one script). Each returns bytes; tasks.py saves the files and the status."""
 
 import base64
 import io
@@ -15,14 +15,11 @@ import zipfile
 from pathlib import Path
 
 from django.conf import settings
-from PIL import Image
 
 from creative_studio.models import CreativeAsset
 
 logger = logging.getLogger(__name__)
 
-# shortcut: one brand palette in code, move to SiteSettings when the brand needs to change from the UI.
-PRIMARY, SECONDARY = "#4f46e5", "#0ea5e9"
 FPS = 30
 class RenderError(Exception):
     """Shown to the user on the asset page."""
@@ -45,7 +42,9 @@ def music_path(asset: CreativeAsset) -> Path | None:
         return None
     track = MusicTrack.objects.filter(pk=int(choice)).first() if choice.isdigit() else (
         MusicTrack.objects.filter(is_default=True).first() if choice == "auto" else None)
-    return Path(track.file.path) if track else builtin_sound("music")
+    if track and track.file and Path(track.file.path).exists():
+        return Path(track.file.path)
+    return builtin_sound("music")
 
 
 def _slot_files(asset: CreativeAsset) -> dict[str, Path]:
@@ -53,10 +52,6 @@ def _slot_files(asset: CreativeAsset) -> dict[str, Path]:
     if not asset.pk:  # unsaved (previews, tests): nothing attached yet
         return {}
     return {img.slot: Path(img.file.path) for img in asset.images.all() if img.file}
-
-
-def _rgb(hex_color: str) -> tuple[int, int, int]:
-    return tuple(int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
 
 
 # ---- image -----------------------------------------------------------------------------------
@@ -162,7 +157,7 @@ def _poster_story(slides: list[dict], cta: str, cover_bg: str | None) -> list[di
 
 
 def render_image(asset: CreativeAsset) -> tuple[bytes, str]:
-    """A poster, or a carousel of posters (a ZIP of PNGs; the page also offers it as one PDF for LinkedIn), drawn by
+    """A poster, or a carousel of posters (a ZIP of PNGs), drawn by
     the kinetic renderer so posters and videos share one look. Each slide is a scene; its still is taken once the
     words, highlighter, sticker and counters have landed."""
     from creative_studio.kinetic import plan
@@ -220,331 +215,16 @@ def render_image(asset: CreativeAsset) -> tuple[bytes, str]:
 
 
 def slides_from_output(asset: CreativeAsset) -> list[bytes]:
-    """The rendered slides as PNG bytes (one PNG, or every PNG in the ZIP)."""
-    if not asset.output:
+    """The rendered slides as PNG bytes (one PNG, or every PNG in the ZIP; a pack's carousel ZIP)."""
+    field = asset.images_output if asset.kind == CreativeAsset.Kind.PACK else asset.output
+    if not field:
         return []
-    with asset.output.open("rb") as fh:
+    with field.open("rb") as fh:
         data = fh.read()
-    if not asset.output.name.endswith(".zip"):
+    if not field.name.endswith(".zip"):
         return [data]
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
         return [zf.read(n) for n in sorted(zf.namelist()) if n.endswith(".png")]
-
-
-def slides_pdf(asset: CreativeAsset) -> bytes:
-    """All slides as one PDF: LinkedIn shows a PDF upload as a swipeable carousel."""
-    pages = [Image.open(io.BytesIO(b)).convert("RGB") for b in slides_from_output(asset)]
-    out = io.BytesIO()
-    pages[0].save(out, "PDF", save_all=True, append_images=pages[1:], resolution=150)
-    return out.getvalue()
-
-
-# ---- pdf -------------------------------------------------------------------------------------
-
-DOC_LABELS = {"proposal": "Project proposal", "brd": "Business Requirements Document", "frs": "Functional Requirements Specification",
-              "requirements": "Project Requirements", "research": "Research paper"}
-INK, MUTED_INK, LINE = (30, 32, 44), (100, 106, 120), (226, 230, 240)
-
-
-def _new_pdf(asset: CreativeAsset, formal: bool):
-    """An A4 FPDF with the Studio fonts (Hindi/Gujarati fall back to Noto, shaped by HarfBuzz) and header/footer."""
-    from fpdf import FPDF
-
-    from creative_studio.fonts import font_dir
-
-    s, brand = asset.script, _brand()
-    fonts = font_dir()
-    title = s.get("title") or asset.title
-    label = DOC_LABELS.get(asset.doc_type, "")
-
-    class Doc(FPDF):
-        def header(self):
-            if formal and self.page_no() > 1:
-                self.set_font("Body", "", 8)
-                self.set_text_color(*MUTED_INK)
-                self.set_y(10)
-                self.cell(120, 5, title[:90], align="L")
-                self.cell(0, 5, label, align="R", new_x="LMARGIN", new_y="NEXT")
-                self.set_draw_color(*LINE)
-                self.line(18, 16.5, 192, 16.5)
-                self.set_y(24)
-
-        def footer(self):
-            self.set_y(-14)
-            self.set_draw_color(*LINE)
-            self.line(18, self.get_y() - 2, 192, self.get_y() - 2)
-            self.set_font("Body", "", 8)
-            self.set_text_color(*MUTED_INK)
-            contact = " · ".join(x for x in (brand["name"], brand["email"], brand["phone"]) if x)
-            self.cell(130, 6, contact + (" · Confidential" if formal else ""), align="L")
-            self.cell(0, 6, f"Page {self.page_no()} of {{nb}}" if formal else f"{self.page_no()}", align="R")
-
-    pdf = Doc(format="A4")
-    pdf.set_margins(18, 18, 18)
-    pdf.add_font("Display", "", str(fonts / "PlusJakartaSans-ExtraBold.ttf"))
-    pdf.add_font("Heading", "", str(fonts / "PlusJakartaSans-SemiBold.ttf"))
-    pdf.add_font("Body", "", str(fonts / "Inter-Regular.ttf"))
-    pdf.add_font("Body", "B", str(fonts / "Inter-SemiBold.ttf"))
-    for family, stem in (("Deva", "NotoSansDevanagari"), ("Guj", "NotoSansGujarati")):
-        pdf.add_font(family, "", str(fonts / f"{stem}-Regular.ttf"))
-        pdf.add_font(family, "B", str(fonts / f"{stem}-Bold.ttf"))
-    pdf.set_fallback_fonts(["Deva", "Guj"], exact_match=False)
-    pdf.set_text_shaping(True)  # joins Hindi/Gujarati letters and matras correctly (uharfbuzz)
-    pdf.set_auto_page_break(auto=True, margin=22)
-    return pdf
-
-
-def _body_lines(pdf, body: str, primary, indent: float = 18) -> None:
-    pdf.set_font("Body", "", 10.5)
-    for line in (body or "").splitlines():
-        line = line.strip()
-        if not line:
-            pdf.ln(2)
-            continue
-        if line[:2] in ("- ", "* ", "• "):
-            pdf.set_x(indent + 4)
-            pdf.set_text_color(*primary)
-            pdf.cell(5, 5.8, "•")
-            pdf.set_text_color(*INK)
-            pdf.multi_cell(192 - indent - 9, 5.8, line[2:], align="L", new_x="LMARGIN", new_y="NEXT")
-        else:
-            pdf.set_x(indent)
-            pdf.set_text_color(*INK)
-            pdf.multi_cell(192 - indent, 5.8, line, align="L", new_x="LMARGIN", new_y="NEXT")
-            pdf.ln(1.2)
-
-
-def _picture(pdf, picture: Path, max_h: float = 95) -> None:
-    with Image.open(picture) as im:
-        ratio = im.width / max(im.height, 1)
-    ph = min(174 / ratio, max_h)
-    pw = ph * ratio
-    if pdf.get_y() + ph > 272:
-        pdf.add_page()
-    pdf.image(str(picture), x=18 + (174 - pw) / 2, y=pdf.get_y(), w=pw, h=ph)
-    pdf.set_y(pdf.get_y() + ph + 4)
-
-
-def _table(pdf, table: dict, primary) -> None:
-    from fpdf.fonts import FontFace
-
-    columns, rows = table["columns"], table["rows"]
-    # Size columns by content, but never narrower than their header word, so "Priority" / "Must" never break mid-word.
-    widths = [max(len(columns[i]) + 3, 9, min(40, max(len(str(r[i])) for r in rows))) for i in range(len(columns))]
-    pdf.set_font("Body", "", 9)
-    pdf.set_draw_color(*LINE)
-    pdf.set_fill_color(244, 246, 251)  # zebra rows use the current fill and text colours
-    pdf.set_text_color(*INK)
-    with pdf.table(col_widths=tuple(widths), text_align="LEFT", line_height=4.8, padding=(1.8, 2.2),
-                   headings_style=FontFace(emphasis="BOLD", color=(255, 255, 255), fill_color=primary),
-                   cell_fill_color=(244, 246, 251), cell_fill_mode="ROWS", first_row_as_headings=True) as t:
-        for row in [columns, *rows]:
-            r = t.row()
-            for cell in row:
-                r.cell(str(cell))
-    pdf.ln(4)
-
-
-def render_pdf(asset: CreativeAsset) -> tuple[bytes, str]:
-    from creative_studio.script import normalized
-
-    asset.script = normalized(asset)  # applies today's clean-up (e.g. heading numbers) to older scripts
-    formal = asset.doc_type != CreativeAsset.DocType.ONE_PAGER
-    return (_render_document if formal else _render_one_pager)(asset), "pdf"
-
-
-def _render_one_pager(asset: CreativeAsset) -> bytes:
-    s, files = asset.script, _slot_files(asset)
-    primary = _rgb(PRIMARY)
-    pdf = _new_pdf(asset, formal=False)
-    pdf.add_page()
-    band = 74 if s.get("subtitle") else 60
-    pdf.set_fill_color(*primary)
-    pdf.rect(0, 0, 210, band, style="F")
-    pdf.set_fill_color(*_rgb(SECONDARY))
-    pdf.rect(0, band, 210, 2.2, style="F")
-    text_w = 174
-    if "logo" in files:
-        with Image.open(files["logo"]) as logo:
-            ratio = logo.width / max(logo.height, 1)
-        lw = min(48, 14 * ratio)
-        pdf.image(str(files["logo"]), x=192 - lw, y=14, w=lw, h=lw / ratio)
-        text_w = 174 - lw - 6
-    pdf.set_xy(18, 20)
-    pdf.set_text_color(255, 255, 255)
-    pdf.set_font("Display", "", 26)
-    pdf.multi_cell(text_w, 11, s.get("title") or asset.title, align="L", new_x="LMARGIN", new_y="NEXT")
-    if s.get("subtitle"):
-        pdf.ln(2)
-        pdf.set_font("Body", "", 12.5)
-        pdf.multi_cell(text_w, 6.5, s["subtitle"], align="L", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_y(band + 12)
-    for i, section in enumerate(s.get("sections", [])):
-        if pdf.get_y() > 250:  # never strand a heading at the bottom of a page
-            pdf.add_page()
-        top = pdf.get_y()
-        pdf.set_fill_color(*primary)
-        pdf.rect(18, top + 1, 1.6, 7, style="F")
-        pdf.set_xy(23, top)
-        pdf.set_text_color(*primary)
-        pdf.set_font("Heading", "", 14.5)
-        pdf.multi_cell(169, 8, section["heading"], align="L", new_x="LMARGIN", new_y="NEXT")
-        pdf.ln(1)
-        if picture := files.get(f"section-{i}"):
-            _picture(pdf, picture)
-        _body_lines(pdf, section["body"], primary)
-        if section.get("table"):
-            _table(pdf, section["table"], primary)
-        pdf.ln(5)
-    if s.get("cta"):
-        if pdf.get_y() > 255:
-            pdf.add_page()
-        y = pdf.get_y() + 2
-        pdf.set_fill_color(*primary)
-        pdf.rect(18, y, 174, 22, style="F")
-        pdf.set_xy(24, y + 5.5)
-        pdf.set_text_color(255, 255, 255)
-        pdf.set_font("Body", "B", 12.5)
-        pdf.multi_cell(162, 6.5, s["cta"], align="C")
-    return bytes(pdf.output())
-
-
-def _render_document(asset: CreativeAsset) -> bytes:
-    """BRD / FRS / requirements / proposal / research: title page, contents, numbered sections, tables, references."""
-    from django.utils import timezone
-
-    s, files, brand = asset.script, _slot_files(asset), _brand()
-    primary, secondary = _rgb(PRIMARY), _rgb(SECONDARY)
-    meta = s.get("meta") or {}
-    pdf = _new_pdf(asset, formal=True)
-
-    # Title page
-    pdf.add_page()
-    pdf.set_fill_color(*primary)
-    pdf.rect(0, 0, 210, 9, style="F")
-    pdf.set_fill_color(*secondary)
-    pdf.rect(0, 9, 210, 1.4, style="F")
-    if "logo" in files:
-        with Image.open(files["logo"]) as logo:
-            ratio = logo.width / max(logo.height, 1)
-        pdf.image(str(files["logo"]), x=18, y=26, h=14, w=min(60, 14 * ratio))
-    else:
-        pdf.set_xy(18, 28)
-        pdf.set_font("Heading", "", 13)
-        pdf.set_text_color(*primary)
-        pdf.cell(0, 8, brand["name"])
-    pdf.set_xy(18, 88)
-    pdf.set_font("Body", "B", 10)
-    pdf.set_text_color(*secondary)
-    pdf.cell(0, 6, DOC_LABELS.get(asset.doc_type, "Document").upper(), new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(3)
-    pdf.set_font("Display", "", 30)
-    pdf.set_text_color(*INK)
-    pdf.multi_cell(174, 13, s.get("title") or asset.title, align="L", new_x="LMARGIN", new_y="NEXT")
-    if s.get("subtitle"):
-        pdf.ln(3)
-        pdf.set_font("Body", "", 13)
-        pdf.set_text_color(*MUTED_INK)
-        pdf.multi_cell(174, 7, s["subtitle"], align="L", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_y(max(pdf.get_y() + 14, 190))
-    info = [("Document", DOC_LABELS.get(asset.doc_type, "Document")), ("Version", meta.get("version") or "1.0"),
-            ("Status", meta.get("status") or "Draft"), ("Date", timezone.localdate().strftime("%d %B %Y")),
-            ("Prepared for", meta.get("prepared_for") or "—"), ("Prepared by", meta.get("prepared_by") or brand["name"])]
-    pdf.set_draw_color(*LINE)
-    for name, value in info:
-        pdf.set_font("Body", "B", 9.5)
-        pdf.set_text_color(*MUTED_INK)
-        pdf.cell(40, 8, name, border="B")
-        pdf.set_font("Body", "", 10)
-        pdf.set_text_color(*INK)
-        pdf.cell(134, 8, value, border="B", new_x="LMARGIN", new_y="NEXT")
-
-    # Contents (filled in at the end with real page numbers)
-    def contents(pdf, outline):
-        pdf.set_xy(18, 26)
-        pdf.set_font("Display", "", 20)
-        pdf.set_text_color(*INK)
-        pdf.cell(0, 12, "Contents", new_x="LMARGIN", new_y="NEXT")
-        pdf.ln(4)
-        for entry in outline:
-            indent = 18 + entry.level * 8
-            pdf.set_x(indent)
-            pdf.set_font("Body", "B" if entry.level == 0 else "", 10.5 if entry.level == 0 else 10)
-            pdf.set_text_color(*(INK if entry.level == 0 else MUTED_INK))
-            pdf.cell(174 - (indent - 18) - 14, 7.2, entry.name, link=pdf.add_link(page=entry.page_number))
-            pdf.cell(14, 7.2, str(entry.page_number), align="R", new_x="LMARGIN", new_y="NEXT")
-
-    pdf.add_page()
-    pdf.insert_toc_placeholder(contents, pages=1)  # also starts the next page for the first section
-    if s.get("abstract"):
-        pdf.start_section("Abstract", level=0)
-        pdf.set_fill_color(244, 246, 251)
-        pdf.set_font("Heading", "", 13)
-        pdf.set_text_color(*primary)
-        pdf.cell(0, 8, "Abstract", new_x="LMARGIN", new_y="NEXT")
-        pdf.set_font("Body", "", 10.5)
-        pdf.set_text_color(*INK)
-        pdf.multi_cell(174, 5.8, s["abstract"], align="L", fill=True, padding=4, new_x="LMARGIN", new_y="NEXT")
-        pdf.ln(6)
-
-    n1 = n2 = 0
-    for i, section in enumerate(s.get("sections", [])):
-        if pdf.get_y() > 245:
-            pdf.add_page()
-        if section.get("level") == 2 and n1:
-            n2 += 1
-            number = f"{n1}.{n2}"
-            pdf.start_section(f"{number}  {section['heading']}", level=1)
-            pdf.ln(1)
-            pdf.set_font("Heading", "", 12)
-            pdf.set_text_color(*INK)
-            pdf.multi_cell(174, 6.8, f"{number}  {section['heading']}", align="L", new_x="LMARGIN", new_y="NEXT")
-            pdf.ln(1.5)
-        else:
-            n1, n2 = n1 + 1, 0
-            number = str(n1)
-            pdf.start_section(f"{number}  {section['heading']}", level=0)
-            pdf.ln(2)
-            pdf.set_font("Heading", "", 15)
-            pdf.set_text_color(*primary)
-            pdf.multi_cell(174, 8, f"{number}  {section['heading']}", align="L", new_x="LMARGIN", new_y="NEXT")
-            y = pdf.get_y() + 0.8
-            pdf.set_draw_color(*primary)
-            pdf.set_line_width(0.5)
-            pdf.line(18, y, 36, y)
-            pdf.set_line_width(0.2)
-            pdf.ln(4)
-        if picture := files.get(f"section-{i}"):
-            _picture(pdf, picture, max_h=85)
-        _body_lines(pdf, section["body"], primary)
-        if section.get("table"):
-            pdf.ln(1)
-            _table(pdf, section["table"], primary)
-        pdf.ln(3)
-
-    if s.get("references"):
-        if pdf.get_y() > 235:
-            pdf.add_page()
-        n1 += 1
-        pdf.start_section(f"{n1}  References", level=0)
-        pdf.set_font("Heading", "", 15)
-        pdf.set_text_color(*primary)
-        pdf.cell(0, 8, f"{n1}  References", new_x="LMARGIN", new_y="NEXT")
-        pdf.ln(3)
-        pdf.set_font("Body", "", 9.5)
-        pdf.set_text_color(*INK)
-        for k, ref in enumerate(s["references"], 1):
-            pdf.set_x(18)
-            pdf.cell(9, 5.4, f"[{k}]")
-            pdf.multi_cell(165, 5.4, ref, align="L", new_x="LMARGIN", new_y="NEXT")
-            pdf.ln(1)
-    if s.get("cta"):
-        pdf.ln(4)
-        pdf.set_fill_color(244, 246, 251)
-        pdf.set_font("Body", "B", 11)
-        pdf.set_text_color(*primary)
-        pdf.multi_cell(174, 6.5, s["cta"], align="C", fill=True, padding=4)
-    return bytes(pdf.output())
 
 
 # ---- video -----------------------------------------------------------------------------------
@@ -579,6 +259,13 @@ def _remotion_root() -> Path:
     return root
 
 
+def _hyperframes_root() -> Path:
+    root = Path(getattr(settings, "STUDIO_HYPERFRAMES_DIR", Path(settings.STUDIO_REMOTION_DIR).parent / "hyperframes"))
+    if not (root / "node_modules" / ".bin" / "hyperframes").exists():
+        raise RenderError(f"HyperFrames is not installed. Run `npm install` in {root}.")
+    return root
+
+
 def _remotion(root: Path, args: list[str]) -> None:
     cli = root / "node_modules" / ".bin" / "remotion"
     try:
@@ -593,23 +280,134 @@ def _remotion(root: Path, args: list[str]) -> None:
         raise RenderError("Remotion failed: " + (result.stderr or result.stdout).strip()[-800:])
 
 
+def _hyperframes_env() -> dict[str, str]:
+    env = dict(os.environ)
+    if not env.get("HYPERFRAMES_BROWSER_PATH"):
+        mac_chrome = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+        if mac_chrome.exists():
+            env["HYPERFRAMES_BROWSER_PATH"] = str(mac_chrome)
+    return env
+
+
+def _hyperframes(root: Path, project_dir: Path, out_mp4: Path, fps: int) -> None:
+    cli = root / "node_modules" / ".bin" / "hyperframes"
+    cmd = [
+        str(cli), "render", str(project_dir), f"--fps={fps}", "--quality=looks", "--crf=18",
+        "--no-browser-gpu", "--output", str(out_mp4),
+    ]
+    try:
+        result = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=25 * 60, env=_hyperframes_env())
+    except subprocess.TimeoutExpired:
+        raise RenderError("HyperFrames rendering took longer than 25 minutes and was stopped.") from None
+    if result.returncode != 0 or not out_mp4.exists():
+        raise RenderError("HyperFrames failed: " + (result.stderr or result.stdout).strip()[-800:])
+
+
+def _scene_engine(scene, index: int, style: str) -> str:
+    """Pick the natural engine for one scene in hybrid ("both") mode:
+    HyperFrames shines at editorial, hook/outro, center-bracket & data-chart GSAP scenes;
+    Remotion shines at interactive app-window mockups, stickers & kinetic body sequences."""
+    types = {el.type for el in scene.elements}
+    if scene.layout == "outro":
+        return "hyperframes"
+    if "ui_window" in types or "character" in types or "button_state" in types:
+        return "remotion"
+    if index == 0 or style == "editorial" or scene.layout == "center_bracket":
+        return "hyperframes"
+    if types & {"chart", "quote", "compare", "events"}:
+        return "hyperframes"
+    return "remotion"
+
+
+def _plan_segments(timeline, renderer: str):
+    """Split `timeline` into contiguous engine segments (`remotion` / `hyperframes`), forcing `"cut"` at boundaries."""
+    scenes = list(timeline.scenes)
+    fps = timeline.video.fps
+    total_frames = timeline.video.duration_frames
+    if renderer in ("remotion", "hyperframes"):
+        return timeline, [{"engine": renderer, "start_frame": 0, "end_frame": total_frames, "scenes": scenes}]
+
+    engines = [_scene_engine(sc, idx, timeline.video.style) for idx, sc in enumerate(scenes)]
+    if len(scenes) >= 2 and len(set(engines)) == 1:
+        # Always engage both engines in hybrid mode when there are 2+ scenes (Remotion body + HyperFrames outro).
+        engines = ["remotion"] * (len(scenes) - 1) + ["hyperframes"]
+
+    # Force a clean "cut" wherever the engine switches so crossfades/wipes never expect an unmounted prior scene.
+    updated_scenes = []
+    for idx, sc in enumerate(scenes):
+        if idx > 0 and engines[idx] != engines[idx - 1] and sc.transition_in != "cut":
+            sc = sc.model_copy(update={"transition_in": "cut"})
+        updated_scenes.append(sc)
+    timeline = timeline.model_copy(update={"scenes": updated_scenes})
+
+    grouped: list[tuple[str, list]] = []
+    for eng, sc in zip(engines, updated_scenes, strict=True):
+        if grouped and grouped[-1][0] == eng:
+            grouped[-1][1].append(sc)
+        else:
+            grouped.append((eng, [sc]))
+
+    segments = []
+    for idx, (eng, seg_scenes) in enumerate(grouped):
+        sf = 0 if idx == 0 else round(seg_scenes[0].start * fps)
+        ef = total_frames if idx == len(grouped) - 1 else round(grouped[idx + 1][1][0].start * fps)
+        if ef > sf:
+            segments.append({"engine": eng, "start_frame": sf, "end_frame": ef, "scenes": seg_scenes})
+    return timeline, segments
+
+
+def _concat_segments(segments: list[Path], out: Path, fps: int) -> None:
+    """Stitch H.264 silent video segments cleanly with re-encoded uniform timebase/SPS."""
+    if len(segments) == 1:
+        shutil.move(segments[0], out)
+        return
+    inputs: list[str] = []
+    streams: list[str] = []
+    for i, seg in enumerate(segments):
+        inputs += ["-i", str(seg)]
+        streams.append(f"[{i}:v:0]")
+    flt = f"{''.join(streams)}concat=n={len(segments)}:v=1:a=0[v]"
+    done = subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", flt, "-map", "[v]",
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast", "-crf", "16", "-r", str(fps), str(out)],
+        capture_output=True, text=True, timeout=600,
+    )
+    if done.returncode != 0 or not out.exists():
+        raise RenderError("Combining HyperFrames and Remotion segments failed: " + done.stderr.strip()[-500:])
+
+
+def _renderer_label(renderer: str, engines_used: set[str]) -> str:
+    if engines_used == {"hyperframes", "remotion"}:
+        return "HyperFrames + Remotion"
+    if engines_used == {"hyperframes"}:
+        return "HyperFrames"
+    if engines_used == {"remotion"}:
+        return "Remotion"
+    return CreativeAsset.Renderer(renderer).label if renderer in CreativeAsset.Renderer.values else "HyperFrames + Remotion"
+
+
 def render_video(asset: CreativeAsset) -> tuple[bytes, str]:
-    """Kinetic typography video (short or SaaS product): the voiceover is spoken (Chatterbox or Edge) and every word
-    appears on screen as it is said, in scenes the LLM storyboarded; music ducks under the voice, -14 LUFS.
-    The storyboard and the voice used are kept in the script, so a re-render of the same words looks the same."""
+    """Kinetic typography video (short or SaaS product) rendered with HyperFrames + Remotion (or either alone):
+    the voiceover is spoken (Edge / Chatterbox) and every word appears on screen as it is said, in scenes the LLM
+    storyboarded; music ducks under the voice, -14 LUFS."""
     from creative_studio import narrator
-    from creative_studio.kinetic import markup, mux, plan, storyboard
+    from creative_studio.kinetic import hyperframes as hf, markup, mux, plan, storyboard
     from creative_studio.kinetic.schema import Brand, VideoInfo
     from creative_studio.kinetic.transcribe import align
     from creative_studio.sounds import builtin_sound
 
-    root = _remotion_root()
+    renderer = asset.renderer if asset.renderer in CreativeAsset.Renderer.values else CreativeAsset.Renderer.BOTH
+    remotion_root = _remotion_root() if renderer in (CreativeAsset.Renderer.BOTH, CreativeAsset.Renderer.REMOTION) else None
+    hf_root = _hyperframes_root() if renderer in (CreativeAsset.Renderer.BOTH, CreativeAsset.Renderer.HYPERFRAMES) else None
+    public_src = (remotion_root or Path(settings.STUDIO_REMOTION_DIR)) / "public"
+
     scenes = asset.script.get("scenes", [])
     files = _slot_files(asset)
     w, h = asset.size
     with tempfile.TemporaryDirectory(prefix="studio-") as tmp:
         job = Path(tmp)
-        shutil.copytree(root / "public", job, dirs_exist_ok=True)  # fonts, stickers, textures, sfx: Remotion's public dir
+        if public_src.exists():
+            shutil.copytree(public_src, job, dirs_exist_ok=True)  # fonts, stickers, textures, sfx
         try:
             units, voice_used = narrator.narrate([s.get("voiceover", "") for s in scenes], asset.voice, job / "voice.wav")
         except narrator.VoiceError as exc:
@@ -646,14 +444,43 @@ def render_video(asset: CreativeAsset) -> tuple[bytes, str]:
             raise RenderError(f"The video could not be planned: {exc}") from exc
         if missing := plan.missing_assets(timeline, job):
             raise RenderError(f"Missing pictures: {', '.join(missing)}")
-        asset.script = {**asset.script, "story": story if planned else None, "story_for": sentences,
-                        "story_screens": sorted(screens), "voice_used": voice_used}
+
+        timeline, segments = _plan_segments(timeline, renderer)
+        engines_used = {seg["engine"] for seg in segments}
+        renderer_used = _renderer_label(renderer, engines_used)
+        asset.script = {
+            **asset.script,
+            "story": story if planned else None,
+            "story_for": sentences,
+            "story_screens": sorted(screens),
+            "voice_used": voice_used,
+            "renderer_used": renderer_used,
+        }
         CreativeAsset.objects.filter(pk=asset.pk).update(script=asset.script)
 
         (job / "props.json").write_text(json.dumps({"timeline": timeline.model_dump(mode="json")}))
         silent, out = job / "silent.mp4", job / "out.mp4"
-        _remotion(root, ["render", "src/index.ts", "Kinetic", str(silent), f"--props={job / 'props.json'}",
-                         f"--public-dir={job}", "--codec=h264", "--pixel-format=yuv420p", "--crf=18"])
+        seg_files: list[Path] = []
+        for idx, seg in enumerate(segments):
+            seg_path = silent if len(segments) == 1 else job / f"seg-{idx:02d}.mp4"
+            sf, ef = seg["start_frame"], seg["end_frame"]
+            if seg["engine"] == "remotion":
+                assert remotion_root is not None
+                args = [
+                    "render", "src/index.ts", "Kinetic", str(seg_path), f"--props={job / 'props.json'}",
+                    f"--public-dir={job}", "--codec=h264", "--pixel-format=yuv420p", "--crf=18",
+                ]
+                if len(segments) > 1:
+                    args.append(f"--frames={sf}-{ef - 1}")
+                _remotion(remotion_root, args)
+            else:
+                assert hf_root is not None
+                sub_tl = hf.slice_timeline(timeline, seg["scenes"], sf / timeline.video.fps, ef - sf)
+                proj_dir = hf.build_project(sub_tl, job, job / f"hf_seg_{idx:02d}", hf_root)
+                _hyperframes(hf_root, proj_dir, seg_path, timeline.video.fps)
+            seg_files.append(seg_path)
+        _concat_segments(seg_files, silent, timeline.video.fps)
+
         for sfx in ("whoosh", "click"):
             shutil.copyfile(builtin_sound(sfx), job / "sfx" / f"{sfx}.mp3")
         music = music_path(asset)
@@ -671,5 +498,122 @@ def render_video(asset: CreativeAsset) -> tuple[bytes, str]:
         return out.read_bytes(), "mp4"
 
 
-RENDERERS = {CreativeAsset.Kind.IMAGE: render_image, CreativeAsset.Kind.PDF: render_pdf, CreativeAsset.Kind.VIDEO: render_video,
-             CreativeAsset.Kind.PRODUCT: render_video}
+RENDERERS = {CreativeAsset.Kind.IMAGE: render_image, CreativeAsset.Kind.VIDEO: render_video, CreativeAsset.Kind.PRODUCT: render_video}
+
+
+# ---- content pack ----------------------------------------------------------------------------
+
+PACK_TAIL = 1.6  # seconds the last scene stays after the voice ends
+
+
+def _snapshot(root: Path, project: Path, times: list[float], out_dir: Path) -> list[Path]:
+    cli = root / "node_modules" / ".bin" / "hyperframes"
+    cmd = [str(cli), "snapshot", str(project), "--at", ",".join(f"{t:.2f}" for t in times), "--no-end", "-o", str(out_dir)]
+    try:
+        done = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=15 * 60, env=_hyperframes_env())
+    except subprocess.TimeoutExpired:
+        raise RenderError("Drawing the carousel took longer than 15 minutes and was stopped.") from None
+    frames = sorted(out_dir.glob("frame-*.png"), key=lambda f: int(re.search(r"frame-(\d+)", f.name).group(1)))
+    if done.returncode != 0 or len(frames) != len(times):
+        raise RenderError("Drawing the carousel failed: " + (done.stderr or done.stdout).strip()[-800:])
+    return frames
+
+
+def _pack_video(asset: CreativeAsset, fmt: str, beats: list[dict], visuals: list, base: dict, work: Path, root: Path,
+                gsap: Path, staged: dict[str, Path]) -> tuple[bytes, str]:
+    """One video of the pack: the beats' narration in one voice track, each beat on screen from its first word."""
+    from creative_studio import explainer as X, narrator
+    from creative_studio.kinetic import mux
+    from creative_studio.sounds import builtin_sound
+
+    keep = [i for i, b in enumerate(beats) if b.get("say")]  # a beat with nothing to say has no time in a video
+    beats, visuals = [beats[i] for i in keep], [visuals[i] for i in keep]
+    if not beats:
+        raise RenderError("The script has nothing to say.")
+    work.mkdir(parents=True)
+    voice = work / "voice.wav"
+    try:
+        units, voice_used = narrator.narrate([b["say"] for b in beats], asset.voice, voice)
+    except narrator.VoiceError as exc:
+        raise RenderError(str(exc)) from exc
+    total = _seconds(voice)
+    end = round(total + PACK_TAIL, 3)
+    spans, k = [], 0
+    for b in beats:
+        n = len(narrator.sentences([b["say"]]))
+        spans.append(units[k:k + n])
+        k += n
+    starts = [0.0] + [max(0.0, sp[0]["start"] - 0.12) if sp else 0.0 for sp in spans[1:]]
+    timing = [(starts[i], starts[i + 1] if i + 1 < len(starts) else end, [w for u in spans[i] for w in u["words"]])
+              for i in range(len(beats))]
+    scenes = X.video_scenes(beats, visuals, timing, base["topic"])
+    project = X.write_project({**base, "format": fmt, "end": end, "scenes": scenes}, work / "hf", gsap, staged)
+    silent, out = work / "silent.mp4", work / "out.mp4"
+    _hyperframes(root, project, silent, FPS)
+    music = music_path(asset)
+    if music is not None:  # uploaded tracks come at any loudness: level them first
+        leveled = work / "music.wav"
+        done = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(music), "-af", "loudnorm=I=-23:TP=-2:LRA=11",
+                               "-ar", "48000", str(leveled)], capture_output=True, timeout=180)
+        music = leveled if done.returncode == 0 else music
+    whoosh = builtin_sound("whoosh")
+    sfx = [(whoosh, sc["start"]) for sc in scenes[1:]]
+    cmd = mux.mux_cmd(silent, voice, out, end, mux.AudioCfg(music_db=-8), music, sfx)
+    done = subprocess.run(["ffmpeg", "-v", "error", "-y", *cmd], capture_output=True, text=True, timeout=600)
+    if done.returncode != 0 or not out.exists():
+        raise RenderError("Mixing the audio failed: " + done.stderr.strip()[-500:])
+    return out.read_bytes(), voice_used
+
+
+def render_pack(asset: CreativeAsset) -> tuple[dict[str, tuple[bytes, str]], dict]:
+    """A content pack from its one script: {"long": (mp4, "mp4"), "short": …, "images": (zip, "zip")} for the parts
+    switched on, plus what to remember in the script (voice used, slide count)."""
+    from creative_studio import explainer as X
+    from creative_studio.kinetic.hyperframes import _gsap_path
+    from creative_studio.script import normalized
+
+    script = normalized(asset)
+    beats = script.get("beats") or []
+    if not beats:
+        raise RenderError("The script has no beats.")
+    if not asset.parts:
+        raise RenderError("Switch on at least one part: long video, short or images.")
+    root, files = _hyperframes_root(), _slot_files(asset)
+    gsap = _gsap_path(root)
+    topic = script.get("topic") or asset.title
+    base = {"theme": asset.theme if asset.theme in X.THEMES else "light", "topic": topic, "handle": _handle(),
+            "brand": _brand()["name"], "logo": ""}
+    staged: dict[str, Path] = {}
+    if src := files.get("logo"):
+        staged[f"logo{src.suffix.lower()}"] = src
+        base["logo"] = f"assets/logo{src.suffix.lower()}"
+    visuals = []
+    for i, b in enumerate(beats):
+        imgs = []
+        if b["visual"]["type"] in X.SHOT_TYPES and (src := files.get(f"beat-{i}")):
+            staged[f"shot-{i}{src.suffix.lower()}"] = src
+            imgs = [f"assets/shot-{i}{src.suffix.lower()}"]
+        visuals.append(X.parse_visual(b["visual"]["type"], b["visual"]["lines"], imgs))
+    outputs, meta = {}, {}
+    with tempfile.TemporaryDirectory(prefix="pack-") as tmp:
+        job = Path(tmp)
+        for part, fmt in (("long", "long"), ("short", "short")):
+            if part in asset.parts:
+                idx = list(range(len(beats))) if part == "long" else X.short_beats(beats)
+                data, meta["voice_used"] = _pack_video(asset, fmt, [beats[i] for i in idx], [visuals[i] for i in idx],
+                                                       base, job / part, root, gsap, staged)
+                outputs[part] = (data, "mp4")
+        if "images" in asset.parts:
+            steps = [(beats[i], visuals[i]) for i in X.post_beats(beats)]
+            title = asset.title if "*" in asset.title else re.sub(r"(\S+)$", r"*\1*", asset.title.strip())
+            scenes = X.post_scenes(title, {**beats[0], "_visual": visuals[0]}, steps, topic)
+            n_steps = len(steps) - (1 if steps and (steps[-1][1] or {}).get("type") == "comment" else 0)
+            project = X.write_project({**base, "format": "post", "end": len(scenes) * X.SLIDE_S, "scenes": scenes,
+                                       "topbar": f"{topic} · {n_steps} steps"}, job / "post", gsap, staged)
+            frames = _snapshot(root, project, [k * X.SLIDE_S + X.SLIDE_S - 0.2 for k in range(len(scenes))], job / "slides")
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                for k, f in enumerate(frames, 1):
+                    zf.writestr(f"slide-{k:02d}.png", f.read_bytes())
+            outputs["images"], meta["slides_made"] = (buf.getvalue(), "zip"), len(frames)
+    return outputs, meta

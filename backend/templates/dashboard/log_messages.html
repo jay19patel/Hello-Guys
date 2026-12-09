@@ -6,7 +6,7 @@
 <header class="flex flex-col gap-3">
     <div>
         <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight">Message Log</h1>
-        <p class="text-muted mt-0.5">Every single message received and sent on all accounts, newest first. To reply, open <a href="{% url 'dashboard-chats' %}" class="text-accent hover:underline">Chats</a>.</p>
+        <p class="text-muted mt-0.5">Every message received and sent on every channel and account, newest first. To reply, open <a href="{% url 'dashboard-chats' %}" class="text-accent hover:underline">Chats</a>.</p>
     </div>
     {% include "dashboard/_activity_tabs.html" with tab="messages" %}
 </header>
@@ -17,6 +17,10 @@
         <input type="search" name="q" value="{{ f.q }}" placeholder="Search text, contact name, @username or phone…" aria-label="Search messages"
                class="w-full h-9 pl-9 pr-3 rounded-xl border border-line bg-subtle/40 text-[13px] focus:outline-none focus:border-accent">
     </div>
+    <select name="platform" onchange="this.form.submit()" aria-label="Channel" class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] focus:outline-none focus:border-accent">
+        <option value="">All channels</option>
+        {% for key, ch in channels %}<option value="{{ key }}" {% if f.platform == key %}selected{% endif %}>{{ ch.label }}</option>{% endfor %}
+    </select>
     <select name="account" onchange="this.form.submit()" aria-label="Account" class="h-9 px-3 rounded-xl border border-line bg-subtle/40 text-[13px] focus:outline-none focus:border-accent">
         <option value="">All accounts</option>
         {% for acc in accounts %}<option value="{{ acc.pk }}" {% if f.account == acc.pk|stringformat:"d" %}selected{% endif %}>{{ acc.display_name }}</option>{% endfor %}
@@ -31,7 +35,7 @@
         {% for value, label in statuses %}<option value="{{ value }}" {% if f.status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
     <button class="btn btn-ghost btn-sm h-9">Search</button>
-    {% if f.q or f.account or f.direction or f.status %}<a href="{% url 'dashboard-messages' %}" class="btn btn-ghost btn-sm h-9">Clear</a>{% endif %}
+    {% if f.q or f.account or f.platform or f.direction or f.status %}<a href="{% url 'dashboard-messages' %}" class="btn btn-ghost btn-sm h-9">Clear</a>{% endif %}
 </form>
 
 <section class="card overflow-hidden">
@@ -77,7 +81,7 @@
     </div>
     {% include "components/_pagination.html" %}
     {% else %}
-    {% include "components/_empty_state.html" with icon="fa-comments" title="No messages" subtitle="Messages appear here as soon as Meta sends them. Check filters, or connect an account in Settings." %}
+    {% include "components/_empty_state.html" with icon="fa-comments" title="No messages" subtitle="Messages appear here as soon as a channel delivers them. Check filters, or connect an account in Channel Settings." %}
     {% endif %}
 </section>
 {% endblock %}

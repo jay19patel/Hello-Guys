@@ -14,7 +14,7 @@ pytestmark = pytest.mark.django_db
 
 
 def test_hub_needs_a_dashboard_role(client, django_user_model):
-    assert '/meta/login/' in client.get(reverse('core:portal')).url
+    assert '/channels/login/' in client.get(reverse('core:portal')).url
     client.force_login(django_user_model.objects.create_user('nobody', password='Password123!'))
     assert client.get(reverse('core:portal')).status_code == 403
 
@@ -46,7 +46,7 @@ def test_hub_shows_each_module(client, django_user_model):
         '/crm/',
         '/cms/',
         '/pms/',
-        '/meta/',
+        '/channels/',
         '/ai/analytics/',
         '/google/',
         'Needs Attention Today',

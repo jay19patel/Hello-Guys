@@ -2,12 +2,12 @@
 {% block page_title %}Creative Studio{% endblock %}
 
 {% block content %}
-<div class="flex flex-col gap-6" x-data="{ kind: 'video' }">
+<div class="flex flex-col gap-6" x-data="{ kind: 'pack' }">
     <header class="flex flex-wrap items-end justify-between gap-3">
         <div class="min-w-0">
             {% if view %}<p class="caps"><a href="{% url 'creative_studio:assets' %}" class="hover:text-accent">Creative Studio</a> ›</p>{% endif %}
             <h1 class="font-display text-[26px] leading-[32px] font-bold tracking-tight text-ink">{% if view %}{{ view.0 }}{% else %}Creative Studio{% endif %}{% if view %} <span class="text-muted font-normal text-[18px]">· {{ page_obj.paginator.count }}</span>{% endif %}</h1>
-            <p class="text-muted text-[13.5px] mt-0.5">{% if view %}{{ view.1 }}{% else %}Write a brief yourself, or let research find what to make. Approved ideas become videos, images and PDFs that wait for your review.{% endif %}</p>
+            <p class="text-muted text-[13.5px] mt-0.5">{% if view %}{{ view.1 }}{% else %}Write a brief yourself, or let research find what to make. Approved ideas become content packs, videos and posters that wait for your review.{% endif %}</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
             <a href="{% url 'creative_studio:ideas' %}" class="btn btn-ghost"><i class="fa-solid fa-lightbulb"></i> Ideas{% if ideas_waiting %} <span class="pill bg-accent/10 text-accent">{{ ideas_waiting }}</span>{% endif %}</a>
@@ -41,23 +41,35 @@
             <div class="field flex flex-col gap-1"><label for="a-title" class="caps">Title</label><input id="a-title" name="title" required maxlength="200" placeholder="e.g. AI chatbot for clinics"></div>
             <div class="field flex flex-col gap-1" x-show="kind === 'video' || kind === 'product'">
                 <label for="a-format" class="caps">Size</label>
-                <select id="a-format" name="format" :disabled="kind !== 'video' && kind !== 'product'">{% for value, label in formats %}{% if value != 'a4' and value != 'portrait' %}<option value="{{ value }}">{{ label }}</option>{% endif %}{% endfor %}</select>
+                <select id="a-format" name="format" :disabled="kind !== 'video' && kind !== 'product'">{% for value, label in formats %}{% if value != 'portrait' %}<option value="{{ value }}">{{ label }}</option>{% endif %}{% endfor %}</select>
             </div>
             <div class="field flex flex-col gap-1" x-show="kind === 'image'" x-cloak>
                 <label for="a-iformat" class="caps">Poster size</label>
-                <select id="a-iformat" name="format" :disabled="kind !== 'image'">{% for value, label in formats %}{% if value != 'a4' %}<option value="{{ value }}" {% if value == 'portrait' %}selected{% endif %}>{{ label }}</option>{% endif %}{% endfor %}</select>
+                <select id="a-iformat" name="format" :disabled="kind !== 'image'">{% for value, label in formats %}<option value="{{ value }}" {% if value == 'portrait' %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
             </div>
-            <div class="field flex flex-col gap-1" x-show="kind === 'pdf'" x-cloak>
-                <label for="a-doc" class="caps">Document type</label>
-                <select id="a-doc" name="doc_type">{% for value, label in doc_types %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
+            <div class="field flex flex-col gap-1" x-show="kind === 'pack'">
+                <label for="a-theme" class="caps">Look</label>
+                <select id="a-theme" name="theme" :disabled="kind !== 'pack'">{% for value, label in themes %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
             </div>
+            <fieldset class="md:col-span-2 flex flex-col gap-1.5" x-show="kind === 'pack'">
+                <legend class="caps mb-1">Make from the one script</legend>
+                <div class="flex flex-wrap gap-2">
+                    {% include "creative_studio/_part_toggle.html" with name="make_long" icon="fa-tv" label="Long video" sub="16:9 · YouTube, LinkedIn" on=True %}
+                    {% include "creative_studio/_part_toggle.html" with name="make_short" icon="fa-mobile-screen" label="Short" sub="9:16 · Reels, Shorts" on=True %}
+                    {% include "creative_studio/_part_toggle.html" with name="make_images" icon="fa-images" label="Carousel images" sub="4:5 · Instagram, LinkedIn" on=True %}
+                </div>
+            </fieldset>
             <div class="field flex flex-col gap-1 md:col-span-2">
                 <label for="a-brief" class="caps">Brief</label>
-                <textarea id="a-brief" name="brief" rows="4" required maxlength="4000" :placeholder="kind === 'pdf' ? 'What the document is about, for whom, the goals, modules/features, constraints and any facts or sources to use. For BRD/FRS list the processes and users; for a research paper give the question and your sources.' : kind === 'image' ? 'The topic of the poster carousel, who it is for, the key points or tips, and the call to action. Write “single poster” for one image.' : kind === 'product' ? 'Product name, who it is for, the problem it solves, 2-3 key features, any real numbers or a customer quote, and the call to action (e.g. Book a demo).' : 'What is it about, who is it for, the tone, and what should people do after seeing it? Write in English, Hindi or Gujarati: the script follows your language.'"></textarea>
+                <textarea id="a-brief" name="brief" rows="4" required maxlength="4000" :placeholder="kind === 'pack' ? 'The topic or product, who it is for, the pain, how it works or the fix, any real numbers, and the call to action (e.g. comment SKILL). Write in English, Hindi or Gujarati: the narration follows your language.' : kind === 'image' ? 'The topic of the poster carousel, who it is for, the key points or tips, and the call to action. Write “single poster” for one image.' : kind === 'product' ? 'Product name, who it is for, the problem it solves, 2-3 key features, any real numbers or a customer quote, and the call to action (e.g. Book a demo).' : 'What is it about, who is it for, the tone, and what should people do after seeing it? Write in English, Hindi or Gujarati: the script follows your language.'"></textarea>
             </div>
-            <div class="field flex flex-col gap-1" x-show="kind === 'video' || kind === 'product'" x-cloak>
+            <div class="field flex flex-col gap-1" x-show="kind === 'video' || kind === 'product' || kind === 'pack'">
                 <label for="a-voice" class="caps">Voiceover</label>
                 {% include "creative_studio/_voice_select.html" with select_id="a-voice" current="" %}
+            </div>
+            <div class="field flex flex-col gap-1" x-show="kind === 'video' || kind === 'product'" x-cloak>
+                <label for="a-renderer" class="caps">Video engine</label>
+                <select id="a-renderer" name="renderer" :disabled="kind !== 'video' && kind !== 'product'">{% for value, label in renderers %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
             </div>
             <div class="md:col-span-2 flex justify-end"><button class="btn btn-primary"><i class="fa-solid fa-wand-magic-sparkles"></i> Write the script</button></div>
         </form>
@@ -69,7 +81,7 @@
         <a href="?{% if review_filter %}review={{ review_filter }}{% endif %}" class="pill border transition-colors {% if not kind_filter %}bg-accent text-on-accent border-accent{% else %}bg-surface border-line text-muted hover:text-ink{% endif %}">All · {{ total_count }}</a>
         {% for key, label, n in kind_chips %}
         <a href="?kind={{ key }}{% if review_filter %}&review={{ review_filter }}{% endif %}" class="pill border transition-colors {% if kind_filter == key %}bg-accent text-on-accent border-accent{% else %}bg-surface border-line text-muted hover:text-ink{% endif %}">
-            <i class="{% include 'creative_studio/_kind_icon.html' with kind=key %} text-[10px]" aria-hidden="true"></i> {% if key == 'image' %}Posters{% elif key == 'pdf' %}PDFs{% else %}{{ label }}s{% endif %} · {{ n }}
+            <i class="{% include 'creative_studio/_kind_icon.html' with kind=key %} text-[10px]" aria-hidden="true"></i> {% if key == 'image' %}Posters{% else %}{{ label }}s{% endif %} · {{ n }}
         </a>
         {% endfor %}
     </nav>
@@ -86,10 +98,15 @@
         {% for a in assets %}
         <li class="flex flex-col gap-2">
             {% include "creative_studio/_asset_card.html" %}
-            {% if review_filter == 'approved' and a.output %}
+            {% if review_filter == 'approved' and a.has_output %}
             <div class="flex gap-2">
+                {% if a.is_pack %}
+                {% if a.output %}<a href="{% url 'creative_studio:file' a.pk %}?part=long&download=1" class="btn btn-primary btn-sm flex-1 justify-center"><i class="fa-solid fa-download"></i> Long</a>{% endif %}
+                {% if a.short_output %}<a href="{% url 'creative_studio:file' a.pk %}?part=short&download=1" class="btn btn-primary btn-sm flex-1 justify-center"><i class="fa-solid fa-download"></i> Short</a>{% endif %}
+                {% if a.images_output %}<a href="{% url 'creative_studio:file' a.pk %}?part=images&download=1" class="btn btn-primary btn-sm flex-1 justify-center"><i class="fa-solid fa-download"></i> Images</a>{% endif %}
+                {% else %}
                 <a href="{% url 'creative_studio:file' a.pk %}?download=1" class="btn btn-primary btn-sm flex-1 justify-center"><i class="fa-solid fa-download"></i> Download</a>
-                {% if a.kind == 'image' and a.slide_count > 1 %}<a href="{% url 'creative_studio:carousel-pdf' a.pk %}" class="btn btn-ghost btn-sm" title="One PDF for a LinkedIn carousel"><i class="fa-solid fa-file-pdf"></i> As PDF</a>{% endif %}
+                {% endif %}
             </div>
             {% endif %}
         </li>
@@ -102,7 +119,7 @@
     {% elif q %}
     <div class="card">{% include "components/_empty_state.html" with icon="fa-magnifying-glass" title="No matches" subtitle="Try another word." %}</div>
     {% else %}
-    <div class="card">{% include "components/_empty_state.html" with icon="fa-wand-magic-sparkles" title="Nothing created yet" subtitle="Write a brief above: a 30-second reel, a feed post or a one-page PDF." %}</div>
+    <div class="card">{% include "components/_empty_state.html" with icon="fa-wand-magic-sparkles" title="Nothing created yet" subtitle="Write a brief above: one script becomes a long video, a short and a carousel." %}</div>
     {% endif %}
     {% endif %}
 </div>
