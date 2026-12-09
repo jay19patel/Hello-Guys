@@ -1,5 +1,5 @@
-"""Built-in sounds for videos, generated once with ffmpeg (no third-party audio, no licence questions):
-a transition whoosh, a UI click, and a soft 100 BPM music bed used when no track is uploaded."""
+"""Built-in sounds for videos: a transition whoosh and a UI click generated once with ffmpeg, and the music bed used
+when no track is uploaded: the bundled music/speed-returns.mp3 (or, without it, a soft 100 BPM beat made with ffmpeg)."""
 
 import subprocess
 from pathlib import Path
@@ -31,8 +31,13 @@ RECIPES = {
 }
 
 
+BUNDLED = {"music": Path(__file__).resolve().parent / "music" / "speed-returns.mp3"}
+
+
 def builtin_sound(name: str) -> Path:
-    """Path to a built-in sound, generating it the first time (cached under MEDIA_ROOT)."""
+    """Path to a built-in sound: a bundled file, else generated the first time (cached under MEDIA_ROOT)."""
+    if (bundled := BUNDLED.get(name)) and bundled.exists():
+        return bundled
     path = Path(settings.MEDIA_ROOT) / "creative_studio" / "sounds" / f"{name}.mp3"
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)

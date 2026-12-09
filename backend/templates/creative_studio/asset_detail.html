@@ -190,7 +190,7 @@
                     <div class="field flex flex-col gap-1"><label for="sc-music" class="caps">Background music</label>
                         <select id="sc-music" name="music">
                             <option value="auto" {% if asset.music == 'auto' or not asset.music %}selected{% endif %}>Default track</option>
-                            <option value="builtin" {% if asset.music == 'builtin' %}selected{% endif %}>Built-in soft beat</option>
+                            <option value="builtin" {% if asset.music == 'builtin' %}selected{% endif %}>Built-in: Speed Returns</option>
                             {% for t in tracks %}<option value="{{ t.pk }}" {% if asset.music == t.pk|stringformat:'d' %}selected{% endif %}>{{ t.title }}</option>{% endfor %}
                             <option value="none" {% if asset.music == 'none' %}selected{% endif %}>No music</option>
                         </select>

@@ -36,7 +36,7 @@
             {% endfor %}
             <li class="px-5 py-3 flex flex-wrap items-center gap-3">
                 <i class="fa-solid fa-wave-square text-muted" aria-hidden="true"></i>
-                <span class="font-medium text-ink flex-1 min-w-0">Built-in soft beat {% if not tracks %}<span class="pill bg-ok/10 text-ok text-[11px]">Default</span>{% endif %}
+                <span class="font-medium text-ink flex-1 min-w-0">Built-in: Speed Returns {% if not tracks %}<span class="pill bg-ok/10 text-ok text-[11px]">Default</span>{% endif %}
                     <span class="block text-[12px] text-muted font-normal">Made by the app, free to use. Used when no track is the default.</span></span>
                 <audio src="{% url 'creative_studio:music-file' 'builtin' %}" controls preload="none" class="h-8 max-w-[260px]"></audio>
             </li>

@@ -33,8 +33,8 @@ class ProfileService:
 
         if account.platform == PlatformAccount.PLATFORM_INSTAGRAM:
             return cls._fetch_instagram_profile(contact, account)
-        elif account.platform == PlatformAccount.PLATFORM_WHATSAPP:
-            return cls._fetch_whatsapp_profile(contact, account)
+        if account.platform == PlatformAccount.PLATFORM_WHATSAPP:
+            return True  # WhatsApp has no profile API; the name comes in the webhook's contacts array
         return False
 
     @classmethod
@@ -88,15 +88,6 @@ class ProfileService:
         except Exception as exc:
             logger.warning("Error fetching Instagram profile for %s: %s", igsid, type(exc).__name__)
             return False
-
-    @classmethod
-    def _fetch_whatsapp_profile(cls, contact: Contact, account: PlatformAccount) -> bool:
-        """
-        Formats and parses WhatsApp profile details.
-        """
-        # WhatsApp Cloud API does not expose direct profile pictures via public API for privacy,
-        # but contact name is captured directly from webhook contacts array.
-        return True
 
     @classmethod
     def extract_contact_info_from_message(cls, contact: Contact, text_content: str) -> bool:

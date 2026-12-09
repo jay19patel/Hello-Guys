@@ -2,7 +2,6 @@ from django.urls import path
 from meta_connector.views import (
     meta_webhook_view,
     provider_webhook_view,
-    DashboardIndexView,
     DashboardOverviewAPIView,
     ContactListAPIView,
     MessageListAPIView,
@@ -22,6 +21,5 @@ urlpatterns = [
     path('send/', SendMessageAPIView.as_view(), name='send-message'),
 
     # Dashboard endpoints inside meta_connector
-    path('dashboard/', DashboardIndexView.as_view(), name='dashboard-view'),
     path('dashboard/api/overview/', DashboardOverviewAPIView.as_view(), name='dashboard-overview'),
 ]

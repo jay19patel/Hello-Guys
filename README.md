@@ -17,7 +17,6 @@ A lightweight, production-clean, single-app Django backend connecting **Meta Wha
 ```
 backend/
 ├── manage.py
-├── requirements.txt
 ├── .env.example
 ├── .env
 ├── README.md
