@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+
+# Node / Next.js
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# SQLite
+data/
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite3*
+
+# Media & OS
+media/
+*.log
+.DS_Store

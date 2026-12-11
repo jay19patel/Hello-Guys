@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+  <div class="min-w-0">
+    <span class="caps">Admin Settings · LiteLLM &amp; Google OAuth2</span>
+    <h1 class="text-[26px] font-bold tracking-tight text-ink">Settings</h1>
+    <p class="text-[13.5px] text-muted mt-0.5">Configure encrypted LLM provider keys (OpenAI, Groq, Gemini, Mistral, Anthropic, Ollama) and Google OAuth credentials.</p>
+  </div>
+  <a href="/ai/analytics" hx-boost="true" class="btn btn-ghost btn-sm shrink-0"><i class="fa-solid fa-chart-line"></i> View AI Telemetry</a>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+  <!-- AI Chat LLM Provider (LiteLLM) -->
+  <div class="lg:col-span-6 card p-5 min-w-0 space-y-4">
+    <div>
+      <span class="caps">LiteLLM Registry</span>
+      <h2 class="text-[17px] font-semibold text-ink">AI Chat LLM Provider (LiteLLM)</h2>
+    </div>
+
+    <form id="llm-config-form" hx-post="/web/settings/models" hx-target="#app-main" class="space-y-3">
+      <div>
+        <label class="caps block mb-1">Provider Preset</label>
+        <select name="provider" onchange="applyProviderPreset(this.value)" class="hg-select">
+          <option value="openai">OpenAI (gpt-4o-mini)</option>
+          <option value="groq">Groq (llama-3.3-70b)</option>
+          <option value="gemini">Google Gemini (gemini-2.5-flash)</option>
+          <option value="mistral">Mistral AI (mistral-small-latest)</option>
+          <option value="anthropic">Anthropic Claude</option>
+          <option value="deepseek">DeepSeek</option>
+          <option value="openrouter">OpenRouter</option>
+          <option value="ollama">Local Ollama</option>
+          <option value="custom">Custom OpenAI-Compatible Endpoint</option>
+        </select>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="caps block mb-1">Profile Name</label>
+          <input type="text" name="name" value="openai" required class="hg-input" />
+        </div>
+        <div>
+          <label class="caps block mb-1">Model ID</label>
+          <input type="text" name="model_id" value="gpt-4o-mini" required class="hg-input" />
+        </div>
+      </div>
+      <div>
+        <label class="caps block mb-1">Base URL (Optional)</label>
+        <input type="text" name="api_base" placeholder="https://api.openai.com/v1" class="hg-input" />
+      </div>
+      <div>
+        <label class="caps block mb-1">API Key (Encrypted via Fernet)</label>
+        <input type="password" name="api_key" placeholder="sk-… or gsk_…" class="hg-input" />
+      </div>
+      <label class="inline-flex items-center gap-2 text-[12.5px] text-muted cursor-pointer">
+        <input type="checkbox" name="is_default_chat" value="1" checked class="rounded border-line text-accent" />
+        <span>Set as default workspace chat model</span>
+      </label>
+      <div class="flex flex-wrap items-center gap-2 pt-1">
+        <button type="submit" class="btn btn-primary btn-sm">Save LLM Model</button>
+        <button type="button" onclick="runInlineConnectionTest('llm')" class="btn btn-ghost btn-sm"><i class="fa-solid fa-plug-circle-check text-accent"></i> Test LLM Connection</button>
+      </div>
+      <div id="llm-test-result"></div>
+    </form>
+
+    <!-- Registered Models List -->
+    <div class="pt-4 border-t border-line space-y-2">
+      <div class="caps">Registered Models ({{ models|length }})</div>
+      {% for m in models %}
+      <div class="rounded-xl border border-line bg-subtle/40 px-3.5 py-2.5 flex items-center justify-between gap-2 min-w-0">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-[13px] font-semibold text-ink truncate">{{ m.name }}</span>
+            {% if m.is_default %}<span class="pill bg-ok/15 text-ok shrink-0">DEFAULT</span>{% endif %}
+          </div>
+          <div class="text-[11.5px] font-mono text-muted truncate">{{ m.model_id }}</div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          {% if not m.is_default %}
+          <button type="button" hx-post="/web/settings/models/{{ m.id }}/default" hx-target="#app-main" class="btn btn-ghost btn-sm">Set Default</button>
+          {% endif %}
+          <button type="button" hx-delete="/web/settings/models/{{ m.id }}" hx-target="#app-main" class="btn btn-ghost btn-sm text-bad">Delete</button>
+        </div>
+      </div>
+      {% else %}
+      <p class="text-[12.5px] text-muted">No LLM profiles configured yet.</p>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Right Column: Google OAuth2 + Agent Model Overrides -->
+  <div class="lg:col-span-6 stack min-w-0">
+    <div class="card p-5 space-y-4 min-w-0">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <span class="caps">Google Workspace</span>
+          <h2 class="text-[17px] font-semibold text-ink">Google OAuth2 Credentials</h2>
+        </div>
+        <span class="pill {% if gstatus.is_connected %}bg-ok/15 text-ok{% else %}bg-subtle text-muted{% endif %}">{{ 'Connected' if gstatus.is_connected else 'Not Connected' }}</span>
+      </div>
+
+      <form hx-post="/web/settings/google/config" hx-target="#app-main" class="space-y-3">
+        <div>
+          <label class="caps block mb-1">Google Client ID</label>
+          <input type="text" name="client_id" required placeholder="xxxx.apps.googleusercontent.com" class="hg-input" />
+        </div>
+        <div>
+          <label class="caps block mb-1">Google Client Secret</label>
+          <input type="password" name="client_secret" placeholder="GOCSPX-…" class="hg-input" />
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="caps block mb-1">Refresh Token (Optional)</label>
+            <input type="password" name="refresh_token" placeholder="1//…" class="hg-input" />
+          </div>
+          <div>
+            <label class="caps block mb-1">Calendar ID</label>
+            <input type="text" name="calendar_id" value="{{ gstatus.calendar_id or 'primary' }}" class="hg-input" />
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 pt-1">
+          <button type="submit" class="btn btn-primary btn-sm">Save Credentials</button>
+          <a href="/web/settings/google/connect" class="btn btn-ghost btn-sm"><i class="fa-brands fa-google text-accent"></i> Connect Google OAuth</a>
+          <button type="button" onclick="runInlineConnectionTest('google')" class="btn btn-ghost btn-sm">Test Google Connection</button>
+        </div>
+        <div id="google-test-result"></div>
+      </form>
+    </div>
+
+    <div class="card p-5 space-y-3 min-w-0" x-data="{ voiceOn: localStorage.getItem('hg-voice-mode') === '1', toggle() { this.voiceOn = !this.voiceOn; localStorage.setItem('hg-voice-mode', this.voiceOn ? '1' : '0'); window.showToast(this.voiceOn ? 'Voice & Meeting Mode Enabled' : 'Default Chat Mode Active', '', 'ok'); } }">
+      <div class="flex items-center justify-between gap-3">
+        <div>
+          <span class="caps">AI Interaction Mode</span>
+          <h3 class="text-[15px] font-semibold text-ink">Chat &amp; Voice / Meeting Mode</h3>
+          <p class="text-[12px] text-muted mt-0.5">Default uses clean text Chat. Enable Voice / Meeting mode to show mic input &amp; Meeting Room controls (LiveKit-ready slot).</p>
+        </div>
+        <button type="button" @click="toggle()" class="btn btn-sm shrink-0" :class="voiceOn ? 'btn-primary' : 'btn-ghost'">
+          <span x-text="voiceOn ? 'Enabled' : 'Disabled (Chat Only)'"></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="card p-5 space-y-3 min-w-0">
+      <div class="caps">Per-Agent LLM Routing</div>
+      <div class="divide-y divide-line">
+        {% for ag in agents %}
+        <form hx-post="/web/settings/agents/{{ ag.id }}/model" hx-target="#app-main" class="py-2.5 flex items-center justify-between gap-2 min-w-0">
+          <div class="min-w-0 flex-1">
+            <div class="text-[13px] font-semibold text-ink truncate">{{ ag.name }}</div>
+            <div class="text-[11px] font-mono text-muted truncate">{{ ag.id }}</div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <select name="llm_model_id" class="hg-select py-1 px-2 text-[12px] w-36">
+              <option value="">Workspace Default</option>
+              {% for m in models %}<option value="{{ m.id }}" {% if ag.llm_model_id == m.id %}selected{% endif %}>{{ m.name }}</option>{% endfor %}
+            </select>
+            <button type="submit" class="btn btn-ghost btn-sm">Save</button>
+          </div>
+        </form>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,275 @@
+{% extends "base.html" %}
+{% block content %}
+<!-- Header + Pill Tab Switcher -->
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+  <div class="min-w-0">
+    <span class="caps">CRM · Customers, Deals &amp; Meetings</span>
+    <h1 class="text-[26px] font-bold tracking-tight text-ink">CRM Pipeline</h1>
+    <p class="text-[13.5px] text-muted mt-0.5">Lifecycle stages, contact metadata, opportunity progression, and Google Meet scheduling.</p>
+  </div>
+  <div class="inline-flex items-center gap-1 bg-subtle border border-line rounded-xl p-1 text-[12.5px] overflow-x-auto max-w-full shrink-0">
+    {% for k, lbl in [('overview','Overview'), ('customers','Customers (' ~ (customers|length) ~ ')'), ('opportunities','Deals (' ~ (opportunities|length) ~ ')'), ('meetings','Meetings (' ~ (meetings|length) ~ ')')] %}
+    <a href="/crm?tab={{ k }}" hx-boost="true" class="px-3 py-1.5 rounded-lg whitespace-nowrap transition-colors {% if tab == k %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- KPI Summary Strip -->
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+  <div class="card p-4 min-w-0">
+    <div class="caps">Total Customers</div>
+    <div class="text-[24px] font-bold tabular-nums text-ink mt-1">{{ analytics.total_customers or customers|length }}</div>
+    <div class="text-[11.5px] text-muted mt-0.5">Active directory</div>
+  </div>
+  <div class="card p-4 min-w-0">
+    <div class="caps">Open Pipeline</div>
+    <div class="text-[24px] font-bold tabular-nums text-ink mt-1">${{ '{:,.0f}'.format(analytics.pipeline_value or 0) }}</div>
+    <div class="text-[11.5px] text-muted mt-0.5">{{ analytics.total_opportunities or 0 }} opportunities</div>
+  </div>
+  <div class="card p-4 min-w-0">
+    <div class="caps">Won Revenue</div>
+    <div class="text-[24px] font-bold tabular-nums text-ok mt-1">${{ '{:,.0f}'.format(analytics.won_revenue or 0) }}</div>
+    <div class="text-[11.5px] text-muted mt-0.5">Closed-won stage</div>
+  </div>
+  <div class="card p-4 min-w-0">
+    <div class="caps">Meetings</div>
+    <div class="text-[24px] font-bold tabular-nums text-accent mt-1">{{ analytics.scheduled_meetings or meetings|length }}</div>
+    <div class="text-[11.5px] text-muted mt-0.5">Calendar + Meet sync</div>
+  </div>
+</div>
+
+{% if tab == 'overview' %}
+<!-- Overview Bento: Stage Breakdown + Quick Customer Cards -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+  <div class="lg:col-span-6 card p-5 min-w-0">
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="text-[16px] font-semibold text-ink">Pipeline by Stage</h2>
+      <a href="/crm?tab=opportunities" hx-boost="true" class="text-[12px] font-semibold text-accent hover:underline">Manage Deals →</a>
+    </div>
+    <div class="space-y-3">
+      {% for st_name, st_info in analytics.stages.items() %}
+      <div class="rounded-xl border border-line bg-subtle/40 px-4 py-3 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="pill bg-accent-soft text-accent uppercase shrink-0">{{ st_name }}</span>
+          <span class="text-[13px] font-medium text-ink truncate">{{ st_info.count or 0 }} deals</span>
+        </div>
+        <span class="text-[14px] font-bold tabular-nums text-ink shrink-0">${{ '{:,.0f}'.format(st_info.estimated_value or 0) }}</span>
+      </div>
+      {% else %}
+      <div class="py-8 text-center text-[13px] text-muted">No opportunities created yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="lg:col-span-6 card p-5 min-w-0">
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="text-[16px] font-semibold text-ink">Recent Customer Profiles</h2>
+      <a href="/crm?tab=customers" hx-boost="true" class="text-[12px] font-semibold text-accent hover:underline">Directory →</a>
+    </div>
+    <div class="divide-y divide-line">
+      {% for c in customers[:6] %}
+      <div class="py-3 flex items-center justify-between gap-3 min-w-0">
+        <div class="flex items-center gap-3 min-w-0 flex-1">
+          <div class="w-9 h-9 rounded-full bg-accent-soft text-accent font-bold text-[12px] grid place-items-center shrink-0">{{ (c.name or 'C')[:2]|upper }}</div>
+          <div class="min-w-0 flex-1">
+            <div class="text-[13.5px] font-semibold text-ink truncate">{{ c.name }}</div>
+            <div class="text-[12px] text-muted truncate">{{ c.job_title or c.company or c.email or 'Contact' }}</div>
+          </div>
+        </div>
+        <span class="pill bg-subtle text-muted uppercase shrink-0">{{ c.lifecycle_stage or 'lead' }}</span>
+      </div>
+      {% else %}
+      <div class="py-8 text-center text-[13px] text-muted">No customers yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+{% elif tab == 'customers' %}
+<!-- Search + Lifecycle Filter + Add Customer Drawer -->
+<div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 card p-3.5">
+  <form hx-get="/crm" hx-target="#app-main" class="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+    <input type="hidden" name="tab" value="customers" />
+    <div class="relative flex-1 min-w-[180px] max-w-xs">
+      <i class="fa-solid fa-magnifying-glass text-muted text-[12px] absolute left-3 top-1/2 -translate-y-1/2"></i>
+      <input type="search" name="q" value="{{ q or '' }}" placeholder="Search customers, company, tags…" class="hg-input pl-9" />
+    </div>
+    <select name="stage" class="hg-select w-auto min-w-[140px]">
+      <option value="" {% if not stage %}selected{% endif %}>All Stages</option>
+      {% for st in ['lead', 'prospect', 'customer', 'vip', 'churned'] %}
+      <option value="{{ st }}" {% if stage == st %}selected{% endif %}>{{ st|upper if st == 'vip' else st|title }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-ghost btn-sm">Apply</button>
+  </form>
+
+  <div x-data="{ open: false }" class="relative shrink-0">
+    <button type="button" @click="open = !open" class="btn btn-primary btn-sm"><i class="fa-solid fa-user-plus"></i> Add Customer</button>
+    <div x-show="open" x-transition x-cloak @click.outside="open = false" class="card p-4 shadow-card absolute right-0 mt-2 w-96 max-w-[92vw] z-40">
+      <div class="text-[13.5px] font-semibold text-ink mb-3">New Customer Profile</div>
+      <form hx-post="/web/crm/customers" hx-target="#app-main" @submit="open = false" class="grid grid-cols-2 gap-2.5">
+        <input type="text" name="name" required placeholder="Full Name *" class="hg-input col-span-2" />
+        <input type="text" name="job_title" placeholder="Job Title (e.g. Head of Growth)" class="hg-input col-span-1" />
+        <input type="text" name="company" placeholder="Company" class="hg-input col-span-1" />
+        <input type="email" name="email" placeholder="Email" class="hg-input col-span-1" />
+        <input type="text" name="phone" placeholder="Phone" class="hg-input col-span-1" />
+        <input type="text" name="industry" placeholder="Industry (e.g. SaaS)" class="hg-input col-span-1" />
+        <input type="text" name="country" placeholder="Country" class="hg-input col-span-1" />
+        <select name="lifecycle_stage" class="hg-select col-span-1">
+          <option value="lead">Lead</option>
+          <option value="prospect">Prospect</option>
+          <option value="customer">Customer</option>
+          <option value="vip">VIP</option>
+        </select>
+        <input type="text" name="tags" placeholder="Tags (comma separated)" class="hg-input col-span-1" />
+        <button type="submit" class="btn btn-primary btn-sm col-span-2 justify-center mt-1">Save Customer</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- Customers Directory Table -->
+<div class="card overflow-hidden">
+  <div class="overflow-x-auto">
+    <table class="w-full text-left border-collapse">
+      <thead class="table-head border-b border-line">
+        <tr>
+          <th class="px-4 py-3">Customer</th>
+          <th class="px-4 py-3">Role &amp; Company</th>
+          <th class="px-4 py-3">Industry / Region</th>
+          <th class="px-4 py-3">Stage</th>
+          <th class="px-4 py-3">Quick Update</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-line text-[13px]">
+        {% for c in customers %}
+        <tr class="hover:bg-subtle/40 transition-colors">
+          <td class="px-4 py-3.5 max-w-[230px]">
+            <div class="font-semibold text-ink truncate">{{ c.name }}</div>
+            <div class="text-[11.5px] text-muted truncate">{{ c.email or c.phone or '—' }}</div>
+          </td>
+          <td class="px-4 py-3.5 max-w-[220px]">
+            <div class="text-ink truncate">{{ c.job_title or '—' }}</div>
+            <div class="text-[11.5px] text-muted truncate">{{ c.company or '—' }}</div>
+          </td>
+          <td class="px-4 py-3.5 whitespace-nowrap">
+            <div class="text-ink">{{ c.industry or 'General' }}</div>
+            <div class="text-[11.5px] text-muted">{{ c.country or 'Global' }}</div>
+          </td>
+          <td class="px-4 py-3.5 whitespace-nowrap">
+            <span class="pill {% if c.lifecycle_stage == 'vip' %}bg-amber-500/15 text-amber-700 dark:text-amber-300{% elif c.lifecycle_stage == 'customer' %}bg-ok/15 text-ok{% else %}bg-subtle text-muted{% endif %} uppercase">{{ c.lifecycle_stage or 'lead' }}</span>
+          </td>
+          <td class="px-4 py-3.5 whitespace-nowrap">
+            <form hx-post="/web/crm/customers/{{ c.id }}/update" hx-target="#app-main" class="flex items-center gap-1.5">
+              <select name="lifecycle_stage" class="hg-select py-1 px-2 text-[12px] w-28">
+                {% for st in ['lead', 'prospect', 'customer', 'vip', 'churned'] %}
+                <option value="{{ st }}" {% if c.lifecycle_stage == st %}selected{% endif %}>{{ st|upper }}</option>
+                {% endfor %}
+              </select>
+              <input type="hidden" name="job_title" value="{{ c.job_title or '' }}" />
+              <input type="hidden" name="tags" value="{{ c.tags or '' }}" />
+              <button type="submit" class="btn btn-ghost btn-sm">Update</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="px-4 py-10 text-center text-muted">No matching customers found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% elif tab == 'opportunities' %}
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+  <div class="lg:col-span-4 card p-5 min-w-0">
+    <h2 class="text-[15.5px] font-semibold text-ink mb-3">Create Deal Opportunity</h2>
+    <form hx-post="/web/crm/opportunities" hx-target="#app-main" class="space-y-3">
+      <input type="text" name="customer_name" required placeholder="Customer Name *" class="hg-input" />
+      <input type="text" name="title" required placeholder="Deal Title *" class="hg-input" />
+      <input type="email" name="email" placeholder="Contact Email" class="hg-input" />
+      <input type="number" step="0.01" name="estimated_value" placeholder="Estimated Value ($)" class="hg-input" />
+      <button type="submit" class="btn btn-primary btn-sm w-full justify-center">Create Opportunity</button>
+    </form>
+  </div>
+
+  <div class="lg:col-span-8 card overflow-hidden min-w-0">
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse">
+        <thead class="table-head border-b border-line">
+          <tr>
+            <th class="px-4 py-3">Opportunity</th>
+            <th class="px-4 py-3">Value</th>
+            <th class="px-4 py-3">Stage</th>
+            <th class="px-4 py-3 text-right">Move Stage</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-line text-[13px]">
+          {% for opp in opportunities %}
+          <tr class="hover:bg-subtle/40">
+            <td class="px-4 py-3.5 max-w-xs">
+              <div class="font-semibold text-ink truncate">{{ opp.title }}</div>
+              <div class="text-[11.5px] text-muted truncate">{{ opp.source or 'crm' }}</div>
+            </td>
+            <td class="px-4 py-3.5 whitespace-nowrap font-semibold tabular-nums">${{ '{:,.0f}'.format(opp.estimated_value or 0) }}</td>
+            <td class="px-4 py-3.5 whitespace-nowrap"><span class="pill bg-accent-soft text-accent uppercase">{{ opp.status }}</span></td>
+            <td class="px-4 py-3.5 whitespace-nowrap text-right">
+              <form hx-post="/web/crm/opportunities/{{ opp.id }}/status" hx-target="#app-main" class="inline-flex items-center gap-1.5">
+                <select name="status" class="hg-select py-1 px-2 text-[12px] w-28">
+                  {% for s in ['new', 'contacted', 'qualified', 'proposal', 'won', 'lost'] %}
+                  <option value="{{ s }}" {% if opp.status == s %}selected{% endif %}>{{ s|title }}</option>
+                  {% endfor %}
+                </select>
+                <button type="submit" class="btn btn-ghost btn-sm">Move</button>
+              </form>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" class="px-4 py-10 text-center text-muted">No open deals yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+{% else %}
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+  <div class="lg:col-span-4 card p-5 min-w-0">
+    <h2 class="text-[15.5px] font-semibold text-ink mb-3">Schedule Meeting + Meet</h2>
+    <form hx-post="/web/crm/meetings" hx-target="#app-main" class="space-y-3">
+      <input type="text" name="title" required placeholder="Meeting Title *" class="hg-input" />
+      <div>
+        <label class="caps block mb-1">Starts At</label>
+        <input type="datetime-local" name="start_at" required class="hg-input" />
+      </div>
+      <div>
+        <label class="caps block mb-1">Ends At</label>
+        <input type="datetime-local" name="end_at" required class="hg-input" />
+      </div>
+      <input type="text" name="attendees" placeholder="Attendees (comma emails)" class="hg-input" />
+      <button type="submit" class="btn btn-primary btn-sm w-full justify-center">Schedule &amp; Create Meet</button>
+    </form>
+  </div>
+
+  <div class="lg:col-span-8 card p-5 min-w-0">
+    <h2 class="text-[15.5px] font-semibold text-ink mb-3">Scheduled Meetings ({{ meetings|length }})</h2>
+    <div class="divide-y divide-line">
+      {% for m in meetings %}
+      <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0">
+        <div class="min-w-0 flex-1">
+          <div class="text-[14px] font-semibold text-ink truncate">{{ m.title }}</div>
+          <div class="text-[12px] text-muted truncate">{{ m.starts_at.strftime('%d %b %Y, %H:%M') if m.starts_at else 'Unscheduled' }} · Status: {{ m.status }}</div>
+        </div>
+        {% if m.meet_link %}
+        <a href="{{ m.meet_link }}" target="_blank" rel="noopener" class="btn btn-primary btn-sm shrink-0">Join Meet ↗</a>
+        {% endif %}
+      </div>
+      {% else %}
+      <div class="py-8 text-center text-[13px] text-muted">No meetings scheduled yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,64 @@
+[project]
+name = "hello-guys"
+version = "0.1.0"
+description = "Async FastAPI backend for Hello-Guys (Clean Architecture, SOLID, SQLite)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "aiosqlite>=0.22.1",
+    "alembic>=1.20.1",
+    "arq>=0.28.0",
+    "croniter>=7.0.0",
+    "cryptography>=51.0.1",
+    "fastapi>=0.166.0",
+    "httpx>=0.29.0",
+    "litellm>=1.113.2",
+    "pwdlib[argon2]>=0.4.2",
+    "pydantic-settings>=2.16.4",
+    "pyjwt>=2.15.1",
+    "python-multipart>=0.0.34",
+    "python-slugify>=9.2.1",
+    "redis>=5.3.1",
+    "sqlalchemy[asyncio]>=2.1.10",
+    "sse-starlette>=3.7.1",
+    "structlog>=26.1.0",
+    "tenacity>=9.2.1",
+    "uvicorn[standard]>=0.56.0",
+]
+
+[dependency-groups]
+dev = [
+    "fakeredis>=2.41.0",
+    "mypy>=2.4.1",
+    "polyfactory>=3.5.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "respx>=0.23.1",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["app", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "UP", "B", "ASYNC", "S", "SIM", "RUF"]
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101", "S105", "S106"]
+"alembic/versions/*.py" = ["E501"]
+
+[tool.mypy]
+python_version = "3.11"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+ignore_missing_imports = true
+files = ["app", "tests"]

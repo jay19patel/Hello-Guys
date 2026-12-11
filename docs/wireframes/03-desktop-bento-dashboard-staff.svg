@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" width="1200" height="660" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">
+  <rect width="1200" height="660" fill="#F8FAFC"/>
+  <text x="32" y="36" font-size="17" font-weight="700" fill="#0F172A">03 · Role-Adaptive Bento Grid — Agent &amp; Viewer Layout</text>
+  <text x="32" y="56" font-size="12" fill="#64748B">Zero empty Admin placeholders · W3d adapts to Inbox/Projects · W7 replaced seamlessly by W8 (7 cols) + W9 Directory (5 cols)</text>
+
+  <!-- Agent Role Banner -->
+  <rect x="32" y="76" width="1136" height="556" rx="14" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Row 1: W1 (8 cols) + W2 (4 cols) -->
+  <rect x="52" y="96" width="716" height="94" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text x="70" y="120" font-size="10" font-weight="700" fill="#4F46E5">W1 · 8 COLS × 1 ROW · ROLE-AWARE GREETING</text>
+  <text x="70" y="146" font-size="15" font-weight="700" fill="#0F172A">Good evening, Priya</text>
+  <rect x="228" y="132" width="46" height="18" rx="9" fill="#ECFDF5"/>
+  <text x="251" y="144.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#059669">Agent</text>
+  <text x="70" y="170" font-size="11" fill="#64748B">Needs Attention: 2 overdue follow-ups · 2 waiting chats · 4 AI approvals (Admin job alerts omitted)</text>
+
+  <rect x="784" y="96" width="364" height="94" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text x="802" y="120" font-size="10" font-weight="700" fill="#334155">W2 · 4 COLS × 1 ROW · QUICK ACTIONS</text>
+  <text x="802" y="148" font-size="11" fill="#64748B">[AI Agents] [Inbox] [CRM] [Projects] [Channels] [Google]</text>
+  <text x="802" y="168" font-size="10" fill="#94A3B8">Ops &amp; Settings restricted shortcuts hidden/demoted</text>
+
+  <!-- Row 2: KPI Strip -->
+  <rect x="52" y="204" width="262" height="78" rx="14" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="68" y="226" font-size="9.5" font-weight="700" fill="#64748B">W3a · 3 COLS · FOLLOW-UPS</text>
+  <text x="68" y="258" font-size="20" font-weight="700" fill="#0F172A">8 Pending (72%)</text>
+
+  <rect x="330" y="204" width="262" height="78" rx="14" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="346" y="226" font-size="9.5" font-weight="700" fill="#64748B">W3b · 3 COLS · NOTIFICATIONS</text>
+  <text x="346" y="258" font-size="20" font-weight="700" fill="#4F46E5">4 Unread</text>
+
+  <rect x="608" y="204" width="262" height="78" rx="14" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="624" y="226" font-size="9.5" font-weight="700" fill="#64748B">W3c · 3 COLS · CRM &amp; MEET</text>
+  <text x="624" y="258" font-size="20" font-weight="700" fill="#0F172A">48 Customers</text>
+
+  <rect x="886" y="204" width="262" height="78" rx="14" fill="#FFFFFF" stroke="#0284C7" stroke-opacity="0.4" stroke-width="1.5"/>
+  <text x="902" y="226" font-size="9.5" font-weight="700" fill="#0284C7">W3d · 3 COLS · INBOX &amp; PROJECTS</text>
+  <text x="902" y="254" font-size="18" font-weight="700" fill="#0F172A">2 Waiting · 6 Open</text>
+  <text x="902" y="271" font-size="10" fill="#64748B">Replaces Admin Worker KPI cleanly</text>
+
+  <!-- Row 3-4: W4 (7 cols x 2 rows) + W5 + W6 -->
+  <rect x="52" y="296" width="630" height="162" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text x="70" y="320" font-size="10" font-weight="700" fill="#4F46E5">W4 · 7 COLS × 2 ROWS · FOLLOW-UP EXECUTION HUB</text>
+  <text x="70" y="344" font-size="12" font-weight="600" fill="#0F172A">Agent: Shows Quick-Add input + [Done] / [+1h] action buttons</text>
+  <rect x="70" y="360" width="594" height="76" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-dasharray="4 3"/>
+  <text x="86" y="386" font-size="11" font-weight="700" fill="#334155">Viewer Role Variant (Read-Only Guard):</text>
+  <text x="86" y="406" font-size="10.5" fill="#64748B">• Quick-Add form &amp; Done/+1h buttons removed — clean read-only status list only.</text>
+  <text x="86" y="424" font-size="10.5" fill="#64748B">• Header pill displays &quot;Viewer · Read-Only&quot; with zero disabled/broken action clutter.</text>
+
+  <rect x="698" y="296" width="450" height="74" rx="14" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="716" y="320" font-size="10" font-weight="700" fill="#4F46E5">W5 · 5 COLS × 1 ROW</text>
+  <text x="716" y="344" font-size="12" font-weight="700" fill="#0F172A">Omnichannel Inbox &amp; Pinned AI Brief</text>
+
+  <rect x="698" y="384" width="450" height="74" rx="14" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="716" y="408" font-size="10" font-weight="700" fill="#334155">W6 · 5 COLS × 1 ROW</text>
+  <text x="716" y="432" font-size="12" font-weight="700" fill="#0F172A">Upcoming Google Meet Sessions</text>
+
+  <!-- Row 5: W8 expanded (7 cols) + W9 Directory (5 cols) -->
+  <rect x="52" y="472" width="630" height="140" rx="14" fill="#FFFFFF" stroke="#4F46E5" stroke-opacity="0.4" stroke-width="1.5"/>
+  <rect x="70" y="486" width="236" height="18" rx="5" fill="#EEF2FF"/>
+  <text x="78" y="498.5" font-size="9.5" font-weight="700" fill="#4F46E5">W8 · EXPANDS TO 7 COLS × 1 ROW</text>
+  <text x="70" y="526" font-size="13.5" font-weight="700" fill="#0F172A">Live Notifications Feed (Expanded)</text>
+  <text x="70" y="548" font-size="11" fill="#64748B">Admin-only Background Jobs widget (W7) is omitted for Agents &amp; Viewers.</text>
+  <text x="70" y="568" font-size="11" fill="#64748B">Notifications seamlessly expands to 7 columns so Row 5 stays visually balanced (7 + 5 = 12).</text>
+
+  <rect x="698" y="472" width="450" height="140" rx="14" fill="#FFFFFF" stroke="#059669" stroke-opacity="0.4" stroke-width="1.5"/>
+  <rect x="716" y="486" width="232" height="18" rx="5" fill="#ECFDF5"/>
+  <text x="724" y="498.5" font-size="9.5" font-weight="700" fill="#059669">W9 · 5 COLS × 1 ROW (STAFF/VIEWER)</text>
+  <text x="716" y="526" font-size="13.5" font-weight="700" fill="#0F172A">Agency OS Quick Directory</text>
+  <rect x="716" y="540" width="198" height="26" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="728" y="557" font-size="10.5" font-weight="600" fill="#0F172A">CMS &amp; Knowledge Base</text>
+  <rect x="926" y="540" width="204" height="26" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="938" y="557" font-size="10.5" font-weight="600" fill="#0F172A">Creative Studio</text>
+  <rect x="716" y="574" width="198" height="26" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="728" y="591" font-size="10.5" font-weight="600" fill="#0F172A">Channels &amp; Approvals</text>
+  <rect x="926" y="574" width="204" height="26" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="938" y="591" font-size="10.5" font-weight="600" fill="#0F172A">Google Sheets &amp; Meet</text>
+</svg>

@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block content %}
+<!-- Header + NLP Quick Add -->
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+  <div class="min-w-0">
+    <span class="caps">Core · Action Queue</span>
+    <h1 class="text-[26px] font-bold tracking-tight text-ink">Follow-ups</h1>
+    <p class="text-[13.5px] text-muted mt-0.5">Smart natural-language follow-up parser, priority breakdown, snooze presets, and recurring reminders.</p>
+  </div>
+  <div x-data="{ open: false }" class="relative shrink-0">
+    <button type="button" @click="open = !open" class="btn btn-ghost btn-sm">
+      <i class="fa-solid fa-plus"></i> Detailed Task Form
+    </button>
+    <div x-show="open" x-transition x-cloak @click.outside="open = false" class="card p-4 shadow-card absolute right-0 mt-2 w-80 max-w-[90vw] z-40">
+      <div class="text-[13px] font-semibold text-ink mb-3">Create Follow-up</div>
+      <form hx-post="/web/follow-ups/create" hx-target="#app-main" @submit="open = false" class="space-y-3">
+        <input type="hidden" name="return_to" value="/follow-ups" />
+        <input type="text" name="title" required placeholder="Task title…" class="hg-input" />
+        <div class="grid grid-cols-2 gap-2">
+          <select name="priority" class="hg-select">
+            <option value="normal">Normal</option>
+            <option value="high">High</option>
+            <option value="urgent">Urgent</option>
+            <option value="low">Low</option>
+          </select>
+          <select name="recurrence" class="hg-select">
+            <option value="none">One-time</option>
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+          </select>
+        </div>
+        <textarea name="note" rows="2" placeholder="Optional context…" class="hg-textarea"></textarea>
+        <button type="submit" class="btn btn-primary btn-sm w-full justify-center">Create Follow-up</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- Natural Language Quick-Add Bar -->
+<form hx-post="/web/follow-ups/quick-add" hx-target="#app-main" class="card p-3.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+  <input type="hidden" name="return_to" value="/follow-ups" />
+  <div class="flex items-center gap-2.5 flex-1 min-w-0">
+    <i class="fa-solid fa-wand-magic-sparkles text-accent ml-1 shrink-0"></i>
+    <input type="text" name="text" required placeholder="Type naturally… e.g. Follow up with Priya tomorrow 4pm !urgent every week" class="flex-1 min-w-0 bg-transparent text-[13.5px] text-ink placeholder:text-muted focus:outline-none" />
+  </div>
+  <button type="submit" class="btn btn-primary btn-sm shrink-0">Quick Add</button>
+</form>
+
+<!-- 4 Colored-Dot KPI Cards (clickable status filter) -->
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+  <a href="/follow-ups?status=pending{% if mine %}&mine=true{% endif %}" hx-boost="true" class="card lift p-4 min-w-0 {% if status_filter == 'pending' %}ring-2 ring-accent/40{% endif %}">
+    <div class="flex items-center justify-between">
+      <span class="caps">Pending</span>
+      <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+    </div>
+    <div class="text-[24px] font-bold tabular-nums text-ink mt-1">{{ stats.pending or 0 }}</div>
+    <div class="text-[11.5px] text-muted mt-0.5">Active queue</div>
+  </a>
+  <a href="/follow-ups?status=pending" hx-boost="true" class="card lift p-4 min-w-0">
+    <div class="flex items-center justify-between">
+      <span class="caps">Due Today</span>
+      <span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
+    </div>
+    <div class="text-[24px] font-bold tabular-nums text-ink mt-1">{{ stats.due_today or 0 }}</div>
+    <div class="text-[11.5px] text-muted mt-0.5">Scheduled today</div>
+  </a>
+  <a href="/follow-ups?status=pending" hx-boost="true" class="card lift p-4 min-w-0">
+    <div class="flex items-center justify-between">
+      <span class="caps">Overdue</span>
+      <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
+    </div>
+    <div class="text-[24px] font-bold tabular-nums text-bad mt-1">{{ stats.overdue or 0 }}</div>
+    <div class="text-[11.5px] text-muted mt-0.5">Needs attention</div>
+  </a>
+  <a href="/follow-ups?status=done{% if mine %}&mine=true{% endif %}" hx-boost="true" class="card lift p-4 min-w-0 {% if status_filter == 'done' %}ring-2 ring-accent/40{% endif %}">
+    <div class="flex items-center justify-between">
+      <span class="caps">Completed</span>
+      <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+    </div>
+    <div class="text-[24px] font-bold tabular-nums text-ok mt-1">{{ stats.done or 0 }}</div>
+    <div class="text-[11.5px] text-muted mt-0.5">{{ stats.completion_rate if stats.completion_rate is not none else 0 }}% rate</div>
+  </a>
+</div>
+
+<!-- Filter Bar + Priority Summary -->
+<form hx-get="/follow-ups" hx-target="#app-main" class="card p-3.5 flex flex-wrap items-center justify-between gap-3">
+  <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[200px]">
+    <div class="relative flex-1 min-w-[180px] max-w-sm">
+      <i class="fa-solid fa-magnifying-glass text-muted text-[12px] absolute left-3 top-1/2 -translate-y-1/2"></i>
+      <input type="search" name="q" value="{{ q or '' }}" placeholder="Search follow-ups…" class="hg-input pl-9" />
+    </div>
+    <select name="status" class="hg-select w-auto min-w-[130px]">
+      <option value="pending" {% if status_filter == 'pending' %}selected{% endif %}>Pending</option>
+      <option value="done" {% if status_filter == 'done' %}selected{% endif %}>Done</option>
+      <option value="cancelled" {% if status_filter == 'cancelled' %}selected{% endif %}>Cancelled</option>
+      <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All Statuses</option>
+    </select>
+    <select name="priority" class="hg-select w-auto min-w-[130px]">
+      <option value="" {% if not priority_filter %}selected{% endif %}>All Priorities</option>
+      <option value="urgent" {% if priority_filter == 'urgent' %}selected{% endif %}>Urgent</option>
+      <option value="high" {% if priority_filter == 'high' %}selected{% endif %}>High</option>
+      <option value="normal" {% if priority_filter == 'normal' %}selected{% endif %}>Normal</option>
+      <option value="low" {% if priority_filter == 'low' %}selected{% endif %}>Low</option>
+    </select>
+    <label class="inline-flex items-center gap-1.5 text-[12.5px] text-muted cursor-pointer px-2">
+      <input type="checkbox" name="mine" value="true" {% if mine %}checked{% endif %} class="rounded border-line text-accent" />
+      <span>Assigned to me</span>
+    </label>
+    <button type="submit" class="btn btn-ghost btn-sm">Filter</button>
+  </div>
+
+  <div class="flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted shrink-0">
+    <span class="pill bg-bad/15 text-bad">Urgent: {{ priority_counts.urgent }}</span>
+    <span class="pill bg-warn/15 text-warn">High: {{ priority_counts.high }}</span>
+    <span class="pill bg-subtle text-muted">Normal: {{ priority_counts.normal }}</span>
+  </div>
+</form>
+
+<!-- Follow-up List -->
+<div class="card overflow-hidden divide-y divide-line">
+  {% for item in items %}
+  <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-subtle/40 transition-colors min-w-0">
+    <div class="min-w-0 flex-1">
+      <div class="flex flex-wrap items-center gap-2 min-w-0">
+        <span class="w-2 h-2 rounded-full shrink-0 {% if item.priority == 'urgent' %}bg-bad{% elif item.priority == 'high' %}bg-warn{% elif item.status == 'done' %}bg-ok{% else %}bg-accent{% endif %}"></span>
+        <span class="text-[14px] font-semibold text-ink truncate {% if item.status == 'done' %}line-through text-muted{% endif %}">{{ item.title }}</span>
+        <span class="pill shrink-0 {% if item.priority in ('urgent', 'high') %}bg-bad/15 text-bad{% else %}bg-subtle text-muted{% endif %}">{{ (item.priority or 'normal')|upper }}</span>
+        {% if item.recurrence and item.recurrence != 'none' %}
+        <span class="pill bg-accent-soft text-accent shrink-0"><i class="fa-solid fa-repeat text-[9px]"></i> {{ item.recurrence }}</span>
+        {% endif %}
+      </div>
+      {% if item.note %}
+      <p class="text-[12.5px] text-muted mt-1 break-words">{{ item.note }}</p>
+      {% endif %}
+      <div class="flex flex-wrap items-center gap-3 mt-1.5 text-[11.5px] text-muted">
+        <span><i class="fa-regular fa-clock mr-1"></i> {{ item.due_at.strftime('%d %b, %H:%M') if item.due_at else 'No due date' }}</span>
+        <span>Source: {{ item.source or 'manual' }}</span>
+        {% if item.related_url %}<a href="{{ item.related_url }}" hx-boost="true" class="text-accent hover:underline">Open Linked Record →</a>{% endif %}
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2 shrink-0">
+      {% if item.status == 'pending' %}
+      <button type="button" hx-post="/web/follow-ups/{{ item.id }}/action?action=snooze&return_to=/follow-ups" hx-target="#app-main" class="btn btn-ghost btn-sm">+1h</button>
+      <button type="button" hx-post="/web/follow-ups/{{ item.id }}/action?action=done&return_to=/follow-ups" hx-target="#app-main" class="btn btn-primary btn-sm"><i class="fa-solid fa-check"></i> Done</button>
+      {% endif %}
+      <button type="button" hx-delete="/web/follow-ups/{{ item.id }}?return_to=/follow-ups" hx-target="#app-main" hx-confirm="Delete this follow-up?" class="btn btn-ghost btn-sm text-bad hover:bg-bad/10" aria-label="Delete">
+        <i class="fa-regular fa-trash-can"></i>
+      </button>
+    </div>
+  </div>
+  {% else %}
+  <div class="p-10 text-center text-[13.5px] text-muted">No follow-ups in this view. Use Quick Add above to capture a task in plain English.</div>
+  {% endfor %}
+</div>
+{% endblock %}

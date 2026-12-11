@@ -1,0 +1,537 @@
+"""AI Console service managing LLM models, AgentProfiles, KB, Memory, Triggers & Analytics."""
+
+import hashlib
+import time
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from croniter import croniter
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.exceptions import ConflictError, NotFoundError, ValidationError
+from app.core.security import CipherService
+from app.core.unit_of_work import SQLAlchemyUnitOfWork
+from app.modules.hello_guy_ai.engine.agent_registry import DEFAULT_AGENT_BLUEPRINTS
+from app.modules.hello_guy_ai.engine.llm_gateway import LLMGateway, LLMModelConfig
+from app.modules.hello_guy_ai.engine.safe_expr import SafeExpressionEvaluator
+from app.modules.hello_guy_ai.exceptions import AgentNotFoundError, SafeExpressionError
+from app.modules.hello_guy_ai.models.ai_models import (
+    AgentMemory,
+    AgentProfile,
+    AIConfig,
+    Document,
+    KnowledgeBase,
+    LLMModel,
+    Run,
+    Thread,
+    Trigger,
+)
+from app.modules.hello_guy_ai.repositories.ai_repository import (
+    AgentMemoryRepository,
+    AgentProfileRepository,
+    AIConfigRepository,
+    KnowledgeRepository,
+    LLMModelRepository,
+    TriggerRepository,
+)
+
+
+def _chunk_text(text: str, *, chunk_size: int = 800, overlap: int = 120) -> list[str]:
+    clean = text.strip()
+    if not clean:
+        return []
+    chunks: list[str] = []
+    start = 0
+    while start < len(clean):
+        end = min(len(clean), start + chunk_size)
+        chunks.append(clean[start:end])
+        if end == len(clean):
+            break
+        start = max(start + 1, end - overlap)
+    return chunks
+
+
+class AIConsoleService:
+    """Admin workflows for LLM models, agents, knowledge, memory, triggers, and analytics."""
+
+    def __init__(
+        self,
+        *,
+        uow: SQLAlchemyUnitOfWork,
+        session: AsyncSession,
+        ai_configs: AIConfigRepository,
+        models: LLMModelRepository,
+        agents: AgentProfileRepository,
+        knowledge: KnowledgeRepository,
+        memories: AgentMemoryRepository,
+        triggers: TriggerRepository,
+        cipher: CipherService,
+        llm: LLMGateway | None = None,
+        evaluator: SafeExpressionEvaluator | None = None,
+    ) -> None:
+        self._uow = uow
+        self._session = session
+        self._ai_configs = ai_configs
+        self._models = models
+        self._agents = agents
+        self._knowledge = knowledge
+        self._memories = memories
+        self._triggers = triggers
+        self._cipher = cipher
+        self._llm = llm
+        self._evaluator = evaluator or SafeExpressionEvaluator()
+
+    async def register_llm_model(
+        self,
+        *,
+        name: str,
+        model_id: str,
+        api_base: str,
+        api_key: str,
+        kind: str = "chat",
+        is_default: bool = True,
+        is_active: bool = True,
+        params: dict[str, Any] | None = None,
+    ) -> LLMModel:
+        if is_default:
+            await self._models.clear_defaults(kind)
+        existing = await self._models.get_by_name(name)
+        encrypted_key = self._cipher.encrypt(api_key.strip()) if api_key.strip() else ""
+        if existing is not None:
+            existing.model_id = model_id.strip()
+            existing.api_base = api_base.strip()
+            if encrypted_key:
+                existing.api_key_encrypted = encrypted_key
+            existing.is_default = is_default
+            if params is not None:
+                existing.params_json = params
+            existing.is_active = is_active
+            await self._uow.commit()
+            return existing
+
+        model = LLMModel(
+            name=name.strip(),
+            kind=kind,
+            model_id=model_id.strip(),
+            api_base=api_base.strip(),
+            api_key_encrypted=encrypted_key,
+            is_default=is_default,
+            params_json=params or {},
+            is_active=is_active,
+        )
+        await self._models.add(model)
+        await self._uow.commit()
+        return model
+
+    async def list_llm_models(self) -> list[LLMModel]:
+        return list(await self._models.list(limit=100))
+
+    async def update_llm_model(
+        self,
+        model_pk: int,
+        *,
+        model_id: str | None = None,
+        api_base: str | None = None,
+        api_key: str | None = None,
+        is_default: bool | None = None,
+        is_active: bool | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> LLMModel:
+        model = await self._models.get_by_id(model_pk)
+        if model is None:
+            raise NotFoundError(f"LLMModel {model_pk} not found.", code="ai.model_not_found")
+        if is_default:
+            await self._models.clear_defaults(model.kind)
+        if model_id is not None:
+            model.model_id = model_id.strip()
+        if api_base is not None:
+            model.api_base = api_base.strip()
+        if api_key is not None and api_key.strip():
+            model.api_key_encrypted = self._cipher.encrypt(api_key.strip())
+        if is_default is not None:
+            model.is_default = is_default
+        if is_active is not None:
+            model.is_active = is_active
+        if params is not None:
+            model.params_json = params
+        await self._uow.commit()
+        return model
+
+    async def set_default_llm_model(self, model_pk: int) -> LLMModel:
+        return await self.update_llm_model(model_pk, is_default=True, is_active=True)
+
+    async def delete_llm_model(self, model_pk: int) -> None:
+        model = await self._models.get_by_id(model_pk)
+        if model is None:
+            raise NotFoundError(f"LLMModel {model_pk} not found.", code="ai.model_not_found")
+        await self._models.delete(model)
+        await self._uow.commit()
+
+    async def assign_agent_model(self, agent_id: str, *, llm_model_id: int | None) -> AgentProfile:
+        agent = await self._agents.get_by_agent_id(agent_id)
+        if agent is None:
+            raise AgentNotFoundError(f"Agent '{agent_id}' not found.")
+        if llm_model_id is not None and await self._models.get_by_id(llm_model_id) is None:
+            raise NotFoundError(f"LLMModel {llm_model_id} not found.", code="ai.model_not_found")
+        agent.llm_model_id = llm_model_id
+        await self._uow.commit()
+        return agent
+
+    async def test_llm_connection(
+        self,
+        *,
+        saved_model_id: int | None = None,
+        name: str = "",
+        model_id: str = "",
+        api_base: str = "",
+        api_key: str = "",
+        params: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if self._llm is None:
+            return {
+                "ok": False,
+                "model_id": model_id,
+                "provider": "",
+                "latency_ms": 0,
+                "reply": "",
+                "error": "LLMGateway is not wired.",
+            }
+
+        resolved_params = dict(params or {})
+        resolved_key = api_key.strip()
+        resolved_base = api_base.strip()
+        resolved_id = model_id.strip()
+
+        try:
+            if saved_model_id is not None:
+                saved = await self._models.get_by_id(saved_model_id)
+                if saved is None:
+                    raise NotFoundError(
+                        f"LLMModel {saved_model_id} not found.", code="ai.model_not_found"
+                    )
+                resolved_id = saved.model_id
+                resolved_base = saved.api_base
+                resolved_params = dict(saved.params_json)
+                resolved_key = (
+                    self._cipher.decrypt(saved.api_key_encrypted) if saved.api_key_encrypted else ""
+                )
+            elif not resolved_key and name.strip():
+                existing = await self._models.get_by_name(name.strip())
+                if existing is not None and existing.api_key_encrypted:
+                    resolved_key = self._cipher.decrypt(existing.api_key_encrypted)
+        except ValidationError:
+            return {
+                "ok": False,
+                "model_id": resolved_id,
+                "provider": str(resolved_params.get("provider", "")).strip() or "openai-compatible",
+                "latency_ms": 0,
+                "reply": "",
+                "error": (
+                    "Stored API key was encrypted with a previous key and cannot be decrypted. "
+                    "Re-enter your API key in Settings and save again."
+                ),
+            }
+
+        provider = str(resolved_params.get("provider", "")).strip()
+        if not provider and "/" in resolved_id:
+            provider = resolved_id.split("/", 1)[0]
+        provider = provider or "openai-compatible"
+
+        cfg = LLMModelConfig(
+            model_id=resolved_id,
+            api_base=resolved_base,
+            api_key=resolved_key,
+            params={**resolved_params, "max_tokens": 32, "timeout": 12.0},
+        )
+        t0 = time.perf_counter()
+        try:
+            resp = await self._llm.complete(
+                model=cfg,
+                messages=[{"role": "user", "content": "Reply with OK"}],
+                tools=None,
+            )
+            elapsed = int((time.perf_counter() - t0) * 1000)
+            return {
+                "ok": True,
+                "model_id": resolved_id,
+                "provider": provider,
+                "latency_ms": elapsed,
+                "reply": (resp.content or "OK").strip()[:120],
+                "error": "",
+            }
+        except Exception as exc:
+            elapsed = int((time.perf_counter() - t0) * 1000)
+            return {
+                "ok": False,
+                "model_id": resolved_id,
+                "provider": provider,
+                "latency_ms": elapsed,
+                "reply": "",
+                "error": str(exc),
+            }
+
+    async def upsert_agent_profile(
+        self,
+        *,
+        agent_id: str,
+        name: str,
+        role: str,
+        description: str,
+        system_prompt: str,
+        allowed_tools: list[str],
+        llm_model_id: int | None = None,
+        is_active: bool = True,
+    ) -> AgentProfile:
+        if llm_model_id is not None and await self._models.get_by_id(llm_model_id) is None:
+            raise NotFoundError(f"LLMModel {llm_model_id} not found.", code="ai.model_not_found")
+        existing = await self._agents.get_by_agent_id(agent_id)
+        if existing is not None:
+            existing.name = name
+            existing.role = role
+            existing.description = description
+            existing.system_prompt = system_prompt
+            existing.allowed_tools_json = allowed_tools
+            existing.llm_model_id = llm_model_id
+            existing.is_active = is_active
+            await self._uow.commit()
+            return existing
+
+        profile = AgentProfile(
+            agent_id=agent_id.strip(),
+            name=name.strip(),
+            role=role.strip(),
+            description=description,
+            system_prompt=system_prompt,
+            allowed_tools_json=allowed_tools,
+            llm_model_id=llm_model_id,
+            is_active=is_active,
+        )
+        await self._agents.add(profile)
+        await self._uow.commit()
+        return profile
+
+    async def create_knowledge_base(
+        self, *, slug: str, name: str, description: str = ""
+    ) -> KnowledgeBase:
+        existing = await self._knowledge.get_by_slug(slug)
+        if existing is not None:
+            return existing
+        kb = KnowledgeBase(slug=slug.strip(), name=name.strip(), description=description)
+        await self._knowledge.add(kb)
+        await self._uow.commit()
+        return kb
+
+    async def ingest_document(self, *, kb_slug: str, title: str, content: str) -> Document:
+        kb = await self._knowledge.get_by_slug(kb_slug)
+        if kb is None:
+            raise NotFoundError(f"KnowledgeBase '{kb_slug}' not found.", code="ai.kb_not_found")
+        chunks = _chunk_text(content)
+        digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        doc = Document(
+            knowledge_base_id=kb.id,
+            title=title.strip()[:240],
+            content=content,
+            chunks_json=chunks,
+            content_hash=digest,
+        )
+        await self._knowledge.add_document(doc)
+        await self._uow.commit()
+        return doc
+
+    async def create_trigger(
+        self,
+        *,
+        name: str,
+        agent_id: str,
+        prompt_template: str,
+        event_type: str = "",
+        condition_expr: str = "",
+        cron_expr: str = "",
+        enabled: bool = True,
+    ) -> Trigger:
+        if condition_expr:
+            # Validate AST at registration time so disallowed syntax fails immediately.
+            self._evaluator.validate(condition_expr)
+        if cron_expr and not croniter.is_valid(cron_expr.strip()):
+            raise SafeExpressionError(f"Invalid cron expression: {cron_expr!r}")
+        seeded = any(bp.agent_id == agent_id for bp in DEFAULT_AGENT_BLUEPRINTS)
+        if not seeded and await self._agents.get_by_agent_id(agent_id) is None:
+            raise AgentNotFoundError(f"Agent '{agent_id}' does not exist.")
+        if await self._triggers.get_by_name(name) is not None:
+            raise ConflictError(f"Trigger '{name}' already exists.", code="ai.trigger_exists")
+
+        trig = Trigger(
+            name=name.strip(),
+            agent_id=agent_id.strip(),
+            event_type=event_type.strip(),
+            condition_expr=condition_expr.strip(),
+            prompt_template=prompt_template,
+            cron_expr=cron_expr.strip(),
+            enabled=enabled,
+        )
+        await self._triggers.add(trig)
+        await self._uow.commit()
+        return trig
+
+    async def matching_triggers(self, *, event_type: str, context: dict[str, Any]) -> list[Trigger]:
+        candidates = await self._triggers.list_enabled(event_type=event_type)
+        matched: list[Trigger] = []
+        for trig in candidates:
+            if self._evaluator.evaluate(trig.condition_expr, context):
+                trig.last_fired_at = datetime.now(UTC)
+                matched.append(trig)
+        if matched:
+            await self._uow.commit()
+        return matched
+
+    async def list_triggers(self) -> list[Trigger]:
+        return list(await self._triggers.list(limit=100))
+
+    async def list_memories(self, *, agent_id: str) -> list[AgentMemory]:
+        return list(await self._memories.list_for_agent(agent_id=agent_id, limit=50))
+
+    async def get_settings(self) -> AIConfig:
+        cfg = await self._ai_configs.get_singleton()
+        await self._uow.commit()
+        return cfg
+
+    async def update_settings(
+        self, *, default_system_prompt: str | None = None, daily_token_limit: int | None = None
+    ) -> AIConfig:
+        cfg = await self._ai_configs.get_singleton()
+        if default_system_prompt is not None:
+            cfg.default_system_prompt = default_system_prompt
+        if daily_token_limit is not None:
+            cfg.daily_token_limit_per_user = daily_token_limit
+        await self._uow.commit()
+        return cfg
+
+    async def get_analytics(self) -> dict[str, Any]:
+        threads = int((await self._session.execute(select(func.count(Thread.id)))).scalar_one())
+        runs = int((await self._session.execute(select(func.count(Run.id)))).scalar_one())
+        prompt_tok = int(
+            (
+                await self._session.execute(select(func.coalesce(func.sum(Run.prompt_tokens), 0)))
+            ).scalar_one()
+        )
+        comp_tok = int(
+            (
+                await self._session.execute(
+                    select(func.coalesce(func.sum(Run.completion_tokens), 0))
+                )
+            ).scalar_one()
+        )
+        return {
+            "total_threads": threads,
+            "total_runs": runs,
+            "prompt_tokens": prompt_tok,
+            "completion_tokens": comp_tok,
+            "total_tokens": prompt_tok + comp_tok,
+        }
+
+    async def list_live_runs(self) -> list[dict[str, Any]]:
+        """Return currently queued, running, or paused agent executions."""
+        stmt = (
+            select(Run, Thread.agent_id, Thread.title, AgentProfile.name)
+            .join(Thread, Run.thread_id == Thread.id)
+            .outerjoin(AgentProfile, AgentProfile.agent_id == Thread.agent_id)
+            .where(Run.status.in_(("queued", "running", "paused")))
+            .order_by(Run.created_at.desc())
+            .limit(20)
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return [
+            {
+                "id": run.id,
+                "thread_id": run.thread_id,
+                "agent_id": agent_id,
+                "assistant_name": agent_name or agent_id,
+                "thread_title": thread_title or agent_id,
+                "status": run.status,
+                "total_tokens": (run.prompt_tokens or 0) + (run.completion_tokens or 0),
+                "created_at": run.created_at.isoformat() if run.created_at else "",
+            }
+            for run, agent_id, thread_title, agent_name in rows
+        ]
+
+    async def get_dashboard_details(
+        self, *, period: str = "30d", redis_client: Any = None
+    ) -> dict[str, Any]:
+        """Rich AI Analytics dashboard data matching Django hello_guy_ai/analytics."""
+        days_map = {"7d": 7, "30d": 30, "90d": 90}
+        cutoff = (
+            datetime.now(UTC) - timedelta(days=days_map[period]) if period in days_map else None
+        )
+        base_filter = [Run.created_at >= cutoff] if cutoff is not None else []
+
+        runs_stmt = (
+            select(Run, Thread.agent_id, Thread.title, AgentProfile.name)
+            .join(Thread, Run.thread_id == Thread.id)
+            .outerjoin(AgentProfile, AgentProfile.agent_id == Thread.agent_id)
+            .where(*base_filter)
+            .order_by(Run.created_at.desc())
+            .limit(30)
+        )
+        run_rows = (await self._session.execute(runs_stmt)).all()
+        recent_runs = [
+            {
+                "id": run.id,
+                "thread_id": run.thread_id,
+                "agent_id": agent_id,
+                "assistant_name": agent_name or agent_id,
+                "thread_title": thread_title or agent_id,
+                "status": run.status,
+                "prompt_tokens": run.prompt_tokens,
+                "completion_tokens": run.completion_tokens,
+                "error_message": run.error_message,
+                "created_at": run.created_at,
+            }
+            for run, agent_id, thread_title, agent_name in run_rows
+        ]
+
+        agg_stmt = (
+            select(
+                Thread.agent_id,
+                func.count(Run.id),
+                func.coalesce(func.sum(Run.prompt_tokens + Run.completion_tokens), 0),
+            )
+            .join(Thread, Run.thread_id == Thread.id)
+            .where(*base_filter)
+            .group_by(Thread.agent_id)
+        )
+        agent_totals: dict[str, dict[str, int]] = {
+            aid: {"total": int(cnt), "tokens": int(tok)}
+            for aid, cnt, tok in (await self._session.execute(agg_stmt)).all()
+        }
+
+        kb_count = int(
+            (await self._session.execute(select(func.count(KnowledgeBase.id)))).scalar_one()
+        )
+        doc_count = int((await self._session.execute(select(func.count(Document.id)))).scalar_one())
+        mem_count = int(
+            (await self._session.execute(select(func.count(AgentMemory.id)))).scalar_one()
+        )
+        live_runs = await self.list_live_runs()
+        default_model = await self._models.get_default_chat_model()
+
+        redis_ok = False
+        if redis_client is not None:
+            try:
+                await redis_client.ping()
+                redis_ok = True
+            except Exception:
+                redis_ok = False
+
+        base_totals = await self.get_analytics()
+        return {
+            **base_totals,
+            "kb_count": kb_count,
+            "doc_count": doc_count,
+            "memory_count": mem_count,
+            "live_runs": live_runs,
+            "recent_runs": recent_runs,
+            "agent_totals": agent_totals,
+            "chat_model": default_model,
+            "redis_ok": redis_ok,
+        }

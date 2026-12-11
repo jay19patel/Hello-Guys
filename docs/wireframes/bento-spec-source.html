@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Hello Guys — Bento Grid UI Design Specification</title>
+  <style>
+    @page {
+      size: A4 landscape;
+      margin: 14mm 15mm;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 10.5pt;
+      line-height: 1.48;
+      color: #0F172A;
+      background: #FFFFFF;
+    }
+    h1, h2, h3 {
+      margin: 0 0 8px 0;
+      font-family: "Plus Jakarta Sans", "Inter", sans-serif;
+      letter-spacing: -0.02em;
+      color: #0F172A;
+    }
+    h1 { font-size: 24pt; font-weight: 800; }
+    h2 {
+      font-size: 14.5pt;
+      font-weight: 700;
+      border-bottom: 2px solid #E2E8F0;
+      padding-bottom: 5px;
+      margin-bottom: 12px;
+    }
+    h3 { font-size: 11.5pt; font-weight: 700; color: #1E293B; margin-top: 10px; }
+    p { margin: 0 0 8px 0; color: #334155; }
+    ul { margin: 4px 0 10px 18px; padding: 0; color: #334155; }
+    li { margin-bottom: 4px; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 9pt;
+      background: #F1F5F9;
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: #334155;
+    }
+    .page-break { page-break-before: always; }
+    .avoid-break { page-break-inside: avoid; }
+
+    /* Cover Banner */
+    .cover {
+      border: 1.5px solid #E2E8F0;
+      border-radius: 14px;
+      background: #F8FAFC;
+      padding: 26px 28px;
+      margin-bottom: 16px;
+    }
+    .badge {
+      display: inline-block;
+      background: #EEF2FF;
+      color: #4F46E5;
+      font-size: 8.5pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    .subtitle { font-size: 11.5pt; color: #475569; margin-bottom: 14px; }
+    .meta-table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    .meta-table td {
+      border: 1px solid #E2E8F0;
+      background: #FFFFFF;
+      padding: 8px 12px;
+      width: 25%;
+      vertical-align: top;
+    }
+    .meta-label {
+      font-size: 8pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #64748B;
+      display: block;
+      margin-bottom: 3px;
+    }
+    .meta-val { font-size: 10pt; font-weight: 600; color: #0F172A; }
+
+    /* Clean 2-col table layout safe for wkhtmltopdf */
+    .cols-2 { width: 100%; border-collapse: separate; border-spacing: 14px 0; margin: 0 -14px; }
+    .cols-2 > tbody > tr > td { width: 50%; vertical-align: top; }
+
+    .card {
+      border: 1px solid #E2E8F0;
+      border-radius: 10px;
+      background: #FFFFFF;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+    .card-muted {
+      border: 1px solid #E2E8F0;
+      border-radius: 10px;
+      background: #F8FAFC;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+
+    table.spec {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 9pt;
+      margin-bottom: 10px;
+    }
+    table.spec th {
+      background: #F1F5F9;
+      color: #475569;
+      font-size: 8pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      text-align: left;
+      padding: 6px 8px;
+      border: 1px solid #E2E8F0;
+    }
+    table.spec td {
+      padding: 6px 8px;
+      border: 1px solid #E2E8F0;
+      vertical-align: top;
+      color: #1E293B;
+    }
+
+    .diagram-box {
+      border: 1px solid #CBD5E1;
+      border-radius: 12px;
+      background: #F8FAFC;
+      padding: 10px;
+      text-align: center;
+      margin-top: 6px;
+    }
+    .diagram-box img {
+      max-width: 100%;
+      max-height: 152mm;
+      height: auto;
+      display: block;
+      margin: 0 auto;
+    }
+
+    .swatch-grid { width: 100%; border-collapse: separate; border-spacing: 8px; margin: 0 -8px; }
+    .swatch-cell {
+      border: 1px solid #E2E8F0;
+      border-radius: 9px;
+      padding: 8px;
+      background: #FFFFFF;
+      width: 20%;
+      vertical-align: top;
+    }
+    .swatch-bar { height: 24px; border-radius: 6px; margin-bottom: 6px; border: 1px solid #CBD5E1; }
+    .swatch-name { font-size: 9pt; font-weight: 700; color: #0F172A; }
+    .swatch-hex { font-size: 8pt; color: #64748B; font-family: ui-monospace, monospace; }
+
+    .footer-note {
+      margin-top: 8px;
+      font-size: 8.5pt;
+      color: #64748B;
+      border-top: 1px solid #E2E8F0;
+      padding-top: 5px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- PAGE 1: COVER & PROJECT OVERVIEW + DESIGN DIRECTION -->
+  <div class="cover">
+    <span class="badge">Design-First UI/UX Specification · Pending Approval</span>
+    <h1>Hello Guys — Bento Grid SaaS Dashboard</h1>
+    <p class="subtitle">
+      Architecture, Design System, Role-Adaptive Bento Layout, and Visual Wireframes for the Next.js 15 + FastAPI Agency Operating Console.
+    </p>
+    <table class="meta-table">
+      <tr>
+        <td><span class="meta-label">Target Scope</span><span class="meta-val">Main Dashboard (<code>/</code>) + Shared Shell &amp; UI Kit</span></td>
+        <td><span class="meta-label">Primary Stack</span><span class="meta-val">Next.js 15 · React 19 · Tailwind v4 · FastAPI</span></td>
+        <td><span class="meta-label">RBAC Roles</span><span class="meta-val">Admin · Agent · Viewer</span></td>
+        <td><span class="meta-label">Theme &amp; Currency</span><span class="meta-val">Light Default + Dark Toggle · INR (&#8377;)</span></td>
+      </tr>
+    </table>
+  </div>
+
+  <table class="cols-2">
+    <tr>
+      <td>
+        <div class="card avoid-break">
+          <h2>1. Project Overview &amp; Current Audit</h2>
+          <p><strong>Hello Guys</strong> unifies multi-agent AI tools, Hinglish/English follow-up tracking, omnichannel messaging (Web, WhatsApp, IG, FB, Telegram), CRM, PMS, CMS, Creative Studio, Google Workspace, and <code>arq</code> background workers.</p>
+          <ul>
+            <li><strong>Current Baseline:</strong> 13 dashboard routes exist under <code>src/app/(dashboard)/</code>, backed by typed endpoints in <code>src/lib/api.ts</code> and <code>SessionContext</code>.</li>
+            <li><strong>Key Architectural Gap:</strong> <code>frontend/src/components/</code> is currently empty; <code>(dashboard)/page.tsx</code> is a monolithic 799-line file with uniform cards, no visualizations, and empty-state Admin leaks for non-Admins.</li>
+            <li><strong>Existing Backend Strengths:</strong> Live SSE stream (<code>/notifications/stream</code>), completion stats (<code>/follow-ups/stats</code>), <code>/briefs</code>, <code>/portal</code> metrics, and <code>/ops/jobs/stats</code> are ready to power the Bento Grid.</li>
+          </ul>
+        </div>
+      </td>
+      <td>
+        <div class="card avoid-break">
+          <h2>2. UI Design Direction</h2>
+          <p>A <strong>calm, high-contrast operational Bento Grid</strong> prioritizing scannability, asymmetric visual weight, and zero decorative bloat:</p>
+          <ul>
+            <li><strong>Hierarchy via Size:</strong> High-frequency execution (Follow-up Hub: <code>7×2</code>) and daily triage (Welcome &amp; Attention: <code>8×1</code>) occupy larger footprints than supporting directories and KPIs (<code>3×1</code>, <code>4×1</code>, <code>5×1</code>).</li>
+            <li><strong>Role-Adaptive Precision:</strong> Admins see Worker Telemetry (<code>W7</code>); Agents &amp; Viewers get expanded Notifications (<code>W8</code>) + Agency Directory (<code>W9</code>) with zero blank gaps.</li>
+            <li><strong>Restrained Surface Craft:</strong> Crisp <code>1px</code> hairlines, Light-first Slate/Indigo palette (plus full Dark mode), tabular numerals, and custom accessible SVG progress visuals—no heavy gradients or glassmorphism clutter.</li>
+          </ul>
+        </div>
+      </td>
+    </tr>
+  </table>
+
+  <div class="footer-note">Hello Guys UI Design Specification · Phase 6 Visual Documentation · Source: <code>docs/01–05</code> &amp; <code>docs/wireframes/*.svg</code></div>
+
+  <!-- PAGE 2: OVERALL APPLICATION LAYOUT, SIDEBAR & HEADER -->
+  <div class="page-break"></div>
+  <h2>3. Overall Application Layout, Sidebar &amp; Header Architecture</h2>
+  <table class="cols-2">
+    <tr>
+      <td>
+        <div class="card-muted">
+          <strong>AppShell &amp; Collapsible Sidebar:</strong> <code>256px</code> expanded rail collapses to <code>72px</code> icon-rail (persisted in <code>localStorage</code>) with hover tooltips, 3 preserved nav groups, live follow-up/notification badges, and backend readiness dot.
+        </div>
+      </td>
+      <td>
+        <div class="card-muted">
+          <strong>Sticky 56px Header &amp; Overlays:</strong> Global <code>&#8984;K</code> federated search modal, Notification Bell popover (with SSE real-time sync &amp; Mark All Read), instant Light/Dark toggle, and User Profile menu.
+        </div>
+      </td>
+    </tr>
+  </table>
+  <div class="diagram-box">
+    <img src="01-app-shell-sidebar-header.svg" alt="Application Shell, Sidebar Modes, Header, Cmd+K Search and Popovers" />
+  </div>
+
+  <!-- PAGE 3: COMPLETE DESKTOP BENTO DASHBOARD WIREFRAME (ADMIN) -->
+  <div class="page-break"></div>
+  <h2>4. Complete Desktop Dashboard Wireframe (1440px · 12-Column Asymmetric Bento Grid)</h2>
+  <p>Asymmetric Bento Grid proportions: Row 1 (<code>8+4</code>), Row 2 KPI Strip (<code>3+3+3+3</code>), Rows 3–4 Core Workspace (<code>7×2</code> left + <code>5×1</code> &amp; <code>5×1</code> stacked right), Row 5 Telemetry &amp; Feed (<code>7+5</code>).</p>
+  <div class="diagram-box">
+    <img src="02-desktop-bento-dashboard-admin.svg" alt="Desktop Bento Grid Wireframe Admin View" />
+  </div>
+
+  <!-- PAGE 4: ROLE-ADAPTIVE BENTO LAYOUT (AGENT & VIEWER) -->
+  <div class="page-break"></div>
+  <h2>5. Role-Adaptive Bento Arrangement (Agent &amp; Viewer Views)</h2>
+  <p>The grid dynamically adapts by <code>user.role</code> so <code>Agent</code> and <code>Viewer</code> roles never encounter broken Admin controls or orphaned grid whitespace.</p>
+  <div class="diagram-box">
+    <img src="03-desktop-bento-dashboard-staff.svg" alt="Role-Adaptive Bento Grid for Agent and Viewer" />
+  </div>
+
+  <!-- PAGE 5: WIDGET SPECIFICATIONS MATRIX -->
+  <div class="page-break"></div>
+  <h2>6. Bento Widget Specifications Matrix</h2>
+  <table class="spec">
+    <thead>
+      <tr>
+        <th style="width:7%">ID</th>
+        <th style="width:18%">Widget Name</th>
+        <th style="width:12%">Desktop / Tablet</th>
+        <th style="width:7%">Priority</th>
+        <th style="width:28%">Information &amp; Visuals</th>
+        <th style="width:28%">API Data &amp; Interactions</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>W1</strong></td>
+        <td>Welcome &amp; Attention Overview</td>
+        <td><code>8×1</code> / <code>6×1</code></td>
+        <td>P0</td>
+        <td>Greeting, role pill, SQLite/Redis status, interactive &ldquo;Needs Attention&rdquo; pills.</td>
+        <td><code>/portal</code>, <code>/ready</code> · Click pills to jump to filtered overdue/inbox/ops views.</td>
+      </tr>
+      <tr>
+        <td><strong>W2</strong></td>
+        <td>Quick Actions &amp; Launchpad</td>
+        <td><code>4×1</code> / <code>6×1</code></td>
+        <td>P1</td>
+        <td>3×2 compact module launcher (Agents, Inbox, CRM, Projects, Channels, Google).</td>
+        <td>Role-filtered static route map · 1-click navigation with keyboard focus states.</td>
+      </tr>
+      <tr>
+        <td><strong>W3a</strong></td>
+        <td>KPI: Pending Follow-ups</td>
+        <td><code>3×1</code> / <code>3×1</code></td>
+        <td>P0</td>
+        <td>Tabular count, SVG <code>CompletionRing</code> (%), overdue &amp; due-today split.</td>
+        <td><code>/follow-ups/stats</code> · Whole card links to <code>/follow-ups</code>.</td>
+      </tr>
+      <tr>
+        <td><strong>W3b</strong></td>
+        <td>KPI: Unread Notifications</td>
+        <td><code>3×1</code> / <code>3×1</code></td>
+        <td>P1</td>
+        <td>Unread count, live SSE pulse badge, link to notification center.</td>
+        <td><code>/portal</code> + SSE stream · Links to <code>/notifications</code>.</td>
+      </tr>
+      <tr>
+        <td><strong>W3c</strong></td>
+        <td>KPI: CRM &amp; Google Meet</td>
+        <td><code>3×1</code> / <code>3×1</code></td>
+        <td>P1</td>
+        <td>Total customers, scheduled meetings count, Google OAuth status.</td>
+        <td><code>/crm/analytics</code>, <code>/google/status</code> · Links to <code>/crm</code>.</td>
+      </tr>
+      <tr>
+        <td><strong>W3d</strong></td>
+        <td>KPI: Workers (Admin) / Inbox+PMS (Staff)</td>
+        <td><code>3×1</code> / <code>3×1</code></td>
+        <td>P0</td>
+        <td>Admin: job runs, online workers, 24h failures. Staff: waiting chats &amp; open projects.</td>
+        <td><code>/ops/jobs/stats</code> (Admin) or <code>/portal</code> metrics (Staff).</td>
+      </tr>
+      <tr>
+        <td><strong>W4</strong></td>
+        <td>Follow-up &amp; Task Execution Hub</td>
+        <td><code>7×2</code> / <code>6×2</code></td>
+        <td>P0</td>
+        <td>Stacked segmented progress bar, Hinglish quick-add bar, top 6 pending items.</td>
+        <td><code>/follow-ups</code>, <code>/quick-add</code>, <code>/{id}/action</code> · Done/+1h hidden for Viewer.</td>
+      </tr>
+      <tr>
+        <td><strong>W5</strong></td>
+        <td>Omnichannel Inbox &amp; AI Brief</td>
+        <td><code>5×1</code> / <code>3×1</code></td>
+        <td>P0</td>
+        <td>Waiting chats, AI approvals, active channels + pinned/latest Operational Brief.</td>
+        <td><code>/portal</code>, <code>/briefs?page_size=3</code> · Opens brief drawer or <code>/inbox</code>.</td>
+      </tr>
+      <tr>
+        <td><strong>W6</strong></td>
+        <td>Upcoming Meetings (Meet)</td>
+        <td><code>5×1</code> / <code>3×1</code></td>
+        <td>P1</td>
+        <td>Chronological meeting list, start time (<code>tabular-nums</code>), direct Join Meet CTA.</td>
+        <td><code>/crm/meetings?page_size=5</code> · External Meet launch in new tab.</td>
+      </tr>
+      <tr>
+        <td><strong>W7</strong></td>
+        <td>Background Jobs Telemetry</td>
+        <td><code>7×1</code> / <code>6×1</code></td>
+        <td>P1 (Admin)</td>
+        <td>Success/Failed/Running ratio bar, avg duration, 5 recent <code>arq</code> job runs.</td>
+        <td><code>/ops/jobs/stats</code>, <code>/ops/jobs</code> · One-click <code>Run Ping</code> trigger.</td>
+      </tr>
+      <tr>
+        <td><strong>W8</strong></td>
+        <td>Live Notifications Feed</td>
+        <td><code>5×1</code> (Admin) / <code>7×1</code> (Staff)</td>
+        <td>P1</td>
+        <td>Recent alerts, unread blue dot, category tag, relative timestamps.</td>
+        <td><code>/notifications?page_size=6</code> · Inline <code>Read all</code> mutation.</td>
+      </tr>
+      <tr>
+        <td><strong>W9</strong></td>
+        <td>Agency OS Quick Directory</td>
+        <td><code>5×1</code> / <code>6×1</code></td>
+        <td>P2 (Staff)</td>
+        <td>2×2 structured links for CMS, Creative Studio, Channels, Google Workspace.</td>
+        <td>Replaces W7 slot for Agent/Viewer to maintain 12-col Bento symmetry.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- PAGE 6: WIDGET ANATOMY & RESILIENT STATES -->
+  <div class="page-break"></div>
+  <h2>7. Widget Anatomy — KPIs, Progress Analytics &amp; Resilient States</h2>
+  <p>Each Bento card manages its own loading skeleton, calm empty state, and scoped retry error boundary so an upstream failure in one module never blocks sibling widgets.</p>
+  <div class="diagram-box">
+    <img src="04-widget-anatomy-kpi-analytics.svg" alt="KPI, Follow-up Progress, AI Brief and State Variants Anatomy" />
+  </div>
+
+  <!-- PAGE 7: DESIGN SYSTEM (COLORS, TYPOGRAPHY, SPACING, THEMES) -->
+  <div class="page-break"></div>
+  <h2>8. Design System — Color Palette, Typography &amp; Component Tokens</h2>
+  <h3>Color Tokens (Light Mode Default · Full Dark Mode Parity via <code>html.dark</code>)</h3>
+  <table class="swatch-grid">
+    <tr>
+      <td class="swatch-cell"><div class="swatch-bar" style="background:#4F46E5"></div><div class="swatch-name">Primary (Accent)</div><div class="swatch-hex">#4F46E5 · Dark #818CF8</div></td>
+      <td class="swatch-cell"><div class="swatch-bar" style="background:#334155"></div><div class="swatch-name">Secondary</div><div class="swatch-hex">#334155 · Dark #CBD5E1</div></td>
+      <td class="swatch-cell"><div class="swatch-bar" style="background:#F8FAFC"></div><div class="swatch-name">Canvas (--bg)</div><div class="swatch-hex">#F8FAFC · Dark #0B0F19</div></td>
+      <td class="swatch-cell"><div class="swatch-bar" style="background:#FFFFFF"></div><div class="swatch-name">Surface</div><div class="swatch-hex">#FFFFFF · Dark #111827</div></td>
+      <td class="swatch-cell"><div class="swatch-bar" style="background:#E2E8F0"></div><div class="swatch-name">Border (--line)</div><div class="swatch-hex">#E2E8F0 · Dark #263144</div></td>
+    </tr>
+    <tr>
+      <td class="swatch-cell"><div class="swatch-bar" style="background:#0F172A"></div><div class="swatch-name">Primary Ink</div><div class="swatch-hex">#0F172A · Dark #F1F5F9</div></td>
+      <td class="swatch-cell"><div class="swatch-bar" style="background:#059669"></div><div class="swatch-name">Success (--ok)</div><div class="swatch-hex">#059669 · Dark #34D399</div></td>
+      <td class="swatch-cell"><div class="swatch-bar" style="background:#D97706"></div><div class="swatch-name">Warning (--warn)</div><div class="swatch-hex">#D97706 · Dark #FBBF24</div></td>
+      <td class="swatch-cell"><div class="swatch-bar" style="background:#E11D48"></div><div class="swatch-name">Danger (--bad)</div><div class="swatch-hex">#E11D48 · Dark #FB7185</div></td>
+      <td class="swatch-cell"><div class="swatch-bar" style="background:#0284C7"></div><div class="swatch-name">Info (--info)</div><div class="swatch-hex">#0284C7 · Dark #38BDF8</div></td>
+    </tr>
+  </table>
+
+  <table class="cols-2" style="margin-top:8px;">
+    <tr>
+      <td>
+        <div class="card">
+          <h3>Typography Scale (Inter + Plus Jakarta Sans)</h3>
+          <table class="spec" style="margin-bottom:0;">
+            <tr><th>Token</th><th>Spec</th><th>Usage</th></tr>
+            <tr><td><code>KPI Hero</code></td><td>28px / 32px · 700 · Display</td><td>KPI Strip Numbers (tabular)</td></tr>
+            <tr><td><code>H1 Title</code></td><td>24px / 30px · 700 · Display</td><td>Greeting &amp; Route Headers</td></tr>
+            <tr><td><code>H2 Bento</code></td><td>16px / 22px · 600 · Display</td><td>Widget Card Titles</td></tr>
+            <tr><td><code>Body</code></td><td>14px / 20px · 400–500 · Sans</td><td>Lists, Inputs, Descriptions</td></tr>
+            <tr><td><code>Caption</code></td><td>12px / 16px · 500 · Sans</td><td>Timestamps, Sub-metrics</td></tr>
+            <tr><td><code>.caps</code></td><td>11px / 16px · 600 · +0.06em</td><td>KPI &amp; Nav Group Labels</td></tr>
+          </table>
+        </div>
+      </td>
+      <td>
+        <div class="card">
+          <h3>Spacing, Radius &amp; Surface Discipline</h3>
+          <ul>
+            <li><strong>Base Unit:</strong> Strict <code>4px</code> scale (<code>4, 8, 12, 16, 20, 24, 32px</code>).</li>
+            <li><strong>Grid Gaps:</strong> <code>20px</code> Desktop (<code>xl</code>), <code>16px</code> Tablet (<code>md</code>), <code>14px</code> Mobile.</li>
+            <li><strong>Card Radius &amp; Padding:</strong> <code>14px</code> radius; <code>16px</code> (KPI) / <code>20px</code> (Bento card).</li>
+            <li><strong>Controls:</strong> <code>36px</code> input/button height, <code>10px</code> radius, <code>2px</code> <code>:focus-visible</code> Indigo ring.</li>
+            <li><strong>Currency &amp; Locale:</strong> INR (<code>&#8377;</code>) default via <code>Intl.NumberFormat('en-IN')</code>, honoring dynamic deal ISO codes.</li>
+            <li><strong>Clean Aesthetic Rule:</strong> No decorative card gradients, heavy shadows, or continuous animations; respects <code>prefers-reduced-motion</code>.</li>
+          </ul>
+        </div>
+      </td>
+    </tr>
+  </table>
+
+  <!-- PAGE 8: RESPONSIVE TABLET & MOBILE LAYOUTS -->
+  <div class="page-break"></div>
+  <h2>9. Responsive Tablet (6-Col) &amp; Mobile (1-Col + Slide Drawer) Wireframes</h2>
+  <p>Tablet reorganizes into a 6-column Bento grid; Mobile prioritizes immediate triage (Welcome &#8594; 2×2 KPIs &#8594; Follow-ups &#8594; Inbox/Brief &#8594; Meet) with a <code>280px</code> navigation drawer.</p>
+  <div class="diagram-box">
+    <img src="05-responsive-tablet-mobile.svg" alt="Tablet 6-Column and Mobile 1-Column Responsive Wireframes" />
+  </div>
+
+  <!-- PAGE 9: COMPONENT INVENTORY, INTERACTIONS & IMPLEMENTATION PLAN -->
+  <div class="page-break"></div>
+  <h2>10. Component Inventory, Interactions &amp; Implementation Recommendations</h2>
+  <table class="cols-2">
+    <tr>
+      <td>
+        <div class="card">
+          <h3>Reusable Component Inventory (<code>src/components/</code>)</h3>
+          <table class="spec" style="margin-bottom:0;">
+            <tr><th>Layer</th><th>Components</th></tr>
+            <tr><td><code>layout/</code></td><td><code>AppLayout</code>, <code>Sidebar</code> (collapsible), <code>Header</code>, <code>MobileNavDrawer</code>, <code>GlobalSearchModal</code>, <code>UserMenu</code></td></tr>
+            <tr><td><code>bento/</code></td><td><code>DashboardGrid</code>, <code>BentoCard</code>, <code>KPICard</code>, <code>WelcomeBanner</code>, <code>FollowUpHubCard</code>, <code>InboxBriefCard</code>, <code>MeetingsCard</code>, <code>JobsTelemetryCard</code>, <code>NotificationsFeedCard</code>, <code>QuickActionsCard</code></td></tr>
+            <tr><td><code>charts/</code></td><td><code>CompletionRing</code> (SVG), <code>SegmentedBar</code>, <code>RatioBar</code></td></tr>
+            <tr><td><code>ui/</code></td><td><code>Button</code>, <code>Badge/Pill</code>, <code>DropdownMenu</code>, <code>Tabs</code>, <code>DataTable</code>, <code>ModalDialog</code>, <code>Drawer</code>, <code>Tooltip</code>, <code>Skeleton</code>, <code>EmptyState</code>, <code>ErrorState</code>, <code>ToastProvider</code>, <code>ThemeProvider</code></td></tr>
+          </table>
+        </div>
+      </td>
+      <td>
+        <div class="card">
+          <h3>Interaction Behavior &amp; Technical Recommendations</h3>
+          <ul>
+            <li><strong>Respect Existing Stack:</strong> Keep Next.js 15 App Router, React 19, Tailwind v4 CSS tokens, and <code>apiFetch</code> single-flight JWT refresh; do not replace the backend proxy or auth model.</li>
+            <li><strong>Custom Lightweight SVG Charts:</strong> Build <code>CompletionRing</code> and <code>SegmentedBar</code> as accessible native SVG/CSS components—avoids React 19 peer-dependency bloat from heavy chart packages.</li>
+            <li><strong>Live Notification SSE:</strong> Add a fetch-based SSE consumer with <code>Authorization: Bearer</code> header support and graceful 30s fallback polling, keeping unread badges and toasts live.</li>
+            <li><strong>Accessibility Baseline:</strong> Full keyboard traversal (<code>Tab</code>, <code>Arrow</code> keys in search/menus, <code>Esc</code>), <code>aria-live="polite"</code> toasts, WCAG 2.1 AA contrast, and 44px mobile touch targets.</li>
+            <li><strong>Data Fetching Cleanliness:</strong> Extract typed dashboard hooks (<code>useDashboardData</code>) separate from presentational Bento widgets for clean testing and Phase 9 verification.</li>
+          </ul>
+        </div>
+      </td>
+    </tr>
+  </table>
+  <div class="card-muted" style="margin-top:6px;">
+    <strong>Approval Gate (Phase 7):</strong> Implementation in <code>frontend/src/</code> will begin only after explicit review and approval (<code>APPROVED &mdash; START IMPLEMENTATION</code>).
+  </div>
+
+</body>
+</html>

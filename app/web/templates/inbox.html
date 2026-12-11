@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+  <div class="min-w-0">
+    <span class="caps">Omnichannel Support · Live Visitor &amp; Social Chats</span>
+    <h1 class="text-[26px] font-bold tracking-tight text-ink">Unified Inbox</h1>
+    <p class="text-[13.5px] text-muted mt-0.5">Handle website widget visitors, WhatsApp/Instagram contacts, and AI-to-human handoffs.</p>
+  </div>
+  <a href="/channels" hx-boost="true" class="btn btn-ghost btn-sm shrink-0">Channel Settings →</a>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+  <!-- Conversation List -->
+  <div class="lg:col-span-4 card p-3 space-y-1.5 max-h-[560px] overflow-y-auto min-w-0">
+    {% for it in items %}
+    {% set is_contact = it.contact_id is not none %}
+    {% set cid = it.contact_id if is_contact else it.id %}
+    {% set ckind = 'contact' if is_contact else 'chat' %}
+    {% set active = selected and ((is_contact and selected.contact_id == it.contact_id) or (not is_contact and not selected.contact_id and selected.id == it.id)) %}
+    <a href="/inbox?kind={{ ckind }}&selected_id={{ cid }}" hx-boost="true" class="block rounded-xl border p-3 transition-colors min-w-0 {% if active %}border-accent bg-accent/[0.06]{% else %}border-line bg-subtle/40 hover:bg-subtle{% endif %}">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[13.5px] font-semibold text-ink truncate">{{ it.display_name or it.title or it.id }}</span>
+        <span class="pill bg-surface border border-line text-muted uppercase shrink-0">{{ it.platform or 'web' }}</span>
+      </div>
+      <div class="text-[12px] text-muted truncate mt-0.5">{{ it.last_message or 'Open conversation' }}</div>
+    </a>
+    {% else %}
+    <div class="p-8 text-center text-[13px] text-muted">Inbox is empty.</div>
+    {% endfor %}
+  </div>
+
+  <!-- Selected Thread Panel -->
+  <div class="lg:col-span-8 card overflow-hidden flex flex-col min-h-[520px] min-w-0">
+    {% if selected %}
+    {% set sel_is_contact = selected.contact_id is not none %}
+    {% set sel_id = selected.contact_id if sel_is_contact else selected.id %}
+    {% set sel_kind = 'contact' if sel_is_contact else 'chat' %}
+    <div class="px-5 py-3.5 border-b border-line bg-subtle/30 flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <div class="text-[14.5px] font-semibold text-ink truncate">{{ selected.display_name or selected.title or selected.id }}</div>
+        <div class="text-[11.5px] text-muted truncate">{{ selected.platform or 'Web Chat' }}</div>
+      </div>
+      {% if not sel_is_contact %}
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" hx-post="/web/inbox/handoff/{{ sel_id }}?action=take" hx-target="#app-main" class="btn btn-ghost btn-sm">Take Over</button>
+        <button type="button" hx-post="/web/inbox/handoff/{{ sel_id }}?action=release" hx-target="#app-main" class="btn btn-ghost btn-sm">Release to AI</button>
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="flex-1 p-5 space-y-3 overflow-y-auto max-h-[400px]">
+      {% for msg in messages %}
+      <div class="flex flex-col {{ 'items-end' if (msg.direction == 'outbound' or msg.role == 'assistant') else 'items-start' }}">
+        <div class="bubble max-w-[85%] break-words {{ 'bubble-user' if (msg.direction == 'outbound' or msg.role == 'assistant') else 'bubble-assistant' }}">
+          {{ msg.body or msg.text or msg.content }}
+        </div>
+      </div>
+      {% else %}
+      <div class="py-12 text-center text-[13px] text-muted">No messages yet.</div>
+      {% endfor %}
+    </div>
+
+    <form hx-post="/web/inbox/reply" hx-target="#app-main" class="p-3.5 border-t border-line bg-subtle/30 flex items-center gap-2.5">
+      <input type="hidden" name="kind" value="{{ sel_kind }}" />
+      <input type="hidden" name="selected_id" value="{{ sel_id }}" />
+      <input type="text" name="text" required placeholder="Type a reply…" class="hg-input flex-1 min-w-0" />
+      <button type="submit" class="btn btn-primary btn-sm shrink-0">Send</button>
+    </form>
+    {% else %}
+    <div class="p-12 text-center text-[13.5px] text-muted my-auto">Select a conversation on the left to inspect and reply.</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

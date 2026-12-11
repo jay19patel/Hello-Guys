@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% block content %}
+<!-- Header -->
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+  <div class="min-w-0">
+    <span class="caps">Core · Workspace Analytics</span>
+    <h1 class="text-[26px] font-bold tracking-tight text-ink">Overview</h1>
+    <p class="text-[13.5px] text-muted mt-0.5">Live pipeline conversion, execution velocity, follow-up throughput, and operational health.</p>
+  </div>
+  <div class="flex flex-wrap items-center gap-2 shrink-0">
+    <a href="/core/today" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-regular fa-sun"></i> My Day</a>
+    <a href="/crm?tab=opportunities" hx-boost="true" class="btn btn-primary btn-sm"><i class="fa-solid fa-filter"></i> Open Pipeline</a>
+  </div>
+</div>
+
+<!-- Row 1: KPI Strip -->
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+  <div class="card p-4 min-w-0">
+    <div class="caps">Active Customers</div>
+    <div class="text-[24px] font-bold tracking-tight tabular-nums text-ink mt-1">{{ crm_stats.total_customers or 0 }}</div>
+    <div class="text-[11.5px] text-muted mt-0.5 truncate">{{ crm_stats.scheduled_meetings or 0 }} scheduled meetings</div>
+  </div>
+  <div class="card p-4 min-w-0">
+    <div class="caps">Open Pipeline</div>
+    <div class="text-[24px] font-bold tracking-tight tabular-nums text-ink mt-1">${{ '{:,.0f}'.format(crm_stats.pipeline_value or 0) }}</div>
+    <div class="text-[11.5px] text-muted mt-0.5 truncate">{{ crm_stats.total_opportunities or 0 }} opportunities</div>
+  </div>
+  <div class="card p-4 min-w-0">
+    <div class="caps">Pending Follow-ups</div>
+    <div class="text-[24px] font-bold tracking-tight tabular-nums text-ink mt-1">{{ fu_stats.pending or 0 }}</div>
+    <div class="text-[11.5px] text-muted mt-0.5 truncate">{{ fu_stats.overdue or 0 }} overdue · {{ fu_stats.due_today or 0 }} today</div>
+  </div>
+  <div class="card p-4 min-w-0">
+    <div class="caps">Completion Rate</div>
+    <div class="text-[24px] font-bold tracking-tight tabular-nums text-ok mt-1">{{ fu_stats.completion_rate if fu_stats.completion_rate is not none else 0 }}%</div>
+    <div class="text-[11.5px] text-muted mt-0.5 truncate">{{ fu_stats.done or 0 }} of {{ fu_stats.total or 0 }} tasks closed</div>
+  </div>
+</div>
+
+<!-- Row 2: Zentra Pipeline Funnel + Gross Volume -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+  <div class="lg:col-span-8 card p-5 min-w-0 flex flex-col justify-between gap-4">
+    <div class="flex items-start justify-between gap-3">
+      <div class="min-w-0">
+        <span class="caps">Zentra Sales Funnel</span>
+        <h2 class="text-[17px] font-semibold text-ink truncate">Pipeline Funnel</h2>
+      </div>
+      <a href="/crm?tab=opportunities" hx-boost="true" class="pill bg-accent-soft text-accent shrink-0">{{ crm_stats.total_opportunities or 0 }} Deals</a>
+    </div>
+
+    <div class="grid grid-cols-5 gap-3 items-end pt-4 h-56">
+      {% for st in funnel_stages %}
+      <div class="flex flex-col items-center gap-2 h-full justify-end min-w-0">
+        <div class="text-center min-w-0 w-full">
+          <div class="text-[11px] text-muted truncate">{{ st.label }}</div>
+          <div class="text-[17px] font-bold tabular-nums text-ink">{{ st.count }}</div>
+        </div>
+        <div class="w-full rounded-xl relative overflow-hidden border {% if st.featured %}bg-gradient-to-b from-blue-600 to-indigo-700 border-blue-500 shadow-md{% else %}hatch-blue border-blue-500/20{% endif %}" style="height: {{ st.height_pct }}%;">
+          <span class="absolute bottom-1.5 left-1.5 text-[10px] font-mono px-1.5 py-0.5 rounded {% if st.featured %}bg-white/20 text-white{% else %}bg-surface/90 text-ink{% endif %}">{{ st.conv_pct }}%</span>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="lg:col-span-4 card p-5 min-w-0 flex flex-col justify-between gap-4">
+    <div class="min-w-0">
+      <span class="caps">Revenue Snapshot</span>
+      <h2 class="text-[17px] font-semibold text-ink truncate">Gross Volume</h2>
+      <div class="text-[30px] font-bold tracking-tight tabular-nums text-ink mt-2">${{ '{:,.0f}'.format(crm_stats.won_revenue or 0) }}</div>
+      <p class="text-[12px] text-muted">Closed-won deal value across workspace CRM.</p>
+    </div>
+
+    <div class="space-y-3.5">
+      <div>
+        <div class="flex items-center justify-between text-[12px] mb-1.5">
+          <span class="font-medium text-ink">Won Conversion</span>
+          <span class="font-mono text-muted">{{ volume_bars.won_pct }}%</span>
+        </div>
+        <div class="h-3 rounded-full bg-subtle overflow-hidden">
+          <div class="h-full hatch-green rounded-full" style="width: {{ [volume_bars.won_pct, 8]|max }}%;"></div>
+        </div>
+      </div>
+      <div>
+        <div class="flex items-center justify-between text-[12px] mb-1.5">
+          <span class="font-medium text-ink">Follow-up SLA Score</span>
+          <span class="font-mono text-muted">{{ volume_bars.insights_pct }}%</span>
+        </div>
+        <div class="h-3 rounded-full bg-subtle overflow-hidden">
+          <div class="h-full hatch-blue rounded-full" style="width: {{ [volume_bars.insights_pct, 12]|max }}%;"></div>
+        </div>
+      </div>
+      <div>
+        <div class="flex items-center justify-between text-[12px] mb-1.5">
+          <span class="font-medium text-ink">Unread Alerts</span>
+          <span class="font-mono text-muted">{{ session.unread_count or 0 }}</span>
+        </div>
+        <div class="h-3 rounded-full bg-subtle overflow-hidden">
+          <div class="h-full hatch-pink rounded-full" style="width: 45%;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Row 3: Velocity Chart + Dot Matrix + Insights Mesh Card -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+  <div class="lg:col-span-5 card p-5 min-w-0 flex flex-col gap-3">
+    <div class="flex items-center justify-between">
+      <div>
+        <span class="caps">Throughput</span>
+        <h2 class="text-[16px] font-semibold text-ink">Execution Velocity</h2>
+      </div>
+      <span class="pill bg-rose-500/15 text-rose-600 dark:text-rose-300">7 Days</span>
+    </div>
+    <div class="h-44 relative w-full min-w-0">
+      <canvas id="velocityChart" data-labels='{{ velocity_labels | tojson }}' data-values='{{ velocity_values | tojson }}'></canvas>
+    </div>
+  </div>
+
+  <div class="lg:col-span-4 card p-5 min-w-0 flex flex-col justify-between gap-4">
+    <div class="flex items-center justify-between">
+      <div>
+        <span class="caps">Activity Cadence</span>
+        <h2 class="text-[16px] font-semibold text-ink">Weekly Dot-Matrix</h2>
+      </div>
+      <span class="pill bg-ok/15 text-ok">Peak: {{ dot_matrix.peak_day }}</span>
+    </div>
+    <div class="grid grid-cols-7 gap-2 items-end pt-2">
+      {% for day in dot_matrix.days %}
+      <div class="flex flex-col items-center gap-1.5">
+        <div class="flex flex-col-reverse gap-1">
+          {% for i in range(day.dots) %}
+          <span class="w-3.5 h-3.5 rounded-full {% if day.is_peak %}bg-emerald-500 shadow-sm{% else %}bg-emerald-400/55{% endif %}"></span>
+          {% endfor %}
+        </div>
+        <span class="text-[11px] font-medium text-muted">{{ day.label }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="lg:col-span-3 insights-mesh-card rounded-2xl p-5 text-white flex flex-col justify-between min-w-0 shadow-card">
+    <div class="flex items-center justify-between">
+      <span class="pill bg-white/20 text-white backdrop-blur-sm"><i class="fa-solid fa-lightbulb text-[10px]"></i> Insights</span>
+      <i class="fa-solid fa-arrow-trend-up opacity-80"></i>
+    </div>
+    <div>
+      <div class="text-[40px] font-bold tracking-tight leading-none">{{ volume_bars.insights_pct }}%</div>
+      <p class="text-[12.5px] text-white/90 mt-2 leading-relaxed">Workspace momentum index based on closed follow-ups and pipeline velocity.</p>
+    </div>
+  </div>
+</div>
+
+<!-- Row 4: Featured Brief + Pending Tasks -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+  <div class="lg:col-span-6 card p-5 min-w-0">
+    <div class="flex items-center justify-between gap-2 mb-3">
+      <h2 class="text-[15.5px] font-semibold text-ink truncate">Pinned Brief &amp; Strategy</h2>
+      <a href="/ops?tab=briefs" hx-boost="true" class="text-[12px] font-semibold text-accent hover:underline shrink-0">All Briefs →</a>
+    </div>
+    {% if featured_brief %}
+    <div class="rounded-xl border border-line bg-subtle/40 p-4">
+      <div class="text-[14px] font-semibold text-ink">{{ featured_brief.title }}</div>
+      <p class="text-[13px] text-muted mt-1 leading-relaxed break-words">{{ featured_brief.content or featured_brief.summary }}</p>
+    </div>
+    {% else %}
+    <p class="text-[13px] text-muted py-4">No pinned workspace brief yet.</p>
+    {% endif %}
+  </div>
+
+  <div class="lg:col-span-6 card p-5 min-w-0">
+    <div class="flex items-center justify-between gap-2 mb-3">
+      <h2 class="text-[15.5px] font-semibold text-ink truncate">Open Follow-ups ({{ followups|length }})</h2>
+      <a href="/follow-ups" hx-boost="true" class="text-[12px] font-semibold text-accent hover:underline shrink-0">Open Queue →</a>
+    </div>
+    <div class="divide-y divide-line">
+      {% for fu in followups[:5] %}
+      <div class="py-2.5 flex items-center justify-between gap-3 min-w-0">
+        <div class="min-w-0 flex-1">
+          <div class="text-[13px] font-medium text-ink truncate">{{ fu.title }}</div>
+          <div class="text-[11.5px] text-muted truncate">{{ fu.priority|title }} · {{ fu.source or 'manual' }}</div>
+        </div>
+        <button type="button" hx-post="/web/follow-ups/{{ fu.id }}/action?action=done&return_to=/core" hx-target="#app-main" class="btn btn-ghost btn-sm shrink-0">Done</button>
+      </div>
+      {% else %}
+      <p class="text-[13px] text-muted py-4">All caught up on follow-ups.</p>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}

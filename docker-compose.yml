@@ -1,0 +1,74 @@
+services:
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  app:
+    build: .
+    command:
+      [
+        "sh",
+        "-c",
+        "/app/.venv/bin/alembic upgrade head && exec /app/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir /app/app",
+      ]
+    ports:
+      - "8000:8000"
+      - "3000:8000"
+    env_file:
+      - ./.env.example
+    environment:
+      DATABASE_URL: sqlite+aiosqlite:////app/data/app.db
+      REDIS_URL: redis://redis:6379/0
+      MEDIA_ROOT: /app/media
+      CORS_ORIGINS: '["http://localhost:8000","http://127.0.0.1:8000","http://localhost:3000","http://127.0.0.1:3000"]'
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+    volumes:
+      - ./app:/app/app
+      - ./alembic:/app/alembic
+      - ./scripts:/app/scripts
+      - ./data:/app/data
+      - media_data:/app/media
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build: .
+    command:
+      [
+        "/app/.venv/bin/arq",
+        "--watch",
+        "/app/app",
+        "app.workers.settings.WorkerSettings",
+      ]
+    env_file:
+      - ./.env.example
+    environment:
+      DATABASE_URL: sqlite+aiosqlite:////app/data/app.db
+      REDIS_URL: redis://redis:6379/0
+      MEDIA_ROOT: /app/media
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+    volumes:
+      - ./app:/app/app
+      - ./scripts:/app/scripts
+      - ./data:/app/data
+      - media_data:/app/media
+    depends_on:
+      redis:
+        condition: service_healthy
+
+volumes:
+  media_data:
+  redis_data:

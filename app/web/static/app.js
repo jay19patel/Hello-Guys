@@ -1,0 +1,741 @@
+/* Hello-Guys Progressive HTMX + Module Switcher + Bell Tabs + Display Prefs + Cmd+K + SSE */
+(function () {
+  const DISPLAY_KEY = "hg-display";
+
+  function readDisplay() {
+    try {
+      return JSON.parse(localStorage.getItem(DISPLAY_KEY) || "{}");
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function applyDisplay(pref) {
+    const d = pref || readDisplay();
+    const theme = d.theme || "light";
+    const density = d.density || "comfortable";
+    const dark =
+      theme === "dark" ||
+      (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.classList.toggle("dark", dark);
+    document.documentElement.dataset.density = density;
+
+    document.querySelectorAll("[data-display-theme]").forEach((btn) => {
+      const active = btn.getAttribute("data-display-theme") === theme;
+      btn.style.background = active ? "rgb(var(--surface))" : "transparent";
+      btn.style.color = active ? "rgb(var(--ink))" : "rgb(var(--muted))";
+      btn.style.fontWeight = active ? "600" : "500";
+    });
+    document.querySelectorAll("[data-display-density]").forEach((btn) => {
+      const active = btn.getAttribute("data-display-density") === density;
+      btn.style.background = active ? "rgb(var(--surface))" : "transparent";
+      btn.style.color = active ? "rgb(var(--ink))" : "rgb(var(--muted))";
+      btn.style.fontWeight = active ? "600" : "500";
+    });
+  }
+
+  window.setDisplayPref = function (key, val) {
+    const next = { ...readDisplay(), [key]: val };
+    try {
+      localStorage.setItem(DISPLAY_KEY, JSON.stringify(next));
+    } catch (_) {}
+    applyDisplay(next);
+  };
+
+  window.toggleHubTheme = function () {
+    const nextTheme = document.documentElement.classList.contains("dark") ? "light" : "dark";
+    window.setDisplayPref("theme", nextTheme);
+  };
+
+  window.toggleMobileNav = function (open) {
+    document.getElementById("app-sidebar")?.classList.toggle("mobile-open", open);
+    document.getElementById("mobile-nav-backdrop")?.classList.toggle("open", open);
+  };
+
+  window.switchBellTab = function (tabName) {
+    const nTab = document.getElementById("bell-tab-notifications");
+    const fTab = document.getElementById("bell-tab-followups");
+    const nBox = document.getElementById("bell-body-notifications");
+    const fBox = document.getElementById("bell-body-followups");
+    const activeCls = ["bg-subtle", "text-ink", "font-semibold"];
+    const idleCls = ["text-muted", "hover:text-ink"];
+    if (nTab) {
+      activeCls.forEach((c) => nTab.classList.toggle(c, tabName === "notifications"));
+      idleCls.forEach((c) => nTab.classList.toggle(c, tabName !== "notifications"));
+    }
+    if (fTab) {
+      activeCls.forEach((c) => fTab.classList.toggle(c, tabName === "followups"));
+      idleCls.forEach((c) => fTab.classList.toggle(c, tabName !== "followups"));
+    }
+    if (nBox) nBox.style.display = tabName === "notifications" ? "block" : "none";
+    if (fBox) fBox.style.display = tabName === "followups" ? "block" : "none";
+  };
+
+  async function loadBellData() {
+    const nBox = document.getElementById("bell-body-notifications");
+    const fBox = document.getElementById("bell-body-followups");
+    try {
+      const [nRes, fRes] = await Promise.all([
+        fetch("/api/v1/notifications?page_size=8", { credentials: "same-origin" }),
+        fetch("/api/v1/follow-ups?status_filter=pending&page_size=8", { credentials: "same-origin" }),
+      ]);
+      const nData = await nRes.json();
+      const fData = await fRes.json();
+
+      if (nBox) {
+        const items = nData.items || [];
+        nBox.innerHTML = items.length
+          ? items
+              .map(
+                (item) => `<a href="${escapeHtml(item.url || "/notifications")}" hx-boost="true" class="flex items-start justify-between gap-3 px-4 py-3 hover:bg-subtle/60 transition-colors ${item.is_read ? "" : "bg-accent/[0.04]"}">
+                  <div class="min-w-0 flex-1">
+                    <div class="text-[13px] ${item.is_read ? "font-medium" : "font-semibold"} text-ink truncate">${escapeHtml(item.title)}</div>
+                    <div class="text-[11.5px] text-muted truncate mt-0.5">${escapeHtml(item.body || item.category)}</div>
+                  </div>
+                  <span class="pill shrink-0 ${item.is_read ? "bg-subtle text-muted" : "bg-accent-soft text-accent"}">${escapeHtml(item.category)}</span>
+                </a>`,
+              )
+              .join("")
+          : '<div class="px-4 py-6 text-center text-[13px] text-muted">You are all caught up.</div>';
+      }
+
+      if (fBox) {
+        const items = fData.items || [];
+        fBox.innerHTML = items.length
+          ? items
+              .map(
+                (fu) => `<div class="flex items-center justify-between gap-3 px-4 py-3 hover:bg-subtle/60 transition-colors">
+                  <a href="${escapeHtml(fu.related_url || "/follow-ups")}" hx-boost="true" class="min-w-0 flex-1">
+                    <div class="text-[13px] font-semibold text-ink truncate">${escapeHtml(fu.title)}</div>
+                    <div class="text-[11.5px] text-muted truncate mt-0.5">${escapeHtml(fu.priority)} · ${escapeHtml(fu.source || "manual")}</div>
+                  </a>
+                  <button type="button" class="btn btn-primary btn-sm shrink-0" onclick="bellFollowupDone(${fu.id})"><i class="fa-solid fa-check text-[11px]"></i></button>
+                </div>`,
+              )
+              .join("")
+          : '<div class="px-4 py-6 text-center text-[13px] text-muted">No pending follow-ups.</div>';
+      }
+    } catch (_) {}
+  }
+  window.loadBellDrawer = loadBellData;
+
+  window.bellFollowupDone = async function (id) {
+    await fetch(`/api/v1/follow-ups/${id}/action`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ action: "done" }),
+    });
+    loadBellData();
+    window.showToast("Follow-up completed", "", "ok");
+  };
+
+  window.bellMarkAllRead = async function () {
+    await fetch("/api/v1/notifications/read", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ ids: null }),
+    });
+    const badge = document.getElementById("notif-badge-count");
+    if (badge) {
+      badge.textContent = "0";
+      badge.style.display = "none";
+    }
+    loadBellData();
+  };
+
+  window.showToast = function (title, detail, tone) {
+    const stack = document.getElementById("toast-stack");
+    if (!stack) return;
+    const el = document.createElement("div");
+    el.className = "rounded-xl border border-line bg-surface px-4 py-3 shadow-card text-[13px]";
+    const colorClass = tone === "bad" ? "text-bad" : tone === "ok" ? "text-ok" : "text-accent";
+    el.innerHTML = `<div class="font-semibold ${colorClass}">${escapeHtml(title)}</div>${
+      detail ? `<div class="text-[11.5px] text-muted mt-0.5">${escapeHtml(detail)}</div>` : ""
+    }`;
+    stack.appendChild(el);
+    setTimeout(() => el.remove(), 4200);
+  };
+
+  function escapeHtml(s) {
+    return String(s ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function setProgress(active) {
+    document.getElementById("nav-progress")?.classList.toggle("active", active);
+  }
+
+  // Smooth HTMX Boost Engine: swaps #app-main inside same module, or #page-root when switching modules/Hub!
+  async function executeHx(url, options, pushHistory) {
+    const targetSel = options.target || "#app-main";
+    const swapMode = options.swap || "innerHTML";
+
+    setProgress(true);
+    document.querySelectorAll(".popover-panel.open, .palette-popover.open").forEach((el) => el.classList.remove("open"));
+    try {
+      const headers = new Headers(options.headers || {});
+      headers.set("HX-Request", "true");
+
+      const resp = await fetch(url, {
+        method: options.method || "GET",
+        body: options.body || undefined,
+        headers,
+        credentials: "same-origin",
+      });
+
+      const hxRedirect = resp.headers.get("hx-redirect");
+      if (hxRedirect) {
+        if (options.followHxBoost !== false) {
+          return executeHx(hxRedirect, { method: "GET", target: "#page-root" }, true);
+        }
+        window.location.href = hxRedirect;
+        return;
+      }
+      if (resp.redirected) {
+        window.location.href = resp.url;
+        return;
+      }
+
+      const html = await resp.text();
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      if (doc.title) document.title = doc.title;
+
+      const curRoot = document.getElementById("page-root");
+      const nextRoot = doc.getElementById("page-root");
+      const curModule = curRoot?.dataset.module || "";
+      const nextModule = nextRoot?.dataset.module || "";
+
+      let swappedRoot = null;
+      // Switching between Hub <-> Module or across different modules updates sidebar + module pill bar seamlessly!
+      if ((targetSel === "#page-root" || curModule !== nextModule) && curRoot && nextRoot) {
+        curRoot.innerHTML = nextRoot.innerHTML;
+        curRoot.dataset.module = nextModule;
+        swappedRoot = curRoot;
+      } else {
+        const targetEl = document.querySelector(targetSel);
+        if (!targetEl) {
+          window.location.href = url;
+          return;
+        }
+        let content = html;
+        if (targetSel === "#app-main") {
+          const mainNode = doc.querySelector("#app-main");
+          if (mainNode) content = mainNode.innerHTML;
+          const nextSidebar = doc.getElementById("app-sidebar");
+          const curSidebar = document.getElementById("app-sidebar");
+          if (nextSidebar && curSidebar) curSidebar.innerHTML = nextSidebar.innerHTML;
+        }
+        if (swapMode === "outerHTML") {
+          targetEl.outerHTML = content;
+        } else {
+          targetEl.innerHTML = content;
+          swappedRoot = targetEl;
+        }
+      }
+
+      const finalUrl = options.pushUrl || (pushHistory ? url : null);
+      if (finalUrl) window.history.pushState({ hxUrl: finalUrl }, "", finalUrl);
+
+      if (window.Alpine && swappedRoot) {
+        try {
+          window.Alpine.initTree(swappedRoot);
+        } catch (_) {}
+      }
+      applyDisplay();
+      initCharts();
+      window.toggleMobileNav(false);
+      if (targetSel === "#app-main" || targetSel === "#page-root") window.scrollTo({ top: 0, behavior: "instant" });
+
+      const toastMsg = resp.headers.get("hx-toast");
+      if (toastMsg) window.showToast(toastMsg, "", resp.ok ? "ok" : "bad");
+    } catch (err) {
+      window.showToast("Request failed", String(err), "bad");
+    } finally {
+      setProgress(false);
+    }
+  }
+
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".popover-anchor") && !e.target.closest(".sidebar-footer")) {
+      document.querySelectorAll(".popover-panel.open, .palette-popover.open").forEach((el) => el.classList.remove("open"));
+    }
+
+    const link = e.target.closest("a[href]");
+    if (link && link.hasAttribute("hx-boost") && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      const href = link.getAttribute("href");
+      if (href && href.startsWith("/") && !href.startsWith("/api/")) {
+        e.preventDefault();
+        executeHx(href, { method: "GET", target: link.getAttribute("hx-target") || "#app-main" }, true);
+        return;
+      }
+    }
+
+    const btn = e.target.closest("[hx-post], [hx-delete], [hx-get]");
+    if (!btn || btn.tagName === "FORM") return;
+    const confirmMsg = btn.getAttribute("hx-confirm");
+    if (confirmMsg && !window.confirm(confirmMsg)) return;
+
+    const method = btn.hasAttribute("hx-delete") ? "DELETE" : btn.hasAttribute("hx-post") ? "POST" : "GET";
+    const url = btn.getAttribute("hx-delete") || btn.getAttribute("hx-post") || btn.getAttribute("hx-get");
+    if (!url) return;
+    e.preventDefault();
+    executeHx(
+      url,
+      {
+        method,
+        target: btn.getAttribute("hx-target") || "#app-main",
+        swap: btn.getAttribute("hx-swap") || "innerHTML",
+        pushUrl: btn.getAttribute("hx-push-url"),
+      },
+      false,
+    );
+  });
+
+  document.addEventListener("submit", (e) => {
+    const form = e.target.closest("form[hx-post], form[hx-get]");
+    if (!form) return;
+    e.preventDefault();
+    const method = form.hasAttribute("hx-post") ? "POST" : "GET";
+    let url = form.getAttribute("hx-post") || form.getAttribute("hx-get");
+    if (!url) return;
+
+    const formData = new FormData(form);
+    let body;
+    if (method === "GET") {
+      const qs = new URLSearchParams(formData).toString();
+      url = qs ? `${url.split("?")[0]}?${qs}` : url;
+    } else {
+      body = formData;
+    }
+
+    executeHx(
+      url,
+      {
+        method,
+        body,
+        target: form.getAttribute("hx-target") || "#app-main",
+        swap: form.getAttribute("hx-swap") || "innerHTML",
+        pushUrl: method === "GET" ? url : form.getAttribute("hx-push-url"),
+      },
+      false,
+    );
+  });
+
+  window.addEventListener("popstate", () => {
+    executeHx(window.location.href, { method: "GET", target: "#page-root" }, false);
+  });
+
+  // Cmd+K Search Modal
+  window.openSearchModal = function () {
+    const modal = document.getElementById("search-modal");
+    const input = document.getElementById("search-modal-input");
+    if (!modal) return;
+    modal.classList.remove("hidden");
+    modal.classList.add("flex");
+    if (input) {
+      input.value = "";
+      setTimeout(() => input.focus(), 20);
+    }
+  };
+  window.closeSearchModal = function () {
+    const modal = document.getElementById("search-modal");
+    if (!modal) return;
+    modal.classList.add("hidden");
+    modal.classList.remove("flex");
+  };
+
+  let searchTimer = null;
+  document.addEventListener("input", (e) => {
+    if (e.target?.id !== "search-modal-input") return;
+    const q = e.target.value.trim();
+    const out = document.getElementById("search-modal-results");
+    if (!out) return;
+    clearTimeout(searchTimer);
+    if (!q) {
+      out.innerHTML = '<div class="p-4 text-[13px] text-muted">Type to search CRM, follow-ups, projects, CMS, and briefs...</div>';
+      return;
+    }
+    searchTimer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/v1/search?q=${encodeURIComponent(q)}&limit=5`, { credentials: "same-origin" });
+        const hits = await res.json();
+        if (!Array.isArray(hits) || hits.length === 0) {
+          out.innerHTML = '<div class="p-4 text-[13px] text-muted">No matching records found.</div>';
+          return;
+        }
+        out.innerHTML = hits
+          .map(
+            (h) => `<a class="flex items-center justify-between gap-3 px-4 py-3 hover:bg-subtle/60 transition-colors" href="${escapeHtml(h.url)}" hx-boost="true" onclick="closeSearchModal()">
+              <div class="min-w-0 flex-1"><div class="text-[13px] font-semibold text-ink truncate">${escapeHtml(h.title)}</div><div class="text-[11.5px] text-muted truncate">${escapeHtml(h.subtitle)}</div></div>
+              <span class="pill bg-subtle text-muted shrink-0">${escapeHtml(h.module)}</span>
+            </a>`,
+          )
+          .join("");
+      } catch (_) {}
+    }, 160);
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      const modal = document.getElementById("search-modal");
+      if (modal && !modal.classList.contains("hidden")) window.closeSearchModal();
+      else window.openSearchModal();
+    } else if (e.key === "Escape") {
+      window.closeSearchModal();
+    }
+  });
+
+  // Live Notification SSE
+  function startNotificationsSse() {
+    if (!document.getElementById("bell-popover")) return;
+    try {
+      const es = new EventSource("/api/v1/notifications/stream", { withCredentials: true });
+      es.onmessage = (ev) => {
+        try {
+          const data = JSON.parse(ev.data || "{}");
+          if (data.title) window.showToast("New Notification", data.title, "ok");
+          const badge = document.getElementById("notif-badge-count");
+          if (badge) {
+            const next = (parseInt(badge.textContent || "0", 10) || 0) + 1;
+            badge.textContent = String(next);
+            badge.style.display = "inline-flex";
+          }
+        } catch (_) {}
+      };
+    } catch (_) {}
+  }
+
+  window.sendAgentMessage = async function (e, threadId) {
+    e.preventDefault();
+    const form = e.target;
+    const input = form.querySelector('textarea[name="content"], input[name="content"]');
+    const btn = form.querySelector('button[type="submit"]');
+    const box = document.getElementById("chat-messages");
+    const statusEl = document.getElementById("agent-run-status");
+    const text = (input?.value || "").trim();
+    if (!text || !threadId) return;
+
+    if (input) input.value = "";
+    if (btn) btn.disabled = true;
+    if (box) {
+      const userDiv = document.createElement("div");
+      userDiv.className = "bubble bubble-user";
+      userDiv.textContent = text;
+      box.appendChild(userDiv);
+      box.scrollTop = box.scrollHeight;
+    }
+    if (statusEl) statusEl.textContent = "Agent thinking...";
+
+    try {
+      const resp = await fetch(`/api/v1/ai/threads/${encodeURIComponent(threadId)}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ content: text }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        const msg = data?.error?.message || data?.detail || `HTTP ${resp.status}`;
+        window.showToast("Agent Error", msg, "bad");
+        if (statusEl) statusEl.textContent = msg;
+        return;
+      }
+      if (data.reply && box) {
+        const aiDiv = document.createElement("div");
+        aiDiv.className = "bubble bubble-assistant";
+        aiDiv.textContent = data.reply.content || "";
+        box.appendChild(aiDiv);
+        box.scrollTop = box.scrollHeight;
+      }
+      if (statusEl) statusEl.textContent = `Run ${data.run?.status || "completed"}`;
+    } catch (err) {
+      window.showToast("Chat Failed", String(err), "bad");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+
+  const PRESETS = {
+    openai: { profile: "openai", model: "gpt-4o-mini", base: "" },
+    groq: { profile: "groq", model: "groq/llama-3.3-70b-versatile", base: "" },
+    gemini: { profile: "gemini", model: "gemini/gemini-2.5-flash", base: "" },
+    anthropic: { profile: "anthropic", model: "anthropic/claude-3-5-haiku-latest", base: "" },
+    mistral: { profile: "mistral", model: "mistral/mistral-small-latest", base: "" },
+    deepseek: { profile: "deepseek", model: "deepseek/deepseek-chat", base: "" },
+    ollama: { profile: "ollama", model: "ollama_chat/llama3.2", base: "http://host.docker.internal:11434" },
+    openrouter: { profile: "openrouter", model: "openrouter/openai/gpt-4o-mini", base: "" },
+    custom: { profile: "custom-llm", model: "gpt-4o-mini", base: "https://api.openai.com/v1" },
+  };
+  window.applyProviderPreset = function (provider) {
+    const p = PRESETS[provider] || PRESETS.openai;
+    const f = document.getElementById("llm-config-form");
+    if (!f) return;
+    f.querySelector('[name="name"]').value = p.profile;
+    f.querySelector('[name="model_id"]').value = p.model;
+    f.querySelector('[name="api_base"]').value = p.base;
+  };
+
+  window.runInlineConnectionTest = async function (kind) {
+    const out = document.getElementById(kind === "google" ? "google-test-result" : "llm-test-result");
+    if (out) out.innerHTML = '<span class="muted text-xs">Testing live connection...</span>';
+    try {
+      let resp;
+      if (kind === "google") {
+        resp = await fetch("/api/v1/google/test", { method: "POST", credentials: "same-origin" });
+      } else {
+        const f = document.getElementById("llm-config-form");
+        const payload = {
+          name: f?.querySelector('[name="name"]')?.value || "",
+          model_id: f?.querySelector('[name="model_id"]')?.value || "",
+          api_base: f?.querySelector('[name="api_base"]')?.value || "",
+          api_key: f?.querySelector('[name="api_key"]')?.value || "",
+          params: { provider: f?.querySelector('[name="provider"]')?.value || "openai" },
+        };
+        resp = await fetch("/api/v1/ai/console/models/test", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify(payload),
+        });
+      }
+      const data = await resp.json();
+      if (!out) return;
+      if (data.ok) {
+        out.innerHTML = `<div class="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-ok/30 bg-ok/10 px-3.5 py-2.5 text-[12.5px] text-ok"><span><strong>Connected</strong> · ${escapeHtml(
+          kind === "google" ? data.email || data.calendar_id : `${data.model_id} (${data.reply || "OK"})`,
+        )}</span><span class="font-mono text-[11px]">${data.latency_ms}ms</span></div>`;
+      } else {
+        out.innerHTML = `<div class="mt-2.5 rounded-xl border border-bad/30 bg-bad/10 px-3.5 py-2.5 text-[12.5px] text-bad">${escapeHtml(
+          data.error || "Connection failed",
+        )}</div>`;
+      }
+    } catch (err) {
+      if (out) out.innerHTML = `<div class="mt-2.5 rounded-xl border border-bad/30 bg-bad/10 px-3.5 py-2.5 text-[12.5px] text-bad">${escapeHtml(String(err))}</div>`;
+    }
+  };
+
+  function initCharts() {
+    const canvas = document.getElementById("velocityChart");
+    if (!canvas || typeof window.Chart !== "function") return;
+    const rawLabels = canvas.dataset.labels ? JSON.parse(canvas.dataset.labels) : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const rawValues = canvas.dataset.values ? JSON.parse(canvas.dataset.values) : [18, 26, 42, 31, 38, 22, 34];
+    if (canvas._hgChart) canvas._hgChart.destroy();
+    const isDark = document.documentElement.classList.contains("dark");
+    const gridColor = isDark ? "rgba(148,163,184,0.12)" : "rgba(24,24,27,0.06)";
+    canvas._hgChart = new window.Chart(canvas.getContext("2d"), {
+      type: "line",
+      data: {
+        labels: rawLabels,
+        datasets: [
+          {
+            data: rawValues,
+            borderColor: "#ec4899",
+            backgroundColor: "rgba(236,72,153,0.10)",
+            borderWidth: 2.2,
+            fill: true,
+            stepped: "middle",
+            pointRadius: 3,
+            pointBackgroundColor: "#ec4899",
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { grid: { display: false }, ticks: { color: "#71717a", font: { size: 11 } } },
+          y: { beginAtZero: true, grid: { color: gridColor }, ticks: { color: "#71717a", font: { size: 10 } } },
+        },
+      },
+    });
+  }
+
+  window.submitInlineAiPrompt = async function (e, form) {
+    e.preventDefault();
+    const input = form.querySelector('input[name="prompt"]');
+    const prompt = (input?.value || "").trim();
+    if (!prompt) return;
+    if (input) input.value = "";
+    const out = document.getElementById("inline-ai-reply");
+    if (out) {
+      out.classList.remove("hidden");
+      out.style.display = "block";
+      out.innerHTML = '<span class="text-[12px] text-muted">Asking General Assistant...</span>';
+    }
+    try {
+      const tRes = await fetch("/api/v1/ai/threads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ agent_id: "general_assistant", title: prompt.slice(0, 48) }),
+      });
+      const thread = await tRes.json();
+      const mRes = await fetch(`/api/v1/ai/threads/${thread.id}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ content: prompt }),
+      });
+      const msgData = await mRes.json();
+      const answer = msgData?.reply?.content || msgData?.error?.message || "Opened in AI Studio.";
+      if (out) {
+        out.innerHTML = `<div class="flex items-center justify-between gap-2"><strong class="text-[12px] text-ink">General Assistant</strong><a href="/ai/meeting?thread_id=${encodeURIComponent(thread.id)}" hx-boost="true" class="text-[12px] text-accent font-semibold hover:underline">Open Thread →</a></div><div class="text-[13px] text-ink mt-1 leading-relaxed break-words">${escapeHtml(answer)}</div>`;
+      }
+    } catch (err) {
+      if (out) out.innerHTML = `<span class="text-[12px] text-bad">${escapeHtml(String(err))}</span>`;
+    }
+  };
+
+  // Alpine Component Factories (available cleanly after both SSR and HTMX swaps)
+  window.liveAgentsMonitor = function (initialRuns) {
+    return {
+      runs: Array.isArray(initialRuns) ? initialRuns : [],
+      lastSync: "just now",
+      timer: null,
+      init() {
+        this.timer = setInterval(() => this.refresh(), 4000);
+      },
+      destroy() {
+        if (this.timer) clearInterval(this.timer);
+      },
+      async refresh() {
+        try {
+          const r = await fetch("/api/v1/ai/console/live-runs", { credentials: "same-origin" });
+          if (!r.ok) return;
+          const d = await r.json();
+          this.runs = d.runs || [];
+          this.lastSync = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        } catch (_) {}
+      },
+    };
+  };
+
+  window.aiMeetingRoom = function (config) {
+    const cfg = typeof config === "string" ? { agentId: config } : config || {};
+    return {
+      selectedAgent: cfg.agentId || "general_assistant",
+      threadId: cfg.threadId || null,
+      prompt: "",
+      messages: Array.isArray(cfg.messages) ? cfg.messages : [],
+      sending: false,
+      voiceEnabled: localStorage.getItem("hg-voice-mode") === "1",
+      listening: false,
+      ttsEnabled: true,
+      elapsedSeconds: 0,
+      timer: null,
+      recognition: null,
+      init() {
+        this.timer = setInterval(() => {
+          this.elapsedSeconds += 1;
+        }, 1000);
+      },
+      destroy() {
+        if (this.timer) clearInterval(this.timer);
+        if (this.recognition) {
+          try {
+            this.recognition.stop();
+          } catch (_) {}
+        }
+      },
+      toggleVoiceMode() {
+        this.voiceEnabled = !this.voiceEnabled;
+        localStorage.setItem("hg-voice-mode", this.voiceEnabled ? "1" : "0");
+        if (!this.voiceEnabled && typeof window.speechSynthesis !== "undefined") {
+          window.speechSynthesis.cancel();
+        }
+        window.showToast(
+          this.voiceEnabled ? "Voice / Meeting Mode Enabled" : "Default Chat Mode Active",
+          this.voiceEnabled ? "Microphone input and spoken replies enabled." : "Switched to silent text chat mode.",
+          "ok",
+        );
+      },
+      formattedTime() {
+        const m = String(Math.floor(this.elapsedSeconds / 60)).padStart(2, "0");
+        const s = String(this.elapsedSeconds % 60).padStart(2, "0");
+        return `${m}:${s}`;
+      },
+      selectAgent(agentId) {
+        this.selectedAgent = agentId;
+        this.threadId = null;
+        this.messages = [];
+      },
+      toggleMic() {
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) {
+          window.showToast("Voice Input Unavailable", "Use Chrome or Edge for live browser microphone transcription.", "bad");
+          return;
+        }
+        if (this.listening && this.recognition) {
+          this.recognition.stop();
+          this.listening = false;
+          return;
+        }
+        const rec = new SR();
+        rec.lang = "en-US";
+        rec.interimResults = false;
+        rec.onresult = (ev) => {
+          const text = ev.results?.[0]?.[0]?.transcript || "";
+          if (text) {
+            this.prompt = (this.prompt ? this.prompt + " " : "") + text;
+            this.sendMessage();
+          }
+        };
+        rec.onend = () => {
+          this.listening = false;
+        };
+        this.recognition = rec;
+        this.listening = true;
+        rec.start();
+      },
+      async sendMessage() {
+        const text = (this.prompt || "").trim();
+        if (!text || this.sending) return;
+        this.prompt = "";
+        this.sending = true;
+        this.messages.push({ role: "user", content: text, agent: "You" });
+        try {
+          if (!this.threadId) {
+            const tRes = await fetch("/api/v1/ai/threads", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              credentials: "same-origin",
+              body: JSON.stringify({ agent_id: this.selectedAgent, title: text.slice(0, 48) }),
+            });
+            const tData = await tRes.json();
+            this.threadId = tData.id;
+          }
+          const mRes = await fetch(`/api/v1/ai/threads/${encodeURIComponent(this.threadId)}/messages`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "same-origin",
+            body: JSON.stringify({ content: text }),
+          });
+          const mData = await mRes.json();
+          const reply = mData?.reply?.content || mData?.error?.message || "No response received.";
+          this.messages.push({ role: "assistant", content: reply, agent: this.selectedAgent });
+          if (this.voiceEnabled && this.ttsEnabled && typeof window.speechSynthesis !== "undefined" && mData?.reply?.content) {
+            window.speechSynthesis.cancel();
+            window.speechSynthesis.speak(new SpeechSynthesisUtterance(reply.slice(0, 400)));
+          }
+        } catch (err) {
+          this.messages.push({ role: "assistant", content: String(err), agent: "System" });
+        } finally {
+          this.sending = false;
+        }
+      },
+    };
+  };
+
+  document.addEventListener("DOMContentLoaded", () => {
+    applyDisplay();
+    initCharts();
+    startNotificationsSse();
+  });
+})();

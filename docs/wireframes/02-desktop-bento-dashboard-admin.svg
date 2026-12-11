@@ -1,0 +1,245 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 860" width="1280" height="860" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">
+  <rect width="1280" height="860" fill="#F8FAFC"/>
+  <!-- Title -->
+  <text x="28" y="34" font-size="17" font-weight="700" fill="#0F172A">02 · Desktop Bento Dashboard Wireframe — Admin View (12-Column Asymmetric Grid)</text>
+  <text x="28" y="53" font-size="11.5" fill="#64748B">1440px Desktop Viewport · 256px Sidebar + Sticky 56px Topbar + 12-Col Bento Grid (gap: 16px–20px) · Varied Card Proportions</text>
+
+  <!-- Outer App Frame -->
+  <rect x="28" y="68" width="1224" height="768" rx="14" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Left Sidebar Mini -->
+  <rect x="29" y="69" width="174" height="766" rx="13" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <rect x="44" y="86" width="24" height="24" rx="7" fill="#4F46E5"/>
+  <text x="56" y="102" text-anchor="middle" font-size="10" font-weight="700" fill="#FFFFFF">HG</text>
+  <text x="76" y="101" font-size="12" font-weight="700" fill="#0F172A">Hello Guys</text>
+  <text x="44" y="138" font-size="9.5" font-weight="700" fill="#64748B">WORKSPACE</text>
+  <rect x="40" y="146" width="150" height="26" rx="7" fill="#4F46E5"/>
+  <text x="54" y="163" font-size="10.5" font-weight="600" fill="#FFFFFF">Today &amp; Portal</text>
+  <text x="54" y="188" font-size="10.5" fill="#334155">Follow-ups</text>
+  <rect x="164" y="177" width="20" height="15" rx="7.5" fill="#EEF2FF"/>
+  <text x="174" y="188" text-anchor="middle" font-size="9" font-weight="700" fill="#4F46E5">12</text>
+  <text x="54" y="212" font-size="10.5" fill="#334155">Notifications</text>
+  <text x="54" y="236" font-size="10.5" fill="#334155">AI Agents</text>
+  <text x="54" y="260" font-size="10.5" fill="#334155">Unified Inbox</text>
+  <text x="44" y="294" font-size="9.5" font-weight="700" fill="#64748B">AGENCY OS</text>
+  <text x="54" y="316" font-size="10.5" fill="#334155">CRM Pipeline</text>
+  <text x="54" y="340" font-size="10.5" fill="#334155">Projects (PMS)</text>
+  <text x="54" y="364" font-size="10.5" fill="#334155">CMS &amp; Knowledge</text>
+  <text x="54" y="388" font-size="10.5" fill="#334155">Creative Studio</text>
+  <text x="44" y="422" font-size="9.5" font-weight="700" fill="#64748B">OPERATIONS</text>
+  <text x="54" y="444" font-size="10.5" fill="#334155">Ops, Jobs &amp; Briefs</text>
+  <text x="54" y="468" font-size="10.5" fill="#334155">Channels &amp; Hooks</text>
+  <text x="54" y="492" font-size="10.5" fill="#334155">Google Workspace</text>
+  <text x="54" y="516" font-size="10.5" fill="#334155">Settings</text>
+
+  <!-- Sticky Topbar -->
+  <rect x="203" y="69" width="1048" height="44" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <rect x="220" y="77" width="220" height="28" rx="8" fill="#F1F5F9" stroke="#E2E8F0"/>
+  <text x="234" y="95" font-size="10.5" fill="#64748B">Quick search CRM, tasks... &#8984;K</text>
+  <rect x="1046" y="78" width="72" height="26" rx="7" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="1082" y="95" text-anchor="middle" font-size="10" font-weight="600" fill="#334155">Bell (4)</text>
+  <rect x="1126" y="78" width="32" height="26" rx="7" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="1142" y="95" text-anchor="middle" font-size="10" fill="#D97706">&#9728;</text>
+  <rect x="1166" y="78" width="68" height="26" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="1200" y="95" text-anchor="middle" font-size="10" font-weight="600" fill="#0F172A">SA &#9662;</text>
+
+  <!-- 12-Col Bento Guide Strip -->
+  <text x="220" y="131" font-size="9.5" font-weight="700" fill="#4F46E5" letter-spacing="0.06em">BENTO CANVAS · 12-COLUMN GRID (EACH COL ≈ 80PX)</text>
+
+  <!-- ROW 1: W1 (8 cols) + W2 (4 cols) -->
+  <!-- W1: 8 cols (width 674) -->
+  <rect x="220" y="140" width="674" height="114" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <rect x="234" y="152" width="144" height="18" rx="5" fill="#EEF2FF"/>
+  <text x="242" y="164.5" font-size="9.5" font-weight="700" fill="#4F46E5">W1 · 8 COLS × 1 ROW (P0)</text>
+  <text x="234" y="190" font-size="16" font-weight="700" fill="#0F172A">Good evening, Sanskar</text>
+  <rect x="424" y="175" width="48" height="18" rx="9" fill="#EEF2FF"/>
+  <text x="448" y="187.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#4F46E5">Admin</text>
+  <rect x="480" y="175" width="84" height="18" rx="9" fill="#ECFDF5"/>
+  <text x="522" y="187.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#059669">&#9679; System OK</text>
+  <text x="234" y="210" font-size="11" fill="#64748B">Today&apos;s workspace triage — follow-ups, inbox handoffs, meetings &amp; worker health.</text>
+  <!-- Attention Pills -->
+  <text x="234" y="236" font-size="9.5" font-weight="700" fill="#64748B">NEEDS ATTENTION:</text>
+  <rect x="336" y="222" width="106" height="22" rx="11" fill="#FFF1F2"/>
+  <text x="389" y="236.5" text-anchor="middle" font-size="10" font-weight="600" fill="#E11D48">3 overdue tasks</text>
+  <rect x="450" y="222" width="104" height="22" rx="11" fill="#FEF3C7"/>
+  <text x="502" y="236.5" text-anchor="middle" font-size="10" font-weight="600" fill="#D97706">2 waiting chats</text>
+  <rect x="562" y="222" width="112" height="22" rx="11" fill="#EEF2FF"/>
+  <text x="618" y="236.5" text-anchor="middle" font-size="10" font-weight="600" fill="#4F46E5">4 AI approvals</text>
+  <rect x="682" y="222" width="112" height="22" rx="11" fill="#FFF1F2"/>
+  <text x="738" y="236.5" text-anchor="middle" font-size="10" font-weight="600" fill="#E11D48">1 failed job (24h)</text>
+
+  <!-- W2: 4 cols (width 326) -->
+  <rect x="908" y="140" width="326" height="114" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <rect x="922" y="152" width="136" height="18" rx="5" fill="#F1F5F9"/>
+  <text x="930" y="164.5" font-size="9.5" font-weight="700" fill="#334155">W2 · 4 COLS × 1 ROW (P1)</text>
+  <text x="1220" y="164.5" text-anchor="end" font-size="10" font-weight="600" fill="#64748B">Quick Actions</text>
+  <!-- 3x2 Mini Tiles -->
+  <rect x="922" y="178" width="94" height="30" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="969" y="197" text-anchor="middle" font-size="10" font-weight="600" fill="#0F172A">AI Agents</text>
+  <rect x="1024" y="178" width="94" height="30" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="1071" y="197" text-anchor="middle" font-size="10" font-weight="600" fill="#0F172A">Inbox</text>
+  <rect x="1126" y="178" width="94" height="30" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="1173" y="197" text-anchor="middle" font-size="10" font-weight="600" fill="#0F172A">CRM Deals</text>
+
+  <rect x="922" y="214" width="94" height="30" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="969" y="233" text-anchor="middle" font-size="10" font-weight="600" fill="#0F172A">Projects</text>
+  <rect x="1024" y="214" width="94" height="30" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="1071" y="233" text-anchor="middle" font-size="10" font-weight="600" fill="#0F172A">Channels</text>
+  <rect x="1126" y="214" width="94" height="30" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="1173" y="233" text-anchor="middle" font-size="10" font-weight="600" fill="#0F172A">Google</text>
+
+  <!-- ROW 2: KPI STRIP (3 + 3 + 3 + 3 = 12 cols) -->
+  <!-- W3a -->
+  <rect x="220" y="268" width="243" height="90" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text x="234" y="286" font-size="9.5" font-weight="700" fill="#64748B">W3a · 3 COLS · PENDING FOLLOW-UPS</text>
+  <text x="234" y="324" font-size="24" font-weight="700" fill="#0F172A">12</text>
+  <circle cx="430" cy="316" r="18" fill="none" stroke="#E2E8F0" stroke-width="4"/>
+  <circle cx="430" cy="316" r="18" fill="none" stroke="#059669" stroke-width="4" stroke-dasharray="78 113" transform="rotate(-90 430 316)"/>
+  <text x="430" y="320" text-anchor="middle" font-size="9" font-weight="700" fill="#059669">68%</text>
+  <text x="234" y="344" font-size="10.5" fill="#64748B">3 overdue · 5 due today</text>
+
+  <!-- W3b -->
+  <rect x="477" y="268" width="243" height="90" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text x="491" y="286" font-size="9.5" font-weight="700" fill="#64748B">W3b · 3 COLS · UNREAD ALERTS</text>
+  <text x="491" y="324" font-size="24" font-weight="700" fill="#4F46E5">4</text>
+  <rect x="646" y="304" width="60" height="20" rx="10" fill="#ECFDF5"/>
+  <text x="676" y="317.5" text-anchor="middle" font-size="9" font-weight="700" fill="#059669">&#9679; LIVE SSE</text>
+  <text x="491" y="344" font-size="10.5" fill="#64748B">Real-time notification center &#8594;</text>
+
+  <!-- W3c -->
+  <rect x="734" y="268" width="243" height="90" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text x="748" y="286" font-size="9.5" font-weight="700" fill="#64748B">W3c · 3 COLS · CRM &amp; MEET</text>
+  <text x="748" y="324" font-size="22" font-weight="700" fill="#0F172A">48</text>
+  <text x="780" y="324" font-size="11.5" font-weight="600" fill="#64748B">customers</text>
+  <text x="748" y="344" font-size="10.5" fill="#64748B">3 meetings · Google connected</text>
+
+  <!-- W3d -->
+  <rect x="991" y="268" width="243" height="90" rx="14" fill="#FFFFFF" stroke="#E11D48" stroke-opacity="0.4" stroke-width="1.5"/>
+  <text x="1005" y="286" font-size="9.5" font-weight="700" fill="#64748B">W3d · 3 COLS · WORKERS (ADMIN)</text>
+  <text x="1005" y="324" font-size="22" font-weight="700" fill="#0F172A">142</text>
+  <text x="1050" y="324" font-size="11.5" font-weight="600" fill="#64748B">runs</text>
+  <text x="1005" y="344" font-size="10.5" fill="#E11D48">1 worker online · 1 failed (24h)</text>
+
+  <!-- ROW 3 & 4: W4 (7 cols x 2 rows) + W5 (5 cols x 1 row) + W6 (5 cols x 1 row) -->
+  <!-- W4: 7 cols (width 588) x 2 rows (height 268) -->
+  <rect x="220" y="372" width="588" height="268" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <rect x="234" y="384" width="164" height="18" rx="5" fill="#EEF2FF"/>
+  <text x="242" y="396.5" font-size="9.5" font-weight="700" fill="#4F46E5">W4 · 7 COLS × 2 ROWS (HERO P0)</text>
+  <text x="792" y="397" text-anchor="end" font-size="10.5" font-weight="600" fill="#4F46E5">Open Follow-ups &#8594;</text>
+  <text x="234" y="420" font-size="14" font-weight="700" fill="#0F172A">Follow-up &amp; Task Execution Hub</text>
+
+  <!-- Segmented Progress Bar -->
+  <text x="234" y="440" font-size="10" font-weight="600" fill="#64748B">Execution Progress: 68% complete (26 done · 5 due today · 3 overdue)</text>
+  <rect x="234" y="448" width="558" height="10" rx="5" fill="#F1F5F9"/>
+  <rect x="234" y="448" width="378" height="10" rx="5" fill="#059669"/>
+  <rect x="615" y="448" width="76" height="10" fill="#D97706"/>
+  <rect x="694" y="448" width="44" height="10" fill="#E11D48"/>
+
+  <!-- Quick Add Bar -->
+  <rect x="234" y="468" width="484" height="32" rx="9" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="246" y="488" font-size="10.5" fill="#64748B">e.g. &quot;kal shaam urgent call Ravi for Google Meet demo&quot;</text>
+  <rect x="726" y="468" width="66" height="32" rx="9" fill="#4F46E5"/>
+  <text x="759" y="488" text-anchor="middle" font-size="11" font-weight="600" fill="#FFFFFF">+ Add</text>
+
+  <!-- Pending Items List -->
+  <line x1="220" y1="510" x2="808" y2="510" stroke="#E2E8F0"/>
+  <text x="234" y="532" font-size="11.5" font-weight="600" fill="#0F172A">Call Ravi for Google Meet demo</text>
+  <rect x="424" y="519" width="52" height="16" rx="8" fill="#FFF1F2"/>
+  <text x="450" y="530.5" text-anchor="middle" font-size="9" font-weight="700" fill="#E11D48">overdue</text>
+  <text x="234" y="547" font-size="10" fill="#64748B">Due Today, 10:30 AM · call</text>
+  <rect x="688" y="520" width="56" height="24" rx="7" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="716" y="536" text-anchor="middle" font-size="10" font-weight="600" fill="#059669">Done</text>
+  <rect x="750" y="520" width="42" height="24" rx="7" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="771" y="536" text-anchor="middle" font-size="10" font-weight="600" fill="#334155">+1h</text>
+
+  <line x1="234" y1="556" x2="792" y2="556" stroke="#F1F5F9"/>
+  <text x="234" y="576" font-size="11.5" font-weight="600" fill="#0F172A">Send revised proposal PDF to Acme</text>
+  <rect x="448" y="563" width="46" height="16" rx="8" fill="#FEF3C7"/>
+  <text x="471" y="574.5" text-anchor="middle" font-size="9" font-weight="700" fill="#D97706">urgent</text>
+  <text x="234" y="591" font-size="10" fill="#64748B">Due Today, 4:00 PM · email</text>
+  <rect x="688" y="564" width="56" height="24" rx="7" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="716" y="580" text-anchor="middle" font-size="10" font-weight="600" fill="#059669">Done</text>
+  <rect x="750" y="564" width="42" height="24" rx="7" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="771" y="580" text-anchor="middle" font-size="10" font-weight="600" fill="#334155">+1h</text>
+
+  <line x1="234" y1="600" x2="792" y2="600" stroke="#F1F5F9"/>
+  <text x="234" y="620" font-size="11.5" font-weight="600" fill="#0F172A">Review PMS sprint hours for Q4 launch</text>
+  <text x="234" y="633" font-size="10" fill="#64748B">Due Tomorrow, 11:00 AM · task</text>
+
+  <!-- W5: 5 cols x 1 row (width 412, height 128) -->
+  <rect x="822" y="372" width="412" height="128" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <rect x="836" y="382" width="144" height="17" rx="5" fill="#EEF2FF"/>
+  <text x="844" y="394" font-size="9.5" font-weight="700" fill="#4F46E5">W5 · 5 COLS × 1 ROW (P0)</text>
+  <text x="1220" y="394" text-anchor="end" font-size="10" font-weight="600" fill="#4F46E5">Inbox &#8594;</text>
+  <text x="836" y="414" font-size="13" font-weight="700" fill="#0F172A">Omnichannel Inbox &amp; AI Brief</text>
+  <!-- 3 Queue Chips -->
+  <rect x="836" y="422" width="122" height="24" rx="7" fill="#FEF3C7"/>
+  <text x="897" y="438" text-anchor="middle" font-size="10" font-weight="700" fill="#D97706">2 Waiting Chats</text>
+  <rect x="966" y="422" width="122" height="24" rx="7" fill="#EEF2FF"/>
+  <text x="1027" y="438" text-anchor="middle" font-size="10" font-weight="700" fill="#4F46E5">4 AI Approvals</text>
+  <rect x="1096" y="422" width="124" height="24" rx="7" fill="#ECFDF5"/>
+  <text x="1158" y="438" text-anchor="middle" font-size="10" font-weight="700" fill="#059669">3 Channels Live</text>
+  <!-- Pinned Brief -->
+  <rect x="836" y="454" width="384" height="38" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="846" y="470" font-size="10.5" font-weight="600" fill="#0F172A">Pinned Brief: Q4 Agency Pipeline &amp; Lead Triage</text>
+  <text x="846" y="484" font-size="9.5" fill="#64748B">• 2 high-intent WhatsApp leads need Meet links today.</text>
+
+  <!-- W6: 5 cols x 1 row (width 412, height 126) -->
+  <rect x="822" y="514" width="412" height="126" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <rect x="836" y="524" width="144" height="17" rx="5" fill="#F1F5F9"/>
+  <text x="844" y="536" font-size="9.5" font-weight="700" fill="#334155">W6 · 5 COLS × 1 ROW (P1)</text>
+  <text x="1220" y="536" text-anchor="end" font-size="10" font-weight="600" fill="#4F46E5">CRM &#8594;</text>
+  <text x="836" y="556" font-size="13" font-weight="700" fill="#0F172A">Upcoming Meetings (Google Meet)</text>
+  <text x="836" y="580" font-size="11" font-weight="600" fill="#0F172A">Product Discovery — Ravi (Acme)</text>
+  <text x="836" y="594" font-size="10" fill="#64748B">Today, 3:00 PM IST</text>
+  <rect x="1136" y="572" width="84" height="24" rx="7" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <text x="1178" y="588" text-anchor="middle" font-size="10" font-weight="700" fill="#059669">Join Meet</text>
+  <line x1="836" y1="604" x2="1220" y2="604" stroke="#F1F5F9"/>
+  <text x="836" y="622" font-size="11" font-weight="600" fill="#0F172A">Weekly Delivery Sync</text>
+  <text x="1220" y="622" text-anchor="end" font-size="10" fill="#64748B">Tomorrow, 11:00 AM</text>
+
+  <!-- ROW 5: W7 (7 cols, Admin) + W8 (5 cols) -->
+  <!-- W7: 7 cols x 1 row -->
+  <rect x="220" y="654" width="588" height="162" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <rect x="234" y="666" width="184" height="17" rx="5" fill="#FEF3C7"/>
+  <text x="242" y="678" font-size="9.5" font-weight="700" fill="#D97706">W7 · 7 COLS × 1 ROW (ADMIN ONLY)</text>
+  <rect x="652" y="664" width="76" height="24" rx="7" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="690" y="680" text-anchor="middle" font-size="10" font-weight="600" fill="#0F172A">&#9654; Run Ping</text>
+  <text x="792" y="680" text-anchor="end" font-size="10" font-weight="600" fill="#4F46E5">All jobs &#8594;</text>
+  <text x="234" y="700" font-size="13" font-weight="700" fill="#0F172A">Background Jobs &amp; Worker Telemetry</text>
+  <!-- Ratio bar -->
+  <text x="234" y="718" font-size="10" fill="#64748B">138 success · 1 failed · 3 running · avg 84ms · Redis OK</text>
+  <rect x="234" y="724" width="558" height="8" rx="4" fill="#F1F5F9"/>
+  <rect x="234" y="724" width="510" height="8" rx="4" fill="#059669"/>
+  <rect x="746" y="724" width="18" height="8" fill="#E11D48"/>
+  <rect x="766" y="724" width="26" height="8" rx="4" fill="#4F46E5"/>
+
+  <text x="234" y="754" font-size="11" font-weight="600" fill="#0F172A">sweep_due_followups</text>
+  <text x="372" y="754" font-size="10" fill="#64748B">(default) · Checked 12 pending</text>
+  <text x="716" y="754" font-size="10" fill="#64748B">42ms</text>
+  <rect x="744" y="741" width="48" height="17" rx="8.5" fill="#ECFDF5"/>
+  <text x="768" y="753" text-anchor="middle" font-size="9.5" font-weight="700" fill="#059669">success</text>
+
+  <line x1="234" y1="766" x2="792" y2="766" stroke="#F1F5F9"/>
+  <text x="234" y="788" font-size="11" font-weight="600" fill="#0F172A">sync_cms_knowledge</text>
+  <text x="372" y="788" font-size="10" fill="#E11D48">(rag) · Timeout reaching embedder</text>
+  <text x="716" y="788" font-size="10" fill="#64748B">512ms</text>
+  <rect x="748" y="775" width="44" height="17" rx="8.5" fill="#FFF1F2"/>
+  <text x="770" y="787" text-anchor="middle" font-size="9.5" font-weight="700" fill="#E11D48">failed</text>
+
+  <!-- W8: 5 cols x 1 row -->
+  <rect x="822" y="654" width="412" height="162" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <rect x="836" y="666" width="144" height="17" rx="5" fill="#F1F5F9"/>
+  <text x="844" y="678" font-size="9.5" font-weight="700" fill="#334155">W8 · 5 COLS × 1 ROW (P1)</text>
+  <text x="1142" y="678" text-anchor="end" font-size="10" font-weight="600" fill="#64748B">Read all</text>
+  <text x="1220" y="678" text-anchor="end" font-size="10" font-weight="600" fill="#4F46E5">View all &#8594;</text>
+  <text x="836" y="700" font-size="13" font-weight="700" fill="#0F172A">Live Notifications Feed</text>
+
+  <rect x="836" y="712" width="384" height="40" rx="8" fill="#EEF2FF" opacity="0.5"/>
+  <circle cx="1206" cy="726" r="3.5" fill="#4F46E5"/>
+  <text x="846" y="729" font-size="11" font-weight="600" fill="#0F172A">Follow-up overdue: Call Ravi</text>
+  <text x="846" y="744" font-size="9.5" fill="#64748B">FOLLOWUP · 15m ago</text>
+
+  <text x="846" y="774" font-size="11" font-weight="600" fill="#0F172A">New inbound Meta message from Acme</text>
+  <text x="846" y="789" font-size="9.5" fill="#64748B">CHANNELS · 42m ago</text>
+</svg>

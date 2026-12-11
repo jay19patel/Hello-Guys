@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 780" width="1200" height="780" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">
+  <rect width="1200" height="780" fill="#F8FAFC"/>
+  <text x="32" y="36" font-size="17" font-weight="700" fill="#0F172A">05 · Responsive Layouts — Tablet (6-Col Bento) &amp; Mobile (1-Col Stack + Drawer)</text>
+  <text x="32" y="56" font-size="12" fill="#64748B">Tablet Breakpoint (768px–1023px, md:grid-cols-6) · Mobile Breakpoint (&lt;640px, Priority-Sorted Single Column)</text>
+
+  <!-- LEFT: TABLET WIREFRAME (6-Column Bento) -->
+  <text x="32" y="88" font-size="11" font-weight="700" fill="#4F46E5" letter-spacing="0.06em">A. TABLET LAYOUT (768PX · 6-COLUMN BENTO · COLLAPSED DRAWER NAV)</text>
+  <rect x="32" y="100" width="540" height="650" rx="16" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="2"/>
+
+  <!-- Tablet Topbar -->
+  <rect x="33" y="101" width="538" height="44" rx="14" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <rect x="48" y="111" width="28" height="24" rx="6" fill="#F1F5F9" stroke="#E2E8F0"/>
+  <text x="62" y="127" text-anchor="middle" font-size="11" fill="#0F172A">&#9776;</text>
+  <rect x="86" y="111" width="210" height="24" rx="7" fill="#F1F5F9"/>
+  <text x="98" y="127" font-size="10" fill="#64748B">Quick search... &#8984;K</text>
+  <rect x="444" y="111" width="32" height="24" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="460" y="127" text-anchor="middle" font-size="10" fill="#E11D48">4</text>
+  <rect x="484" y="111" width="28" height="24" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="498" y="127" text-anchor="middle" font-size="10" fill="#D97706">&#9728;</text>
+  <rect x="520" y="111" width="36" height="24" rx="6" fill="#EEF2FF"/>
+  <text x="538" y="127" text-anchor="middle" font-size="9.5" font-weight="700" fill="#4F46E5">SA</text>
+
+  <!-- Tablet Row 1: W1 (6 cols) -->
+  <rect x="48" y="158" width="508" height="80" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="62" y="177" font-size="9.5" font-weight="700" fill="#4F46E5">W1 · 6 COLS (FULL)</text>
+  <text x="62" y="198" font-size="14" font-weight="700" fill="#0F172A">Good evening, Sanskar · Admin</text>
+  <text x="62" y="218" font-size="10.5" fill="#64748B">Needs Attention: [3 overdue] [2 chats] [4 AI approvals] [1 job]</text>
+
+  <!-- Tablet Row 2: W3a-W3d (2x2 of 3 cols each) -->
+  <rect x="48" y="248" width="248" height="64" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="62" y="268" font-size="9" font-weight="700" fill="#64748B">W3a · 3 COLS</text>
+  <text x="62" y="294" font-size="16" font-weight="700" fill="#0F172A">12 Follow-ups (68%)</text>
+
+  <rect x="308" y="248" width="248" height="64" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="322" y="268" font-size="9" font-weight="700" fill="#64748B">W3b · 3 COLS</text>
+  <text x="322" y="294" font-size="16" font-weight="700" fill="#4F46E5">4 Unread (SSE)</text>
+
+  <rect x="48" y="322" width="248" height="64" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="62" y="342" font-size="9" font-weight="700" fill="#64748B">W3c · 3 COLS</text>
+  <text x="62" y="368" font-size="16" font-weight="700" fill="#0F172A">48 Customers · 3 Meet</text>
+
+  <rect x="308" y="322" width="248" height="64" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="322" y="342" font-size="9" font-weight="700" fill="#64748B">W3d · 3 COLS</text>
+  <text x="322" y="368" font-size="16" font-weight="700" fill="#0F172A">142 Runs · 1 Failed</text>
+
+  <!-- Tablet Row 3: W4 (6 cols) -->
+  <rect x="48" y="396" width="508" height="126" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="62" y="416" font-size="9.5" font-weight="700" fill="#4F46E5">W4 · 6 COLS · FOLLOW-UPS + PROGRESS + QUICK-ADD</text>
+  <rect x="62" y="428" width="480" height="8" rx="4" fill="#E2E8F0"/>
+  <rect x="62" y="428" width="320" height="8" rx="4" fill="#059669"/>
+  <rect x="384" y="428" width="60" height="8" fill="#D97706"/>
+  <rect x="62" y="446" width="400" height="28" rx="7" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <rect x="468" y="446" width="74" height="28" rx="7" fill="#4F46E5"/>
+  <text x="505" y="464" text-anchor="middle" font-size="10" font-weight="600" fill="#FFFFFF">+ Add</text>
+  <text x="62" y="496" font-size="11" font-weight="600" fill="#0F172A">Call Ravi for Google Meet demo [overdue]</text>
+  <text x="482" y="496" font-size="10" font-weight="600" fill="#059669">[Done] [+1h]</text>
+
+  <!-- Tablet Row 4: W5 (3 cols) + W6 (3 cols) -->
+  <rect x="48" y="532" width="248" height="106" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="62" y="552" font-size="9.5" font-weight="700" fill="#4F46E5">W5 · 3 COLS</text>
+  <text x="62" y="572" font-size="11.5" font-weight="700" fill="#0F172A">Inbox &amp; AI Brief</text>
+  <text x="62" y="592" font-size="10" fill="#64748B">2 waiting · 4 AI approvals</text>
+  <text x="62" y="612" font-size="10" fill="#64748B">Pinned: Q4 Agency Brief</text>
+
+  <rect x="308" y="532" width="248" height="106" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="322" y="552" font-size="9.5" font-weight="700" fill="#334155">W6 · 3 COLS</text>
+  <text x="322" y="572" font-size="11.5" font-weight="700" fill="#0F172A">Upcoming Meetings</text>
+  <text x="322" y="592" font-size="10" fill="#64748B">Ravi Demo · 3:00 PM</text>
+  <rect x="322" y="604" width="76" height="22" rx="6" fill="#ECFDF5"/>
+  <text x="360" y="619" text-anchor="middle" font-size="9.5" font-weight="700" fill="#059669">Join Meet</text>
+
+  <!-- Tablet Row 5: W7 / W8 + W2 -->
+  <rect x="48" y="648" width="508" height="86" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="62" y="668" font-size="9.5" font-weight="700" fill="#334155">ROW 5–6 · W7 (JOBS) · W8 (NOTIFICATIONS) · W2 (QUICK LAUNCHPAD 3×2)</text>
+  <text x="62" y="690" font-size="10.5" fill="#64748B">Full-width 6-column stack for Telemetry, Alerts &amp; Module Shortcuts</text>
+
+  <!-- RIGHT: MOBILE WIREFRAME + DRAWER -->
+  <text x="610" y="88" font-size="11" font-weight="700" fill="#4F46E5" letter-spacing="0.06em">B. MOBILE STACK (390PX · 1-COL) &amp; C. NAV DRAWER</text>
+
+  <!-- Mobile Phone Frame -->
+  <rect x="610" y="100" width="272" height="650" rx="22" fill="#F8FAFC" stroke="#94A3B8" stroke-width="2"/>
+  <rect x="611" y="101" width="270" height="44" rx="20" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="630" y="128" font-size="12" fill="#0F172A">&#9776;</text>
+  <text x="652" y="128" font-size="12" font-weight="700" fill="#0F172A">Hello Guys</text>
+  <rect x="786" y="113" width="26" height="22" rx="6" fill="#F1F5F9"/>
+  <text x="799" y="128" text-anchor="middle" font-size="10" fill="#334155">&#8984;</text>
+  <rect x="818" y="113" width="24" height="22" rx="6" fill="#FFF1F2"/>
+  <text x="830" y="128" text-anchor="middle" font-size="10" font-weight="700" fill="#E11D48">4</text>
+  <rect x="848" y="113" width="22" height="22" rx="6" fill="#EEF2FF"/>
+  <text x="859" y="128" text-anchor="middle" font-size="9" font-weight="700" fill="#4F46E5">SA</text>
+
+  <!-- Mobile W1 -->
+  <rect x="624" y="156" width="244" height="74" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="636" y="176" font-size="12" font-weight="700" fill="#0F172A">Good evening, Sanskar</text>
+  <text x="636" y="194" font-size="9.5" fill="#E11D48">3 overdue · 2 chats · 4 AI approvals</text>
+  <text x="636" y="214" font-size="9" font-weight="600" fill="#059669">&#9679; System OK · Admin</text>
+
+  <!-- Mobile 2x2 KPIs -->
+  <rect x="624" y="240" width="118" height="58" rx="11" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="634" y="258" font-size="8.5" font-weight="700" fill="#64748B">FOLLOW-UPS</text>
+  <text x="634" y="282" font-size="16" font-weight="700" fill="#0F172A">12 (68%)</text>
+
+  <rect x="750" y="240" width="118" height="58" rx="11" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="760" y="258" font-size="8.5" font-weight="700" fill="#64748B">ALERTS</text>
+  <text x="760" y="282" font-size="16" font-weight="700" fill="#4F46E5">4 Unread</text>
+
+  <rect x="624" y="306" width="118" height="58" rx="11" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="634" y="324" font-size="8.5" font-weight="700" fill="#64748B">CRM</text>
+  <text x="634" y="348" font-size="15" font-weight="700" fill="#0F172A">48 · 3 Meet</text>
+
+  <rect x="750" y="306" width="118" height="58" rx="11" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="760" y="324" font-size="8.5" font-weight="700" fill="#64748B">JOBS</text>
+  <text x="760" y="348" font-size="15" font-weight="700" fill="#0F172A">142 Runs</text>
+
+  <!-- Mobile W4 -->
+  <rect x="624" y="374" width="244" height="148" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="636" y="394" font-size="11" font-weight="700" fill="#0F172A">Follow-ups &amp; Quick-Add</text>
+  <rect x="636" y="404" width="220" height="6" rx="3" fill="#059669"/>
+  <rect x="636" y="418" width="168" height="28" rx="7" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <rect x="810" y="418" width="46" height="28" rx="7" fill="#4F46E5"/>
+  <text x="833" y="436" text-anchor="middle" font-size="9.5" font-weight="600" fill="#FFFFFF">+Add</text>
+  <text x="636" y="468" font-size="10.5" font-weight="600" fill="#0F172A">Call Ravi for Demo</text>
+  <rect x="636" y="478" width="70" height="26" rx="7" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="671" y="495" text-anchor="middle" font-size="9.5" font-weight="600" fill="#059669">Done</text>
+  <rect x="714" y="478" width="54" height="26" rx="7" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="741" y="495" text-anchor="middle" font-size="9.5" font-weight="600" fill="#334155">+1h</text>
+
+  <!-- Mobile W5, W6, W8, W7, W2 -->
+  <rect x="624" y="532" width="244" height="62" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="636" y="554" font-size="11" font-weight="700" fill="#0F172A">W5 · Inbox &amp; AI Brief</text>
+  <text x="636" y="574" font-size="9.5" fill="#64748B">2 waiting · 4 AI approvals · Pinned brief</text>
+
+  <rect x="624" y="604" width="244" height="58" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="636" y="626" font-size="11" font-weight="700" fill="#0F172A">W6 · Upcoming Google Meet</text>
+  <text x="636" y="644" font-size="9.5" fill="#059669">Ravi Demo · 3:00 PM [Join Meet]</text>
+
+  <rect x="624" y="672" width="244" height="62" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="636" y="694" font-size="11" font-weight="700" fill="#0F172A">W8 / W7 / W2 Stack</text>
+  <text x="636" y="714" font-size="9.5" fill="#64748B">Notifications · Jobs (Admin) · 2-col Launchpad</text>
+
+  <!-- Mobile Slide-Over Drawer Preview -->
+  <rect x="908" y="100" width="260" height="650" rx="22" fill="#0F172A" fill-opacity="0.16" stroke="#94A3B8" stroke-width="2"/>
+  <rect x="909" y="101" width="212" height="648" rx="20" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <rect x="926" y="122" width="26" height="26" rx="7" fill="#4F46E5"/>
+  <text x="939" y="139" text-anchor="middle" font-size="10" font-weight="700" fill="#FFFFFF">HG</text>
+  <text x="960" y="139" font-size="12.5" font-weight="700" fill="#0F172A">Hello Guys</text>
+  <text x="1096" y="139" font-size="14" fill="#64748B">&times;</text>
+
+  <text x="926" y="176" font-size="9.5" font-weight="700" fill="#64748B">WORKSPACE</text>
+  <rect x="922" y="186" width="184" height="32" rx="9" fill="#4F46E5"/>
+  <text x="936" y="206" font-size="11.5" font-weight="600" fill="#FFFFFF">Today &amp; Portal</text>
+  <text x="936" y="238" font-size="11.5" fill="#334155">Follow-ups (12)</text>
+  <text x="936" y="266" font-size="11.5" fill="#334155">Notifications (4)</text>
+  <text x="936" y="294" font-size="11.5" fill="#334155">AI Agents</text>
+  <text x="936" y="322" font-size="11.5" fill="#334155">Unified Inbox</text>
+
+  <text x="926" y="362" font-size="9.5" font-weight="700" fill="#64748B">AGENCY OS</text>
+  <text x="936" y="388" font-size="11.5" fill="#334155">CRM Pipeline</text>
+  <text x="936" y="416" font-size="11.5" fill="#334155">Projects (PMS)</text>
+  <text x="936" y="444" font-size="11.5" fill="#334155">CMS &amp; Knowledge</text>
+  <text x="936" y="472" font-size="11.5" fill="#334155">Creative Studio</text>
+
+  <text x="926" y="512" font-size="9.5" font-weight="700" fill="#64748B">OPERATIONS</text>
+  <text x="936" y="538" font-size="11.5" fill="#334155">Ops, Jobs &amp; Briefs</text>
+  <text x="936" y="566" font-size="11.5" fill="#334155">Channels &amp; Webhooks</text>
+  <text x="936" y="594" font-size="11.5" fill="#334155">Google Workspace</text>
+  <text x="936" y="622" font-size="11.5" fill="#334155">Settings</text>
+
+  <line x1="922" y1="676" x2="1106" y2="676" stroke="#E2E8F0"/>
+  <text x="936" y="702" font-size="11.5" font-weight="600" fill="#0F172A">Sanskar (Admin)</text>
+  <text x="936" y="720" font-size="10.5" font-weight="600" fill="#E11D48">Sign out</text>
+</svg>

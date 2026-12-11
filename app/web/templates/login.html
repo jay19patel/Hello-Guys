@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block guest_content %}
+<div class="min-h-[75vh] flex items-center justify-center px-4 py-10">
+  <div class="w-full max-w-md card p-6 sm:p-8 shadow-card">
+    <div class="flex items-center gap-3 mb-6">
+      <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 text-white grid place-items-center font-bold text-sm shadow-sm">HG</div>
+      <div class="min-w-0">
+        <h1 class="text-[20px] font-bold tracking-tight text-ink">Hello Guy AI</h1>
+        <p class="text-[12.5px] text-muted">{% if needs_bootstrap %}Create initial workspace administrator{% else %}Sign in to your unified workspace{% endif %}</p>
+      </div>
+    </div>
+
+    {% if error %}
+    <div class="mb-4 rounded-xl border border-bad/30 bg-bad/10 px-3.5 py-2.5 text-[12.5px] text-bad">{{ error }}</div>
+    {% endif %}
+
+    <form method="post" action="/login" class="space-y-4">
+      <input type="hidden" name="next" value="{{ next_url or '/' }}" />
+      <input type="hidden" name="mode" value="{{ 'bootstrap' if needs_bootstrap else 'login' }}" />
+
+      {% if needs_bootstrap %}
+      <div>
+        <label class="caps block mb-1.5" for="login-full-name">Full Name</label>
+        <input id="login-full-name" class="hg-input" type="text" name="full_name" value="{{ full_name or '' }}" placeholder="Workspace Admin" required />
+      </div>
+      <div>
+        <label class="caps block mb-1.5" for="login-email">Email</label>
+        <input id="login-email" class="hg-input" type="email" name="email" value="{{ email or '' }}" placeholder="admin@helloguys.local" required />
+      </div>
+      {% endif %}
+
+      <div>
+        <label class="caps block mb-1.5" for="login-username">Username</label>
+        <input id="login-username" class="hg-input" type="text" name="username" value="{{ username or '' }}" placeholder="admin" required autofocus />
+      </div>
+
+      <div>
+        <label class="caps block mb-1.5" for="login-password">Password</label>
+        <input id="login-password" class="hg-input" type="password" name="password" placeholder="••••••••" required />
+      </div>
+
+      <button type="submit" class="btn btn-primary w-full justify-center">
+        <span>{% if needs_bootstrap %}Create Admin &amp; Enter{% else %}Sign In{% endif %}</span>
+        <i class="fa-solid fa-arrow-right text-[11px]"></i>
+      </button>
+    </form>
+  </div>
+</div>
+{% endblock %}

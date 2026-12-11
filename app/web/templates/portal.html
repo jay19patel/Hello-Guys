@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% block content %}
+<!-- Top Header -->
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+  <div class="min-w-0">
+    <span class="pill bg-accent-soft text-accent mb-2"><i class="fa-solid fa-sparkles text-[10px]"></i> Hello Guy AI Workspace</span>
+    <h1 class="text-[26px] sm:text-[30px] font-bold tracking-tight text-ink">Good to see you, {{ session.user.full_name or session.user.username }}</h1>
+    <p class="text-[13.5px] text-muted mt-1">Unified SaaS Launchpad across Core Ops, CRM, Projects, CMS, Multi-Agent AI Chat, and Creative Studio.</p>
+  </div>
+  <div class="flex flex-wrap items-center gap-2 shrink-0">
+    <a href="/ai/analytics" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-chart-line text-accent"></i> AI Telemetry</a>
+    <a href="/ai/meeting" hx-boost="true" class="btn btn-primary btn-sm"><i class="fa-solid fa-comments"></i> Open AI Chat</a>
+  </div>
+</div>
+
+<!-- Needs Attention Strip -->
+{% if attention.overdue_followups or attention.today_followups or attention.waiting_chats or attention.meetings_today %}
+<div class="card p-4 bg-subtle/40 flex flex-wrap items-center justify-between gap-3">
+  <div class="flex flex-wrap items-center gap-2 text-[12.5px]">
+    <span class="caps text-[10.5px] mr-1">Needs Attention</span>
+    {% if attention.overdue_followups %}<a href="/follow-ups?status=pending" hx-boost="true" class="pill bg-bad/15 text-bad hover:underline">{{ attention.overdue_followups }} Overdue</a>{% endif %}
+    {% if attention.today_followups %}<a href="/follow-ups?status=pending" hx-boost="true" class="pill bg-warn/15 text-warn hover:underline">{{ attention.today_followups }} Due Today</a>{% endif %}
+    {% if attention.waiting_chats %}<a href="/inbox" hx-boost="true" class="pill bg-accent-soft text-accent hover:underline">{{ attention.waiting_chats }} Waiting Chats</a>{% endif %}
+    {% if attention.meetings_today %}<a href="/crm?tab=meetings" hx-boost="true" class="pill bg-ok/15 text-ok hover:underline">{{ attention.meetings_today }} Meetings Today</a>{% endif %}
+  </div>
+  <a href="/core/today" hx-boost="true" class="text-[12.5px] font-semibold text-accent hover:underline shrink-0">Open My Day →</a>
+</div>
+{% endif %}
+
+<!-- Hero Bento Row: AI Orb Assistant + Spotlight Upcoming + Onboarding Clients -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+  <!-- Glowing AI Assistant Orb Card -->
+  <div class="lg:col-span-5 card p-6 flex flex-col justify-between gap-5 relative overflow-hidden">
+    <div class="flex flex-col items-center text-center pt-2">
+      <div class="ai-orb mb-4"></div>
+      <div class="text-[18px] font-bold tracking-tight text-ink">Welcome back, {{ (session.user.full_name or session.user.username).split(' ')[0] }}</div>
+      <p class="text-[12.5px] text-muted mt-1">Ask General Assistant anything or jump straight into a multi-agent workflow.</p>
+      <div class="flex flex-wrap justify-center gap-2 mt-4">
+        <a href="/crm?tab=customers" hx-boost="true" class="btn btn-ghost btn-sm text-[12px]"><i class="fa-regular fa-user text-accent"></i> Customers</a>
+        <a href="/core" hx-boost="true" class="btn btn-ghost btn-sm text-[12px]"><i class="fa-solid fa-chart-column text-accent"></i> Analytics</a>
+        <a href="/ai/meeting" hx-boost="true" class="btn btn-ghost btn-sm text-[12px]"><i class="fa-solid fa-robot text-accent"></i> AI Chat</a>
+      </div>
+    </div>
+
+    <form onsubmit="submitInlineAiPrompt(event, this)" class="bg-subtle/70 border border-line rounded-2xl p-2 flex items-center gap-2">
+      <input type="text" name="prompt" placeholder="Ask me anything (e.g. summarize open deals)…" class="flex-1 min-w-0 bg-transparent px-2.5 py-1.5 text-[13px] text-ink placeholder:text-muted focus:outline-none" />
+      <button type="submit" class="btn btn-primary btn-sm shrink-0"><i class="fa-solid fa-paper-plane text-[11px]"></i> Ask</button>
+    </form>
+    <div id="inline-ai-reply" class="hidden rounded-xl border border-line bg-subtle/60 p-3.5 text-[13px]"></div>
+  </div>
+
+  <!-- Spotlight: Future Events & Meetings -->
+  <div class="lg:col-span-4 card p-5 flex flex-col gap-4 min-w-0">
+    <div class="flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <span class="caps">Schedule</span>
+        <h2 class="text-[16px] font-semibold text-ink truncate">Future Events</h2>
+      </div>
+      <a href="/crm?tab=meetings" hx-boost="true" class="text-[12px] font-semibold text-accent hover:underline shrink-0">View all ↗</a>
+    </div>
+
+    <div class="space-y-3 flex-1">
+      {% for m in upcoming_meetings %}
+      <div class="rounded-xl border p-3.5 transition-colors {% if loop.first %}bg-amber-400/20 border-amber-400/50 dark:bg-amber-500/15 dark:border-amber-500/30{% else %}bg-subtle/60 border-line{% endif %}">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-[13.5px] font-semibold text-ink truncate">{{ m.title }}</div>
+            <div class="text-[12px] text-muted truncate mt-0.5">{{ m.customer_name or m.organizer_email or 'Workspace sync' }}</div>
+          </div>
+          <span class="pill shrink-0 {% if loop.first %}bg-amber-500/20 text-amber-800 dark:text-amber-300{% else %}bg-surface text-muted border border-line{% endif %}">{{ m.status|title }}</span>
+        </div>
+        <div class="flex items-center justify-between gap-2 mt-3 text-[11.5px] text-muted">
+          <span class="truncate"><i class="fa-regular fa-clock mr-1"></i> {{ m.starts_at.strftime('%b %d, %H:%M') if m.starts_at else 'Scheduled' }}</span>
+          {% if m.meet_link %}<a href="{{ m.meet_link }}" target="_blank" rel="noopener" class="text-accent font-semibold hover:underline shrink-0">Join Meet</a>{% endif %}
+        </div>
+      </div>
+      {% else %}
+      <div class="rounded-xl border border-dashed border-line p-6 text-center text-[13px] text-muted">No upcoming meetings scheduled. <a href="/crm?tab=meetings" hx-boost="true" class="text-accent underline">Schedule one</a>.</div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Onboarding / Active Customers -->
+  <div class="lg:col-span-3 card p-5 flex flex-col gap-4 min-w-0">
+    <div class="flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <span class="caps">CRM</span>
+        <h2 class="text-[16px] font-semibold text-ink truncate">Recent Contacts</h2>
+      </div>
+      <a href="/crm?tab=customers" hx-boost="true" class="text-[12px] font-semibold text-accent hover:underline shrink-0">CRM ↗</a>
+    </div>
+
+    <div class="space-y-2.5 flex-1">
+      {% for c in recent_customers %}
+      <a href="/crm?tab=customers" hx-boost="true" class="block rounded-xl border border-line bg-subtle/40 hover:bg-subtle p-3 transition-colors min-w-0">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-8 h-8 rounded-full bg-accent-soft text-accent font-bold text-[12px] grid place-items-center shrink-0">{{ (c.name or 'C')[:2]|upper }}</div>
+          <div class="min-w-0 flex-1">
+            <div class="text-[13px] font-semibold text-ink truncate">{{ c.name }}</div>
+            <div class="text-[11.5px] text-muted truncate">{{ c.job_title or c.company or c.email or 'Customer' }}</div>
+          </div>
+        </div>
+        <div class="mt-2 flex items-center justify-between gap-2 text-[11px]">
+          <span class="pill bg-surface border border-line text-muted">{{ (c.lifecycle_stage or 'lead')|upper }}</span>
+          <span class="text-muted truncate">{{ c.country or c.industry or 'Global' }}</span>
+        </div>
+      </a>
+      {% else %}
+      <div class="text-[13px] text-muted py-6 text-center">No customer contacts yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<!-- Module Launchpad Grid -->
+<div>
+  <div class="flex items-center justify-between mb-3">
+    <span class="caps">All Workspace Applications</span>
+    <span class="text-[12px] text-muted">{{ crm_count }} open CRM opportunities · Google {{ 'Connected' if google_connected else 'Not connected' }}</span>
+  </div>
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <a href="/core/today" hx-boost="true" class="card lift p-4 flex items-start gap-3.5 min-w-0">
+      <div class="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 grid place-items-center shrink-0"><i class="fa-solid fa-sun"></i></div>
+      <div class="min-w-0">
+        <div class="text-[14px] font-semibold text-ink truncate">Core &amp; My Day</div>
+        <div class="text-[12px] text-muted mt-0.5 line-clamp-2">Follow-ups, daily briefing, notifications, analytics overview.</div>
+      </div>
+    </a>
+    <a href="/crm" hx-boost="true" class="card lift p-4 flex items-start gap-3.5 min-w-0">
+      <div class="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-600 grid place-items-center shrink-0"><i class="fa-solid fa-handshake"></i></div>
+      <div class="min-w-0">
+        <div class="text-[14px] font-semibold text-ink truncate">CRM Pipeline</div>
+        <div class="text-[12px] text-muted mt-0.5 line-clamp-2">Customers, lifecycle stages, deals, invoices &amp; Meet sync.</div>
+      </div>
+    </a>
+    <a href="/pms" hx-boost="true" class="card lift p-4 flex items-start gap-3.5 min-w-0">
+      <div class="w-10 h-10 rounded-xl bg-indigo-500/15 text-indigo-600 grid place-items-center shrink-0"><i class="fa-solid fa-diagram-project"></i></div>
+      <div class="min-w-0">
+        <div class="text-[14px] font-semibold text-ink truncate">Projects &amp; Timeline</div>
+        <div class="text-[12px] text-muted mt-0.5 line-clamp-2">Kanban milestones, delivery Gantt chart, health tracking.</div>
+      </div>
+    </a>
+    <a href="/agents" hx-boost="true" class="card lift p-4 flex items-start gap-3.5 min-w-0">
+      <div class="w-10 h-10 rounded-xl bg-violet-500/15 text-violet-600 grid place-items-center shrink-0"><i class="fa-solid fa-robot"></i></div>
+      <div class="min-w-0">
+        <div class="text-[14px] font-semibold text-ink truncate">AI Agents &amp; Live Monitor</div>
+        <div class="text-[12px] text-muted mt-0.5 line-clamp-2">Default multi-agent chat, live runs telemetry, optional voice mode.</div>
+      </div>
+    </a>
+    <a href="/studio" hx-boost="true" class="card lift p-4 flex items-start gap-3.5 min-w-0">
+      <div class="w-10 h-10 rounded-xl bg-fuchsia-500/15 text-fuchsia-600 grid place-items-center shrink-0"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+      <div class="min-w-0">
+        <div class="text-[14px] font-semibold text-ink truncate">Creative Studio</div>
+        <div class="text-[12px] text-muted mt-0.5 line-clamp-2">Content ideas, scripts, video/image/PDF assets &amp; approvals.</div>
+      </div>
+    </a>
+    <a href="/cms" hx-boost="true" class="card lift p-4 flex items-start gap-3.5 min-w-0">
+      <div class="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-600 grid place-items-center shrink-0"><i class="fa-solid fa-globe"></i></div>
+      <div class="min-w-0">
+        <div class="text-[14px] font-semibold text-ink truncate">Website CMS</div>
+        <div class="text-[12px] text-muted mt-0.5 line-clamp-2">Solutions, FAQs, case studies, posts &amp; AI knowledge sync.</div>
+      </div>
+    </a>
+    <a href="/channels" hx-boost="true" class="card lift p-4 flex items-start gap-3.5 min-w-0">
+      <div class="w-10 h-10 rounded-xl bg-green-500/15 text-green-600 grid place-items-center shrink-0"><i class="fa-brands fa-whatsapp"></i></div>
+      <div class="min-w-0">
+        <div class="text-[14px] font-semibold text-ink truncate">Omnichannel Inbox</div>
+        <div class="text-[12px] text-muted mt-0.5 line-clamp-2">WhatsApp, Telegram, web widget, and escalation queues.</div>
+      </div>
+    </a>
+    <a href="/google" hx-boost="true" class="card lift p-4 flex items-start gap-3.5 min-w-0">
+      <div class="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-600 grid place-items-center shrink-0"><i class="fa-brands fa-google"></i></div>
+      <div class="min-w-0">
+        <div class="text-[14px] font-semibold text-ink truncate">Google Workspace</div>
+        <div class="text-[12px] text-muted mt-0.5 line-clamp-2">OAuth2 sync, Calendar events, Sheets &amp; Docs automations.</div>
+      </div>
+    </a>
+  </div>
+</div>
+{% endblock %}

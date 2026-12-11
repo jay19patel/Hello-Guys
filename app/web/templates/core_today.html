@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+  <div class="min-w-0">
+    <span class="caps">Core · Daily Focus</span>
+    <h1 class="text-[26px] font-bold tracking-tight text-ink">My Day</h1>
+    <p class="text-[13.5px] text-muted mt-0.5">{{ today_label }} · Prioritize urgent follow-ups, today's meetings, and pending actions.</p>
+  </div>
+  <div class="flex items-center gap-2 shrink-0">
+    <a href="/core" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-chart-column"></i> Overview</a>
+    <a href="/follow-ups" hx-boost="true" class="btn btn-primary btn-sm"><i class="fa-regular fa-circle-check"></i> All Follow-ups</a>
+  </div>
+</div>
+
+<!-- Quick Add Follow-up -->
+<form hx-post="/web/follow-ups/quick-add" hx-target="#app-main" class="card p-3.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+  <input type="hidden" name="return_to" value="/core/today" />
+  <div class="flex items-center gap-2.5 flex-1 min-w-0">
+    <i class="fa-solid fa-bolt text-accent ml-1 shrink-0"></i>
+    <input type="text" name="text" required placeholder="Quick add task… e.g. Call Priya tomorrow 11am !high" class="flex-1 min-w-0 bg-transparent text-[13.5px] text-ink placeholder:text-muted focus:outline-none" />
+  </div>
+  <button type="submit" class="btn btn-primary btn-sm shrink-0">Add to My Day</button>
+</form>
+
+<!-- Summary Strip -->
+<div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+  <div class="card p-4 min-w-0">
+    <div class="caps">Pending</div>
+    <div class="text-[24px] font-bold tabular-nums text-ink mt-1">{{ fu_stats.pending or 0 }}</div>
+  </div>
+  <div class="card p-4 min-w-0">
+    <div class="caps">Due Today</div>
+    <div class="text-[24px] font-bold tabular-nums text-accent mt-1">{{ fu_stats.due_today or 0 }}</div>
+  </div>
+  <div class="card p-4 min-w-0">
+    <div class="caps">Overdue</div>
+    <div class="text-[24px] font-bold tabular-nums text-bad mt-1">{{ fu_stats.overdue or 0 }}</div>
+  </div>
+  <div class="card p-4 min-w-0">
+    <div class="caps">Unread Alerts</div>
+    <div class="text-[24px] font-bold tabular-nums text-ink mt-1">{{ session.unread_count or 0 }}</div>
+  </div>
+</div>
+
+<!-- Two-column workspace -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+  <div class="lg:col-span-7 card p-5 min-w-0">
+    <div class="flex items-center justify-between gap-2 mb-4">
+      <h2 class="text-[16px] font-semibold text-ink">Action Queue</h2>
+      <a href="/follow-ups" hx-boost="true" class="text-[12px] font-semibold text-accent hover:underline">Manage all →</a>
+    </div>
+    <div class="divide-y divide-line">
+      {% for fu in followups %}
+      <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-[13.5px] font-semibold text-ink truncate">{{ fu.title }}</span>
+            <span class="pill shrink-0 {% if fu.priority in ('urgent', 'high') %}bg-bad/15 text-bad{% else %}bg-subtle text-muted{% endif %}">{{ fu.priority|upper }}</span>
+          </div>
+          {% if fu.note %}<p class="text-[12px] text-muted mt-0.5 truncate">{{ fu.note }}</p>{% endif %}
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button type="button" hx-post="/web/follow-ups/{{ fu.id }}/action?action=snooze&return_to=/core/today" hx-target="#app-main" class="btn btn-ghost btn-sm">+1h</button>
+          <button type="button" hx-post="/web/follow-ups/{{ fu.id }}/action?action=done&return_to=/core/today" hx-target="#app-main" class="btn btn-primary btn-sm">Done</button>
+        </div>
+      </div>
+      {% else %}
+      <div class="py-8 text-center text-[13px] text-muted">Zero pending follow-ups for today. Nice work.</div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="lg:col-span-5 stack min-w-0">
+    <div class="card p-5 min-w-0">
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <h2 class="text-[16px] font-semibold text-ink">Meetings</h2>
+        <a href="/crm?tab=meetings" hx-boost="true" class="text-[12px] font-semibold text-accent hover:underline">Calendar →</a>
+      </div>
+      <div class="divide-y divide-line">
+        {% for m in meetings %}
+        <div class="py-2.5 flex items-center justify-between gap-3 min-w-0">
+          <div class="min-w-0 flex-1">
+            <div class="text-[13px] font-semibold text-ink truncate">{{ m.title }}</div>
+            <div class="text-[11.5px] text-muted truncate">{{ m.starts_at.strftime('%b %d, %H:%M') if m.starts_at else 'Unscheduled' }}</div>
+          </div>
+          {% if m.meet_link %}<a href="{{ m.meet_link }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm shrink-0">Join</a>{% endif %}
+        </div>
+        {% else %}
+        <div class="py-4 text-[13px] text-muted">No meetings on your agenda.</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    {% if featured_brief %}
+    <div class="card p-5 min-w-0">
+      <div class="caps mb-1">Pinned Brief</div>
+      <h3 class="text-[14.5px] font-semibold text-ink truncate">{{ featured_brief.title }}</h3>
+      <p class="text-[12.5px] text-muted mt-1 leading-relaxed break-words">{{ featured_brief.content or featured_brief.summary }}</p>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

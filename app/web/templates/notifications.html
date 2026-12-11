@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+  <div class="min-w-0">
+    <span class="caps">Core · Notification Center</span>
+    <h1 class="text-[26px] font-bold tracking-tight text-ink">Notification Center</h1>
+    <p class="text-[13.5px] text-muted mt-0.5">Real-time system alerts, follow-up reminders, CRM updates, and AI events across every module.</p>
+  </div>
+  <div class="flex flex-wrap items-center gap-2 shrink-0">
+    <a href="/api/v1/notifications/export" target="_blank" class="btn btn-ghost btn-sm">
+      <i class="fa-solid fa-download text-[11px]"></i> Export CSV
+    </a>
+    <button type="button" hx-post="/web/notifications/read-all?return_to=/notifications" hx-target="#app-main" class="btn btn-primary btn-sm">
+      <i class="fa-solid fa-check-double text-[11px]"></i> Mark All Read
+    </button>
+  </div>
+</div>
+
+<!-- Search & Filters (Django core/notifications.html style) -->
+<form hx-get="/notifications" hx-target="#app-main" class="card p-3.5 flex flex-wrap items-center gap-3">
+  <div class="relative flex-1 min-w-[200px]">
+    <i class="fa-solid fa-magnifying-glass text-muted text-[12px] absolute left-3 top-1/2 -translate-y-1/2"></i>
+    <input type="search" name="q" value="{{ q or '' }}" placeholder="Search notifications…" class="hg-input pl-9" />
+  </div>
+  <select name="state" class="hg-select w-auto min-w-[130px]">
+    <option value="all" {% if state == 'all' or not state %}selected{% endif %}>All States</option>
+    <option value="unread" {% if state == 'unread' %}selected{% endif %}>Unread Only</option>
+  </select>
+  <select name="category" class="hg-select w-auto min-w-[150px]">
+    <option value="" {% if not category %}selected{% endif %}>All Categories</option>
+    {% for cat in ['follow_up', 'crm', 'pms', 'channels', 'ai', 'general'] %}
+    <option value="{{ cat }}" {% if category == cat %}selected{% endif %}>{{ cat|replace('_', ' ')|title }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit" class="btn btn-ghost btn-sm">Apply</button>
+  {% if q or category or state == 'unread' %}
+  <a href="/notifications" hx-boost="true" class="text-[12px] text-muted hover:text-ink underline">Reset</a>
+  {% endif %}
+</form>
+
+<!-- Notifications Table (responsive overflow-x-auto + min-w-0) -->
+<div class="card overflow-hidden">
+  <div class="overflow-x-auto">
+    <table class="w-full text-left border-collapse">
+      <thead class="table-head border-b border-line">
+        <tr>
+          <th class="px-4 py-3">Notification</th>
+          <th class="px-4 py-3">Category</th>
+          <th class="px-4 py-3">Status</th>
+          <th class="px-4 py-3">Time</th>
+          <th class="px-4 py-3 text-right">Action</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-line text-[13px]">
+        {% for item in items %}
+        <tr class="hover:bg-subtle/40 transition-colors {% if not item.is_read %}bg-accent/[0.03]{% endif %}">
+          <td class="px-4 py-3.5 max-w-md">
+            <div class="font-semibold text-ink truncate">
+              {% if item.url %}<a href="{{ item.url }}" hx-boost="true" class="hover:text-accent">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}
+            </div>
+            {% if item.body %}<div class="text-[12px] text-muted mt-0.5 line-clamp-2 break-words">{{ item.body }}</div>{% endif %}
+          </td>
+          <td class="px-4 py-3.5 whitespace-nowrap">
+            <span class="pill bg-subtle text-muted">{{ item.category or 'general' }}</span>
+          </td>
+          <td class="px-4 py-3.5 whitespace-nowrap">
+            {% if item.is_read %}
+            <span class="pill bg-subtle text-muted">Read</span>
+            {% else %}
+            <span class="pill bg-accent-soft text-accent">Unread</span>
+            {% endif %}
+          </td>
+          <td class="px-4 py-3.5 whitespace-nowrap text-[12px] text-muted tabular-nums">
+            {{ item.created_at.strftime('%d %b, %H:%M') if item.created_at else '' }}
+          </td>
+          <td class="px-4 py-3.5 whitespace-nowrap text-right">
+            {% if not item.is_read %}
+            <button type="button" hx-post="/web/notifications/{{ item.id }}/read?return_to=/notifications" hx-target="#app-main" class="btn btn-ghost btn-sm">Mark read</button>
+            {% else %}
+            <span class="text-[12px] text-muted">—</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="5" class="px-4 py-12 text-center text-[13.5px] text-muted">
+            No notifications match your current filters.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

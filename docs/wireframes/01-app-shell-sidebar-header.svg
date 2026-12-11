@@ -1,0 +1,233 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" width="1200" height="760" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">
+  <rect width="1200" height="760" fill="#F8FAFC"/>
+  <!-- Title Header -->
+  <text x="32" y="38" font-size="18" font-weight="700" fill="#0F172A">01 · Application Shell, Sidebar Modes &amp; Header Overlays</text>
+  <text x="32" y="58" font-size="12" fill="#64748B">Expanded Sidebar (256px) · Collapsed Icon-Rail (72px) · Sticky Topbar (56px) · Global Cmd+K Modal &amp; Popovers</text>
+
+  <!-- SECTION A: EXPANDED SIDEBAR (256px) -->
+  <text x="32" y="92" font-size="11" font-weight="700" fill="#4F46E5" letter-spacing="0.06em">A. EXPANDED SIDEBAR (256PX)</text>
+  <rect x="32" y="104" width="244" height="620" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <!-- Brand -->
+  <rect x="48" y="122" width="32" height="32" rx="9" fill="#4F46E5"/>
+  <text x="64" y="143" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">HG</text>
+  <text x="90" y="135" font-size="13" font-weight="700" fill="#0F172A">Hello Guys</text>
+  <circle cx="94" cy="148" r="3" fill="#059669"/>
+  <text x="102" y="152" font-size="10" fill="#64748B">FastAPI · SQLite</text>
+  <!-- Collapse Btn -->
+  <rect x="234" y="125" width="26" height="26" rx="7" fill="#F1F5F9" stroke="#E2E8F0"/>
+  <text x="247" y="142" text-anchor="middle" font-size="12" fill="#334155">&laquo;</text>
+
+  <!-- Group 1: Workspace -->
+  <text x="52" y="182" font-size="10" font-weight="700" fill="#64748B" letter-spacing="0.06em">WORKSPACE</text>
+  <rect x="46" y="192" width="216" height="34" rx="9" fill="#4F46E5"/>
+  <circle cx="63" cy="209" r="5" fill="#FFFFFF" opacity="0.9"/>
+  <text x="78" y="213" font-size="12" font-weight="600" fill="#FFFFFF">Today &amp; Portal</text>
+
+  <rect x="46" y="230" width="216" height="32" rx="9" fill="#FFFFFF"/>
+  <circle cx="63" cy="246" r="5" fill="#64748B" opacity="0.6"/>
+  <text x="78" y="250" font-size="12" font-weight="500" fill="#334155">Follow-ups</text>
+  <rect x="226" y="237" width="26" height="18" rx="9" fill="#EEF2FF"/>
+  <text x="239" y="250" text-anchor="middle" font-size="10" font-weight="700" fill="#4F46E5">12</text>
+
+  <rect x="46" y="264" width="216" height="32" rx="9" fill="#FFFFFF"/>
+  <circle cx="63" cy="280" r="5" fill="#64748B" opacity="0.6"/>
+  <text x="78" y="284" font-size="12" font-weight="500" fill="#334155">Notifications</text>
+  <rect x="230" y="271" width="22" height="18" rx="9" fill="#EEF2FF"/>
+  <text x="241" y="284" text-anchor="middle" font-size="10" font-weight="700" fill="#4F46E5">4</text>
+
+  <circle cx="63" cy="314" r="5" fill="#64748B" opacity="0.6"/>
+  <text x="78" y="318" font-size="12" font-weight="500" fill="#334155">AI Agents</text>
+  <circle cx="63" cy="346" r="5" fill="#64748B" opacity="0.6"/>
+  <text x="78" y="350" font-size="12" font-weight="500" fill="#334155">Unified Inbox</text>
+
+  <!-- Group 2: Agency OS -->
+  <text x="52" y="384" font-size="10" font-weight="700" fill="#64748B" letter-spacing="0.06em">AGENCY OS</text>
+  <circle cx="63" cy="406" r="5" fill="#64748B" opacity="0.6"/>
+  <text x="78" y="410" font-size="12" font-weight="500" fill="#334155">CRM Pipeline</text>
+  <circle cx="63" cy="438" r="5" fill="#64748B" opacity="0.6"/>
+  <text x="78" y="442" font-size="12" font-weight="500" fill="#334155">Projects (PMS)</text>
+  <circle cx="63" cy="470" r="5" fill="#64748B" opacity="0.6"/>
+  <text x="78" y="474" font-size="12" font-weight="500" fill="#334155">CMS &amp; Knowledge</text>
+  <circle cx="63" cy="502" r="5" fill="#64748B" opacity="0.6"/>
+  <text x="78" y="506" font-size="12" font-weight="500" fill="#334155">Creative Studio</text>
+
+  <!-- Group 3: Operations -->
+  <text x="52" y="540" font-size="10" font-weight="700" fill="#64748B" letter-spacing="0.06em">OPERATIONS</text>
+  <circle cx="63" cy="562" r="5" fill="#64748B" opacity="0.6"/>
+  <text x="78" y="566" font-size="12" font-weight="500" fill="#334155">Ops, Jobs &amp; Briefs</text>
+  <circle cx="63" cy="594" r="5" fill="#64748B" opacity="0.6"/>
+  <text x="78" y="598" font-size="12" font-weight="500" fill="#334155">Channels &amp; Webhooks</text>
+  <circle cx="63" cy="626" r="5" fill="#64748B" opacity="0.6"/>
+  <text x="78" y="630" font-size="12" font-weight="500" fill="#334155">Google Workspace</text>
+  <circle cx="63" cy="658" r="5" fill="#64748B" opacity="0.6"/>
+  <text x="78" y="662" font-size="12" font-weight="500" fill="#334155">Settings</text>
+
+  <!-- Footer User Strip -->
+  <line x1="46" y1="676" x2="262" y2="676" stroke="#E2E8F0"/>
+  <circle cx="64" cy="700" r="14" fill="#EEF2FF" stroke="#C7D2FE"/>
+  <text x="64" y="704" text-anchor="middle" font-size="10" font-weight="700" fill="#4F46E5">SA</text>
+  <text x="86" y="697" font-size="11.5" font-weight="600" fill="#0F172A">Sanskar</text>
+  <text x="86" y="711" font-size="10" fill="#64748B">Admin</text>
+  <rect x="234" y="688" width="24" height="24" rx="6" fill="#F1F5F9"/>
+  <text x="246" y="704" text-anchor="middle" font-size="10" fill="#64748B">&#x21AA;</text>
+
+  <!-- SECTION B: COLLAPSED RAIL (72px) -->
+  <text x="296" y="92" font-size="11" font-weight="700" fill="#4F46E5" letter-spacing="0.06em">B. COLLAPSED (72PX)</text>
+  <rect x="308" y="104" width="72" height="620" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <rect x="328" y="122" width="32" height="32" rx="9" fill="#4F46E5"/>
+  <text x="344" y="143" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">HG</text>
+  <rect x="332" y="164" width="24" height="20" rx="6" fill="#F1F5F9" stroke="#E2E8F0"/>
+  <text x="344" y="178" text-anchor="middle" font-size="11" fill="#334155">&raquo;</text>
+
+  <!-- Rail Icons -->
+  <rect x="326" y="198" width="36" height="36" rx="10" fill="#4F46E5"/>
+  <circle cx="344" cy="216" r="6" fill="#FFFFFF"/>
+  <rect x="326" y="242" width="36" height="36" rx="10" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <circle cx="344" cy="260" r="6" fill="#64748B"/>
+  <circle cx="356" cy="249" r="4" fill="#D97706"/>
+  <!-- Tooltip callout (neatly positioned inside clear gap) -->
+  <rect x="386" y="248" width="88" height="24" rx="6" fill="#0F172A"/>
+  <text x="430" y="264" text-anchor="middle" font-size="9.5" font-weight="600" fill="#FFFFFF">Follow-ups (12)</text>
+
+  <rect x="326" y="286" width="36" height="36" rx="10" fill="#F8FAFC"/>
+  <circle cx="344" cy="304" r="6" fill="#64748B"/>
+  <circle cx="356" cy="293" r="4" fill="#E11D48"/>
+
+  <line x1="326" y1="340" x2="362" y2="340" stroke="#E2E8F0"/>
+  <rect x="326" y="356" width="36" height="36" rx="10" fill="#F8FAFC"/>
+  <circle cx="344" cy="374" r="6" fill="#64748B"/>
+  <rect x="326" y="400" width="36" height="36" rx="10" fill="#F8FAFC"/>
+  <circle cx="344" cy="418" r="6" fill="#64748B"/>
+
+  <line x1="326" y1="454" x2="362" y2="454" stroke="#E2E8F0"/>
+  <rect x="326" y="470" width="36" height="36" rx="10" fill="#F8FAFC"/>
+  <circle cx="344" cy="488" r="6" fill="#64748B"/>
+  <rect x="326" y="514" width="36" height="36" rx="10" fill="#F8FAFC"/>
+  <circle cx="344" cy="532" r="6" fill="#64748B"/>
+
+  <line x1="326" y1="676" x2="362" y2="676" stroke="#E2E8F0"/>
+  <circle cx="344" cy="700" r="14" fill="#EEF2FF" stroke="#C7D2FE"/>
+  <text x="344" y="704" text-anchor="middle" font-size="10" font-weight="700" fill="#4F46E5">SA</text>
+
+  <!-- SECTION C: STICKY TOPBAR (56px) -->
+  <text x="486" y="92" font-size="11" font-weight="700" fill="#4F46E5" letter-spacing="0.06em">C. STICKY HEADER / TOPBAR (56PX)</text>
+  <rect x="486" y="104" width="682" height="58" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <!-- Search trigger -->
+  <rect x="502" y="116" width="236" height="34" rx="10" fill="#F1F5F9" stroke="#E2E8F0"/>
+  <circle cx="518" cy="133" r="5" fill="none" stroke="#64748B" stroke-width="1.5"/>
+  <text x="532" y="137" font-size="11" fill="#64748B">Search CRM, tasks...</text>
+  <rect x="702" y="123" width="26" height="20" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="715" y="137" text-anchor="middle" font-size="9.5" font-weight="700" fill="#475569">&#8984;K</text>
+
+  <!-- Topbar right controls -->
+  <rect x="774" y="118" width="106" height="30" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="812" y="137" text-anchor="middle" font-size="11" font-weight="600" fill="#0F172A">Follow-ups</text>
+  <rect x="852" y="124" width="22" height="18" rx="9" fill="#FEF3C7"/>
+  <text x="863" y="137" text-anchor="middle" font-size="10" font-weight="700" fill="#D97706">12</text>
+
+  <rect x="888" y="118" width="84" height="30" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="930" y="137" text-anchor="middle" font-size="11" font-weight="600" fill="#0F172A">Jobs &amp; Ops</text>
+
+  <!-- Bell -->
+  <rect x="980" y="118" width="34" height="30" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <circle cx="997" cy="133" r="5" fill="#334155"/>
+  <circle cx="1010" cy="120" r="8" fill="#E11D48"/>
+  <text x="1010" y="123.5" text-anchor="middle" font-size="9" font-weight="700" fill="#FFFFFF">4</text>
+
+  <!-- Theme -->
+  <rect x="1022" y="118" width="34" height="30" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <circle cx="1039" cy="133" r="5" fill="#D97706"/>
+
+  <!-- User Profile Menu trigger -->
+  <rect x="1064" y="118" width="88" height="30" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <circle cx="1080" cy="133" r="9" fill="#EEF2FF"/>
+  <text x="1080" y="136.5" text-anchor="middle" font-size="8.5" font-weight="700" fill="#4F46E5">SA</text>
+  <text x="1119" y="137" text-anchor="middle" font-size="11" font-weight="600" fill="#0F172A">Sanskar &#9662;</text>
+
+  <!-- SECTION D: GLOBAL SEARCH CMD+K MODAL -->
+  <text x="486" y="196" font-size="11" font-weight="700" fill="#4F46E5" letter-spacing="0.06em">D. GLOBAL SEARCH DIALOG (&#8984;K / CTRL+K)</text>
+  <rect x="486" y="208" width="332" height="278" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="486" y="208" width="332" height="44" rx="14" fill="#FFFFFF"/>
+  <line x1="486" y1="252" x2="818" y2="252" stroke="#E2E8F0"/>
+  <text x="506" y="235" font-size="12" fill="#0F172A">Ravi demo...</text>
+  <rect x="770" y="220" width="34" height="20" rx="5" fill="#F1F5F9"/>
+  <text x="787" y="234" text-anchor="middle" font-size="9.5" font-weight="700" fill="#64748B">ESC</text>
+
+  <!-- Result 1 (Active Keyboard Focus) -->
+  <rect x="496" y="262" width="312" height="52" rx="10" fill="#EEF2FF"/>
+  <text x="510" y="283" font-size="12" font-weight="600" fill="#0F172A">Call Ravi for Google Meet demo</text>
+  <text x="510" y="301" font-size="10.5" fill="#64748B">Follow-up · pending · urgent</text>
+  <rect x="734" y="278" width="62" height="20" rx="10" fill="#FFFFFF" stroke="#C7D2FE"/>
+  <text x="765" y="292" text-anchor="middle" font-size="9.5" font-weight="700" fill="#4F46E5">FOLLOWUP</text>
+
+  <!-- Result 2 -->
+  <text x="510" y="340" font-size="12" font-weight="600" fill="#0F172A">Ravi Sharma — Acme Retail</text>
+  <text x="510" y="358" font-size="10.5" fill="#64748B">ravi@acmeretail.in · CRM Customer</text>
+  <rect x="750" y="335" width="46" height="20" rx="10" fill="#F1F5F9"/>
+  <text x="773" y="349" text-anchor="middle" font-size="9.5" font-weight="700" fill="#64748B">CRM</text>
+  <line x1="500" y1="372" x2="804" y2="372" stroke="#F1F5F9"/>
+
+  <!-- Result 3 -->
+  <text x="510" y="396" font-size="12" font-weight="600" fill="#0F172A">Website Redesign Proposal</text>
+  <text x="510" y="414" font-size="10.5" fill="#64748B">Project · in_progress</text>
+  <rect x="750" y="391" width="46" height="20" rx="10" fill="#F1F5F9"/>
+  <text x="773" y="405" text-anchor="middle" font-size="9.5" font-weight="700" fill="#64748B">PMS</text>
+
+  <line x1="486" y1="446" x2="818" y2="446" stroke="#E2E8F0"/>
+  <text x="504" y="470" font-size="10.5" fill="#64748B">&#8593;&#8595; Navigate · &#8629; Open module · Esc Close</text>
+
+  <!-- SECTION E: NOTIFICATION CENTER POPOVER -->
+  <text x="838" y="196" font-size="11" font-weight="700" fill="#4F46E5" letter-spacing="0.06em">E. NOTIFICATION POPOVER</text>
+  <rect x="838" y="208" width="330" height="278" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="856" y="235" font-size="13" font-weight="700" fill="#0F172A">Notifications</text>
+  <text x="1148" y="235" text-anchor="end" font-size="11" font-weight="600" fill="#4F46E5">Mark all read</text>
+  <line x1="838" y1="250" x2="1168" y2="250" stroke="#E2E8F0"/>
+
+  <!-- Unread item -->
+  <rect x="839" y="251" width="328" height="68" fill="#EEF2FF" opacity="0.55"/>
+  <circle cx="1148" cy="272" r="4" fill="#4F46E5"/>
+  <text x="856" y="274" font-size="12" font-weight="600" fill="#0F172A">Follow-up overdue: Call Ravi</text>
+  <text x="856" y="292" font-size="11" fill="#64748B">Due 15 mins ago · Priority Urgent</text>
+  <text x="856" y="309" font-size="10" fill="#94A3B8">FOLLOWUP · Today 10:30 AM</text>
+  <line x1="838" y1="319" x2="1168" y2="319" stroke="#E2E8F0"/>
+
+  <!-- Read item -->
+  <text x="856" y="342" font-size="12" font-weight="600" fill="#0F172A">AI Reply awaiting approval</text>
+  <text x="856" y="360" font-size="11" fill="#64748B">WhatsApp Business · +91 98xxx-xx120</text>
+  <text x="856" y="377" font-size="10" fill="#94A3B8">CHANNELS · Today 09:45 AM</text>
+  <line x1="838" y1="388" x2="1168" y2="388" stroke="#E2E8F0"/>
+
+  <text x="856" y="412" font-size="12" font-weight="600" fill="#0F172A">Google Meet scheduled</text>
+  <text x="856" y="430" font-size="10.5" fill="#64748B">Demo Call · 3:00 PM IST</text>
+
+  <rect x="839" y="446" width="328" height="39" rx="0" fill="#F8FAFC"/>
+  <line x1="838" y1="446" x2="1168" y2="446" stroke="#E2E8F0"/>
+  <text x="1003" y="470" text-anchor="middle" font-size="11.5" font-weight="600" fill="#4F46E5">Open full notification center &#8594;</text>
+
+  <!-- SECTION F: USER PROFILE DROPDOWN -->
+  <text x="486" y="518" font-size="11" font-weight="700" fill="#4F46E5" letter-spacing="0.06em">F. USER PROFILE MENU &amp; THEME SWITCHER</text>
+  <rect x="486" y="530" width="682" height="194" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <rect x="506" y="548" width="246" height="158" rx="12" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="524" y="574" font-size="12.5" font-weight="700" fill="#0F172A">Sanskar</text>
+  <text x="524" y="590" font-size="11" fill="#64748B">admin@helloguys.ai</text>
+  <rect x="682" y="562" width="54" height="20" rx="10" fill="#EEF2FF"/>
+  <text x="709" y="576" text-anchor="middle" font-size="10" font-weight="700" fill="#4F46E5">Admin</text>
+  <line x1="506" y1="604" x2="752" y2="604" stroke="#E2E8F0"/>
+  <text x="524" y="625" font-size="11" font-weight="600" fill="#334155">Theme</text>
+  <rect x="576" y="610" width="160" height="24" rx="7" fill="#E2E8F0"/>
+  <rect x="579" y="613" width="50" height="18" rx="5" fill="#FFFFFF"/>
+  <text x="604" y="625" text-anchor="middle" font-size="10" font-weight="600" fill="#0F172A">Light</text>
+  <text x="655" y="625" text-anchor="middle" font-size="10" fill="#64748B">Dark</text>
+  <text x="707" y="625" text-anchor="middle" font-size="10" fill="#64748B">Auto</text>
+  <text x="524" y="658" font-size="11.5" fill="#334155">Workspace Settings (Admin)</text>
+  <line x1="506" y1="670" x2="752" y2="670" stroke="#E2E8F0"/>
+  <text x="524" y="692" font-size="11.5" font-weight="600" fill="#E11D48">Sign out</text>
+
+  <!-- Shell Notes -->
+  <text x="774" y="568" font-size="12.5" font-weight="700" fill="#0F172A">Shell Architecture Rules</text>
+  <text x="774" y="592" font-size="11" fill="#475569">• Desktop sidebar collapses 256px &#8594; 72px rail (persisted).</text>
+  <text x="774" y="614" font-size="11" fill="#475569">• Sticky 56px header keeps Cmd+K search &amp; Bell 1 click away.</text>
+  <text x="774" y="636" font-size="11" fill="#475569">• Main canvas uses max-w-[1440px] for 12-col Bento cards.</text>
+  <text x="774" y="658" font-size="11" fill="#475569">• Light default; Dark mode uses html.dark with zero FOUC.</text>
+  <text x="774" y="680" font-size="11" fill="#475569">• SSE stream syncs unread badge &amp; toasts in real time.</text>
+</svg>

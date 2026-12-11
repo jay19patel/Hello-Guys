@@ -1,0 +1,523 @@
+"""SSR & HTMX routes for Multi-Agent Studio, Unified Inbox, Ops, Channels, and Settings."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Form, Request, Response
+from fastapi.responses import RedirectResponse
+
+from app.modules.channels.dependencies import ChannelServiceDep
+from app.modules.conversations.router import ConversationsDep
+from app.modules.google_workspace.dependencies import GoogleOAuthDep
+from app.modules.hello_guy_ai.dependencies import AIConsoleDep, ChatServiceDep
+from app.modules.webhooks_gateway.dependencies import WebhookGatewayDep
+from app.modules.workspace_ops.dependencies import AuditJobServiceDep, BriefServiceDep
+from app.shared.schemas import PageParams
+from app.web.deps import WebAdminDep, WebSessionDep, redirect_see_other, render_page
+
+router = APIRouter()
+
+
+@router.get("/ai/analytics")
+async def ai_analytics_page(
+    request: Request,
+    session: WebSessionDep,
+    chat: ChatServiceDep,
+    console: AIConsoleDep,
+    period: str = "30d",
+) -> Response:
+    agents = await chat.list_available_agents()
+    dash = await console.get_dashboard_details(
+        period=period,
+        redis_client=getattr(request.app.state, "redis", None),
+    )
+    triggers = await console.list_triggers()
+    return render_page(
+        request,
+        "ai_analytics.html",
+        session=session,
+        active_module="ai",
+        active_nav="ai_analytics",
+        page_title="AI Analytics & Running Agents",
+        period=period,
+        agents=agents,
+        dash=dash,
+        triggers=triggers,
+    )
+
+
+@router.get("/ai/meeting")
+async def ai_meeting_page(
+    request: Request,
+    session: WebSessionDep,
+    chat: ChatServiceDep,
+    agent: str = "",
+    thread_id: str | None = None,
+) -> Response:
+    agents = await chat.list_available_agents()
+    threads_page = await chat.list_threads(
+        actor=session.principal, params=PageParams(page=1, page_size=30)
+    )
+    threads = list(threads_page.items)
+    active = (
+        next((t for t in threads if t.id == thread_id), None)
+        if thread_id
+        else (
+            next((t for t in threads if t.agent_id == agent), None)
+            if agent
+            else (threads[0] if threads else None)
+        )
+    )
+    raw_messages = (
+        await chat.list_messages(active.id, session.principal) if active is not None else []
+    )
+    selected_agent = agent or (active.agent_id if active is not None else "general_assistant")
+    serialized_messages = [
+        {
+            "role": m.role,
+            "content": m.content,
+            "agent": "You" if m.role == "user" else selected_agent,
+        }
+        for m in raw_messages
+    ]
+    return render_page(
+        request,
+        "ai_meeting.html",
+        session=session,
+        active_module="ai",
+        active_nav="ai_meeting",
+        page_title="Meeting with AI",
+        agents=agents,
+        threads=threads,
+        active_thread=active,
+        initial_messages=serialized_messages,
+        selected_agent=selected_agent,
+    )
+
+
+@router.get("/agents")
+async def agents_page(
+    request: Request,
+    session: WebSessionDep,
+    chat: ChatServiceDep,
+    console: AIConsoleDep,
+) -> Response:
+    agents = await chat.list_available_agents()
+    models = await console.list_llm_models() if session.is_admin else []
+    dash = await console.get_dashboard_details(
+        period="7d",
+        redis_client=getattr(request.app.state, "redis", None),
+    )
+    triggers = await console.list_triggers()
+    return render_page(
+        request,
+        "agents.html",
+        session=session,
+        active_module="ai",
+        active_nav="agents",
+        page_title="AI Agents",
+        agents=agents,
+        models=models,
+        dash=dash,
+        triggers=triggers,
+    )
+
+
+@router.post("/web/agents/threads")
+async def web_create_agent_thread(
+    request: Request,
+    session: WebSessionDep,
+    chat: ChatServiceDep,
+    agent_id: Annotated[str, Form()] = "general_assistant",
+) -> Response:
+    created = await chat.create_thread(
+        agent_id=agent_id, title=f"Chat with {agent_id}", actor=session.principal
+    )
+    return redirect_see_other(f"/ai/meeting?thread_id={created.id}", request=request)
+
+
+@router.post("/web/agents/threads/{thread_id}/reset")
+async def web_reset_agent_thread(
+    request: Request,
+    thread_id: str,
+    session: WebSessionDep,
+    chat: ChatServiceDep,
+) -> Response:
+    await chat.reset_thread_runs(thread_id=thread_id, actor=session.principal)
+    return redirect_see_other(f"/ai/meeting?thread_id={thread_id}", request=request)
+
+
+@router.get("/inbox")
+async def inbox_page(
+    request: Request,
+    session: WebSessionDep,
+    conv: ConversationsDep,
+    channels: ChannelServiceDep,
+    kind: str = "",
+    selected_id: str = "",
+) -> Response:
+    items = await conv.list_unified_inbox(limit=50)
+    selected: dict[str, object] | None = None
+    if selected_id:
+        for item in items:
+            if kind == "contact" and str(item.get("contact_id", "")) == selected_id:
+                selected = item
+                break
+            if (
+                kind != "contact"
+                and str(item.get("id", "")) == selected_id
+                and not item.get("contact_id")
+            ):
+                selected = item
+                break
+    if selected is None and items:
+        selected = items[0]
+
+    messages: list[object] = []
+    if selected is not None:
+        if selected.get("contact_id"):
+            messages = list(await channels.list_contact_messages(int(str(selected["contact_id"]))))
+        else:
+            messages = list(await conv.visitor_transcript(str(selected["id"])))
+
+    return render_page(
+        request,
+        "inbox.html",
+        session=session,
+        active_module="channels",
+        active_nav="inbox",
+        page_title="Unified Inbox",
+        items=items,
+        selected=selected,
+        messages=messages,
+    )
+
+
+@router.post("/web/inbox/handoff/{thread_id}")
+async def web_inbox_handoff(
+    request: Request,
+    thread_id: str,
+    session: WebSessionDep,
+    conv: ConversationsDep,
+    action: str = "take",
+) -> Response:
+    if action == "release":
+        await conv.release(thread_id)
+    else:
+        await conv.take_over(thread_id, session.principal)
+    return redirect_see_other(f"/inbox?kind=chat&selected_id={thread_id}", request=request)
+
+
+@router.post("/web/inbox/reply")
+async def web_inbox_reply(
+    request: Request,
+    session: WebSessionDep,
+    conv: ConversationsDep,
+    channels: ChannelServiceDep,
+    kind: Annotated[str, Form()],
+    selected_id: Annotated[str, Form()],
+    text: Annotated[str, Form()],
+) -> Response:
+    if kind == "contact":
+        contacts = await channels.list_contacts()
+        cid = int(selected_id)
+        contact = next((c for c in contacts if c.id == cid), None)
+        if contact is not None:
+            await channels.send_message(
+                account_id=contact.account_id,
+                contact_id=cid,
+                text=text,
+                sent_by_id=session.principal.user_id,
+            )
+    else:
+        await conv.reply_as_human(thread_id=selected_id, body=text, actor=session.principal)
+    return redirect_see_other(f"/inbox?kind={kind}&selected_id={selected_id}", request=request)
+
+
+@router.get("/ops")
+async def ops_page(
+    request: Request,
+    session: WebSessionDep,
+    audit_jobs: AuditJobServiceDep,
+    briefs_svc: BriefServiceDep,
+    tab: str = "",
+) -> Response:
+    default_tab = "jobs" if session.is_admin else "briefs"
+    active_tab = tab or default_tab
+    briefs = await briefs_svc.list_briefs(params=PageParams(page=1, page_size=30))
+
+    job_stats = None
+    jobs: list[object] = []
+    schedulers: list[dict[str, object]] = []
+    audits: list[object] = []
+    if session.is_admin:
+        job_stats = await audit_jobs.get_job_stats(
+            redis_client=getattr(request.app.state, "redis", None)
+        )
+        jobs = list((await audit_jobs.list_jobs(params=PageParams(page=1, page_size=50))).items)
+        schedulers = await audit_jobs.list_schedulers()
+        audits = list((await audit_jobs.list_audits(params=PageParams(page=1, page_size=50))).items)
+
+    return render_page(
+        request,
+        "ops.html",
+        session=session,
+        active_module="core",
+        active_nav="briefs" if active_tab == "briefs" else f"ops_{active_tab}",
+        page_title="Ops, Jobs & Briefs",
+        tab=active_tab,
+        briefs=briefs.items,
+        job_stats=job_stats,
+        jobs=jobs,
+        schedulers=schedulers,
+        audits=audits,
+    )
+
+
+@router.post("/web/ops/jobs/trigger")
+async def web_trigger_job(
+    request: Request,
+    session: WebSessionDep,
+    audit_jobs: AuditJobServiceDep,
+    job_name: str = "ping_worker",
+    return_to: str = "/ops",
+) -> Response:
+    if session.is_admin:
+        await audit_jobs.trigger_job(
+            job_name=job_name,
+            actor_id=session.principal.user_id,
+            session_factory=request.app.state.session_factory,
+            realtime=request.app.state.realtime_hub,
+        )
+    return redirect_see_other(return_to, request=request)
+
+
+@router.post("/web/ops/briefs/generate")
+async def web_generate_brief(
+    request: Request,
+    session: WebSessionDep,
+    briefs_svc: BriefServiceDep,
+    title: Annotated[str, Form()] = "",
+) -> Response:
+    await briefs_svc.generate_brief(
+        title=title.strip() or "Daily Workspace Brief",
+        target_type="workspace",
+        target_id="today",
+        app_scope="workspace",
+        source="manual",
+        for_user_id=session.principal.user_id,
+        created_by_id=session.principal.user_id,
+    )
+    return redirect_see_other("/ops?tab=briefs", request=request)
+
+
+@router.post("/web/ops/briefs/{brief_id}/pin")
+async def web_pin_brief(
+    request: Request,
+    brief_id: int,
+    _session: WebSessionDep,
+    briefs_svc: BriefServiceDep,
+    pinned: bool = True,
+) -> Response:
+    await briefs_svc.update_brief(brief_id, is_pinned=pinned)
+    return redirect_see_other("/ops?tab=briefs", request=request)
+
+
+@router.post("/web/ops/briefs/{brief_id}/archive")
+async def web_archive_brief(
+    request: Request,
+    brief_id: int,
+    _session: WebSessionDep,
+    briefs_svc: BriefServiceDep,
+) -> Response:
+    await briefs_svc.update_brief(brief_id, status="archived")
+    return redirect_see_other("/ops?tab=briefs", request=request)
+
+
+@router.get("/channels")
+async def channels_page(
+    request: Request,
+    session: WebSessionDep,
+    channels: ChannelServiceDep,
+    webhooks: WebhookGatewayDep,
+    tab: str = "accounts",
+) -> Response:
+    accounts = await channels.list_accounts()
+    approvals = await channels.list_pending_approvals()
+    logs_page = await webhooks.list_logs(params=PageParams(page=1, page_size=25))
+    return render_page(
+        request,
+        "channels.html",
+        session=session,
+        active_module="channels",
+        active_nav=f"channels_{tab}",
+        page_title="Channels & Webhooks",
+        tab=tab,
+        accounts=accounts,
+        approvals=approvals,
+        logs=logs_page.items,
+    )
+
+
+@router.post("/web/channels/accounts")
+async def web_connect_channel(
+    request: Request,
+    _session: WebSessionDep,
+    channels: ChannelServiceDep,
+    platform: Annotated[str, Form()],
+    name: Annotated[str, Form()],
+    external_account_id: Annotated[str, Form()],
+    access_token: Annotated[str, Form()] = "",
+    webhook_secret: Annotated[str, Form()] = "",
+) -> Response:
+    await channels.create_account(
+        platform=platform,
+        name=name,
+        external_account_id=external_account_id,
+        access_token=access_token,
+        webhook_secret=webhook_secret,
+    )
+    return redirect_see_other("/channels", request=request)
+
+
+@router.post("/web/channels/approvals/{pending_id}")
+async def web_resolve_approval(
+    request: Request,
+    pending_id: int,
+    session: WebSessionDep,
+    channels: ChannelServiceDep,
+    decision: str = "approve",
+) -> Response:
+    await channels.resolve_pending_reply(
+        pending_id=pending_id,
+        decision=decision,
+        edited_text=None,
+        actor_id=session.principal.user_id,
+    )
+    return redirect_see_other("/channels", request=request)
+
+
+@router.post("/web/channels/webhooks/{log_id}/replay")
+async def web_replay_webhook(
+    request: Request,
+    log_id: int,
+    _session: WebSessionDep,
+    webhooks: WebhookGatewayDep,
+) -> Response:
+    await webhooks.replay_log(log_id)
+    return redirect_see_other("/channels", request=request)
+
+
+@router.get("/settings")
+async def settings_page(
+    request: Request,
+    session: WebAdminDep,
+    console: AIConsoleDep,
+    chat: ChatServiceDep,
+    oauth: GoogleOAuthDep,
+) -> Response:
+    models = await console.list_llm_models()
+    agents = await chat.list_available_agents()
+    acct = await oauth.get_status()
+    return render_page(
+        request,
+        "settings.html",
+        session=session,
+        active_module="settings",
+        active_nav="settings",
+        page_title="Settings",
+        models=models,
+        agents=agents,
+        gstatus={
+            "is_connected": bool(acct.refresh_token_encrypted),
+            "email": acct.email,
+            "calendar_id": acct.calendar_id,
+        },
+    )
+
+
+@router.post("/web/settings/models")
+async def web_save_llm_model(
+    request: Request,
+    _session: WebAdminDep,
+    console: AIConsoleDep,
+    provider: Annotated[str, Form()] = "openai",
+    name: Annotated[str, Form()] = "default",
+    model_id: Annotated[str, Form()] = "gpt-4o-mini",
+    api_base: Annotated[str, Form()] = "",
+    api_key: Annotated[str, Form()] = "",
+    is_default_chat: Annotated[str, Form()] = "",
+) -> Response:
+    await console.register_llm_model(
+        name=name,
+        model_id=model_id,
+        api_base=api_base,
+        api_key=api_key,
+        is_default=bool(is_default_chat),
+        params={"provider": provider},
+    )
+    return redirect_see_other("/settings", request=request)
+
+
+@router.post("/web/settings/models/{model_id}/default")
+async def web_set_default_model(
+    request: Request,
+    model_id: int,
+    _session: WebAdminDep,
+    console: AIConsoleDep,
+) -> Response:
+    await console.set_default_llm_model(model_id)
+    return redirect_see_other("/settings", request=request)
+
+
+@router.delete("/web/settings/models/{model_id}")
+async def web_delete_model(
+    request: Request,
+    model_id: int,
+    _session: WebAdminDep,
+    console: AIConsoleDep,
+) -> Response:
+    await console.delete_llm_model(model_id)
+    return redirect_see_other("/settings", request=request)
+
+
+@router.post("/web/settings/agents/{agent_id}/model")
+async def web_assign_agent_model(
+    request: Request,
+    agent_id: str,
+    _session: WebAdminDep,
+    console: AIConsoleDep,
+    llm_model_id: Annotated[str, Form()] = "",
+) -> Response:
+    parsed_id = int(llm_model_id) if llm_model_id.strip() else None
+    await console.assign_agent_model(agent_id=agent_id, llm_model_id=parsed_id)
+    return redirect_see_other("/settings", request=request)
+
+
+@router.post("/web/settings/google/config")
+async def web_save_google_config(
+    request: Request,
+    _session: WebAdminDep,
+    oauth: GoogleOAuthDep,
+    client_id: Annotated[str, Form()],
+    client_secret: Annotated[str, Form()] = "",
+    refresh_token: Annotated[str, Form()] = "",
+    calendar_id: Annotated[str, Form()] = "primary",
+) -> Response:
+    await oauth.configure_credentials(
+        client_id=client_id,
+        client_secret=client_secret,
+        refresh_token=refresh_token,
+        calendar_id=calendar_id,
+    )
+    return redirect_see_other("/settings", request=request)
+
+
+@router.get("/web/settings/google/connect")
+async def web_google_oauth_connect(
+    request: Request,
+    _session: WebAdminDep,
+    oauth: GoogleOAuthDep,
+) -> Response:
+    callback_url = str(request.base_url).rstrip("/") + "/google/callback"
+    auth_url = await oauth.build_auth_url(redirect_uri=callback_url)
+    return RedirectResponse(url=auth_url, status_code=303)

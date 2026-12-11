@@ -1,0 +1,189 @@
+{% extends "base.html" %}
+{% block content %}
+<!-- Header + View Switcher -->
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+  <div class="min-w-0">
+    <span class="caps">Projects (PMS) · Timeline &amp; Kanban Delivery</span>
+    <h1 class="text-[26px] font-bold tracking-tight text-ink">Project Delivery Timeline</h1>
+    <p class="text-[13.5px] text-muted mt-0.5">Track client deliverables, health indicators, Gantt schedules, milestones, and time logs.</p>
+  </div>
+  <div class="flex flex-wrap items-center gap-2 shrink-0">
+    <div class="inline-flex items-center gap-1 bg-subtle border border-line rounded-xl p-1 text-[12.5px]">
+      {% for v, lbl in [('timeline','Timeline'), ('board','Kanban Board'), ('milestones','Milestones')] %}
+      <a href="/pms?{% if selected_project %}project_id={{ selected_project.id }}&{% endif %}view={{ v }}" hx-boost="true" class="px-3 py-1.5 rounded-lg transition-colors {% if view == v %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
+      {% endfor %}
+    </div>
+    <div x-data="{ open: false }" class="relative">
+      <button type="button" @click="open = !open" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus"></i> New Project</button>
+      <div x-show="open" x-transition x-cloak @click.outside="open = false" class="card p-4 shadow-card absolute right-0 mt-2 w-80 max-w-[92vw] z-40">
+        <div class="text-[13.5px] font-semibold text-ink mb-3">Create Project</div>
+        <form hx-post="/web/pms/projects" hx-target="#app-main" @submit="open = false" class="space-y-2.5">
+          <input type="text" name="name" required placeholder="Project Name *" class="hg-input" />
+          <select name="customer_id" class="hg-select">
+            <option value="">No linked customer</option>
+            {% for c in customers %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+          </select>
+          <div class="grid grid-cols-2 gap-2">
+            <input type="number" name="budget" placeholder="Budget ($)" class="hg-input" />
+            <select name="health" class="hg-select">
+              <option value="on_track">On Track</option>
+              <option value="at_risk">At Risk</option>
+              <option value="delayed">Delayed</option>
+              <option value="completed">Completed</option>
+            </select>
+          </div>
+          <textarea name="description" rows="2" placeholder="Scope summary…" class="hg-textarea"></textarea>
+          <button type="submit" class="btn btn-primary btn-sm w-full justify-center">Create Project</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Project Pills Bar -->
+<div class="flex flex-wrap items-center gap-2">
+  {% for p in projects %}
+  <a href="/pms?project_id={{ p.id }}&view={{ view }}" hx-boost="true" class="card px-3.5 py-2 flex items-center gap-2 text-[13px] transition-all {% if selected_project and selected_project.id == p.id %}border-accent ring-2 ring-accent/20 font-semibold text-ink{% else %}text-muted hover:text-ink{% endif %}">
+    <span class="w-2 h-2 rounded-full {% if p.health == 'at_risk' %}bg-warn{% elif p.health == 'delayed' %}bg-bad{% else %}bg-ok{% endif %}"></span>
+    <span class="truncate max-w-[200px]">{{ p.name }}</span>
+  </a>
+  {% else %}
+  <div class="card p-4 text-[13px] text-muted w-full">No projects yet. Click <strong>New Project</strong> above to begin.</div>
+  {% endfor %}
+</div>
+
+{% if selected_project %}
+<!-- Selected Project Metadata Card -->
+<div class="card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+  <div class="min-w-0">
+    <div class="flex flex-wrap items-center gap-2">
+      <h2 class="text-[18px] font-bold text-ink truncate">{{ selected_project.name }}</h2>
+      <span class="pill uppercase {% if selected_project.health == 'at_risk' %}bg-warn/15 text-warn{% elif selected_project.health == 'delayed' %}bg-bad/15 text-bad{% else %}bg-ok/15 text-ok{% endif %}">{{ (selected_project.health or 'on_track')|replace('_',' ') }}</span>
+      {% if linked_customer %}<span class="pill bg-accent-soft text-accent"><i class="fa-regular fa-building mr-1"></i> {{ linked_customer.name }}</span>{% endif %}
+    </div>
+    {% if selected_project.description %}<p class="text-[12.5px] text-muted mt-1 break-words">{{ selected_project.description }}</p>{% endif %}
+  </div>
+  <div class="flex items-center gap-4 shrink-0 text-right">
+    <div>
+      <div class="caps">Budget</div>
+      <div class="text-[16px] font-bold tabular-nums text-ink">${{ '{:,.0f}'.format(selected_project.budget or 0) }}</div>
+    </div>
+  </div>
+</div>
+
+<!-- Add Task Bar -->
+<form hx-post="/web/pms/projects/{{ selected_project.id }}/tasks?view={{ view }}" hx-target="#app-main" class="card p-3.5 flex flex-wrap items-center gap-2.5">
+  <input type="text" name="title" required placeholder="Add task to {{ selected_project.name }}…" class="hg-input flex-1 min-w-[200px]" />
+  <select name="priority" class="hg-select w-auto min-w-[120px]">
+    <option value="medium">Medium</option>
+    <option value="high">High</option>
+    <option value="urgent">Urgent</option>
+    <option value="low">Low</option>
+  </select>
+  <input type="date" name="due_date" class="hg-input w-auto" />
+  <input type="number" step="0.5" name="expected_hours" value="4" class="hg-input w-20" title="Estimated hours" />
+  <button type="submit" class="btn btn-primary btn-sm shrink-0">Add Task</button>
+</form>
+
+{% if view == 'timeline' %}
+<!-- 14-Day Gantt Delivery Timeline -->
+<div class="card overflow-hidden">
+  <div class="overflow-x-auto">
+    <div class="min-w-[780px]">
+      <!-- Calendar Header -->
+      <div class="grid grid-cols-12 border-b border-line bg-subtle/40 text-[11px]">
+        <div class="col-span-4 px-4 py-2.5 font-semibold text-muted uppercase tracking-wider">Deliverable</div>
+        <div class="col-span-8 grid grid-cols-[repeat(14,minmax(0,1fr))]">
+          {% for d in timeline_days %}
+          <div class="py-2 text-center border-l border-line/60 {% if d.is_today %}bg-accent-soft text-accent font-bold{% elif d.is_weekend %}text-muted/60{% else %}text-muted{% endif %}">
+            <div>{{ d.dow }}</div>
+            <div>{{ d.num }}</div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <!-- Task Bars -->
+      <div class="divide-y divide-line">
+        {% for row in timeline_rows %}
+        <div class="grid grid-cols-12 items-center hover:bg-subtle/30">
+          <div class="col-span-4 px-4 py-3 min-w-0">
+            <div class="text-[13px] font-semibold text-ink truncate">{{ row.task.title }}</div>
+            <div class="text-[11px] text-muted">{{ row.task.status|replace('_',' ')|title }} · {{ row.task.priority }}</div>
+          </div>
+          <div class="col-span-8 relative h-11 flex items-center px-1">
+            <div class="h-7 rounded-lg px-2.5 flex items-center text-[11px] font-semibold text-white truncate shadow-sm {% if row.task.status == 'done' %}bg-emerald-500{% elif row.task.status == 'review' %}bg-violet-500{% elif row.task.status == 'in_progress' %}bg-blue-500{% else %}bg-slate-500{% endif %}" style="margin-left: {{ row.left_pct }}%; width: {{ row.width_pct }}%;">
+              {{ row.task.title }}
+            </div>
+          </div>
+        </div>
+        {% else %}
+        <div class="p-8 text-center text-[13px] text-muted">No tasks yet. Add your first task above to populate the timeline.</div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+
+{% elif view == 'board' %}
+<!-- 4-Column Kanban Board -->
+<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+  {% for col in ['backlog', 'in_progress', 'review', 'done'] %}
+  <div class="card p-4 bg-subtle/35 min-w-0 flex flex-col gap-3">
+    <div class="flex items-center justify-between">
+      <span class="caps">{{ col|replace('_', ' ') }}</span>
+      <span class="pill bg-surface border border-line text-muted">{{ (board.get(col) or [])|length }}</span>
+    </div>
+    <div class="space-y-2.5">
+      {% for t in board.get(col) or [] %}
+      <div class="rounded-xl border border-line bg-surface p-3 shadow-soft min-w-0">
+        <div class="text-[13.5px] font-semibold text-ink break-words">{{ t.title }}</div>
+        <div class="flex items-center justify-between gap-2 mt-2 text-[11px] text-muted">
+          <span class="pill bg-subtle text-muted uppercase">{{ t.priority }}</span>
+          <span>{{ t.expected_hours or 0 }}h</span>
+        </div>
+        <div class="flex flex-wrap gap-1 mt-2.5 pt-2 border-t border-line/60">
+          {% for nxt in ['backlog', 'in_progress', 'review', 'done'] if nxt != col %}
+          <button type="button" hx-post="/web/pms/tasks/{{ t.id }}/status?status={{ nxt }}&project_id={{ selected_project.id }}&view=board" hx-target="#app-main" class="text-[10.5px] px-2 py-0.5 rounded bg-subtle hover:bg-accent-soft hover:text-accent text-muted transition-colors">→ {{ nxt|replace('_',' ') }}</button>
+          {% endfor %}
+        </div>
+      </div>
+      {% else %}
+      <div class="py-6 text-center text-[12px] text-muted border border-dashed border-line rounded-xl">Empty</div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+{% else %}
+<!-- Milestones & Time Logs -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+  <div class="lg:col-span-5 card p-5 min-w-0">
+    <h2 class="text-[15.5px] font-semibold text-ink mb-3">Add Milestone</h2>
+    <form hx-post="/web/pms/projects/{{ selected_project.id }}/milestones" hx-target="#app-main" class="space-y-3">
+      <input type="text" name="title" required placeholder="Milestone title (e.g. Beta Launch)" class="hg-input" />
+      <input type="date" name="due_date" class="hg-input" />
+      <button type="submit" class="btn btn-primary btn-sm w-full justify-center">Create Milestone</button>
+    </form>
+  </div>
+  <div class="lg:col-span-7 card p-5 min-w-0">
+    <h2 class="text-[15.5px] font-semibold text-ink mb-3">Milestones ({{ milestones|length }})</h2>
+    <div class="divide-y divide-line">
+      {% for ms in milestones %}
+      <div class="py-3 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="text-[13.5px] font-semibold text-ink truncate">{{ ms.title }}</div>
+          <div class="text-[11.5px] text-muted">{{ ms.due_date or 'No target date' }}</div>
+        </div>
+        <span class="pill bg-accent-soft text-accent uppercase shrink-0">{{ ms.status or 'planned' }}</span>
+      </div>
+      {% else %}
+      <div class="py-6 text-center text-[13px] text-muted">No milestones defined for this project yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

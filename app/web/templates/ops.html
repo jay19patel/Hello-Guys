@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+  <div class="min-w-0">
+    <span class="caps">Core · Operations, Briefs &amp; Audit</span>
+    <h1 class="text-[26px] font-bold tracking-tight text-ink">Ops, Jobs &amp; Briefs</h1>
+    <p class="text-[13.5px] text-muted mt-0.5">Executive workspace briefs, ARQ background workers, cron schedulers, and immutable audit logs.</p>
+  </div>
+  <div class="inline-flex items-center gap-1 bg-subtle border border-line rounded-xl p-1 text-[12.5px] overflow-x-auto max-w-full shrink-0">
+    {% if session.is_admin %}
+    <a href="/ops?tab=jobs" hx-boost="true" class="px-3 py-1.5 rounded-lg whitespace-nowrap {% if tab == 'jobs' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Background Jobs</a>
+    <a href="/ops?tab=schedulers" hx-boost="true" class="px-3 py-1.5 rounded-lg whitespace-nowrap {% if tab == 'schedulers' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Schedulers</a>
+    <a href="/ops?tab=audits" hx-boost="true" class="px-3 py-1.5 rounded-lg whitespace-nowrap {% if tab == 'audits' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Audit Log</a>
+    {% endif %}
+    <a href="/ops?tab=briefs" hx-boost="true" class="px-3 py-1.5 rounded-lg whitespace-nowrap {% if tab == 'briefs' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Briefs &amp; Plans</a>
+  </div>
+</div>
+
+{% if tab == 'briefs' %}
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+  <div class="lg:col-span-4 card p-5 min-w-0">
+    <h2 class="text-[15.5px] font-semibold text-ink mb-3">Generate Daily Brief</h2>
+    <form hx-post="/web/ops/briefs/generate" hx-target="#app-main" class="space-y-3">
+      <input type="text" name="title" placeholder="Daily Executive Brief" class="hg-input" />
+      <button type="submit" class="btn btn-primary btn-sm w-full justify-center">Generate Brief</button>
+    </form>
+  </div>
+  <div class="lg:col-span-8 card p-5 divide-y divide-line min-w-0">
+    {% for b in briefs %}
+    <div class="py-3.5 flex flex-col sm:flex-row sm:items-start justify-between gap-3 min-w-0">
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center gap-2">
+          <span class="text-[14.5px] font-semibold text-ink truncate">{{ b.title }}</span>
+          {% if b.is_pinned %}<span class="pill bg-accent-soft text-accent shrink-0">PINNED</span>{% endif %}
+          <span class="pill bg-subtle text-muted shrink-0">{{ b.status or 'active' }}</span>
+        </div>
+        <p class="text-[12.5px] text-muted mt-1 break-words">{{ b.summary or b.content or '' }}</p>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" hx-post="/web/ops/briefs/{{ b.id }}/pin?pinned={{ 'false' if b.is_pinned else 'true' }}" hx-target="#app-main" class="btn btn-ghost btn-sm">{{ 'Unpin' if b.is_pinned else 'Pin' }}</button>
+        <button type="button" hx-post="/web/ops/briefs/{{ b.id }}/archive" hx-target="#app-main" class="btn btn-ghost btn-sm">Archive</button>
+      </div>
+    </div>
+    {% else %}
+    <div class="py-8 text-center text-[13px] text-muted">No briefs generated yet.</div>
+    {% endfor %}
+  </div>
+</div>
+
+{% elif tab == 'jobs' and session.is_admin %}
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+  <div class="card p-4"><div class="caps">Total Jobs</div><div class="text-[24px] font-bold tabular-nums text-ink mt-1">{{ job_stats.total if job_stats else jobs|length }}</div></div>
+  <div class="card p-4"><div class="caps">Completed</div><div class="text-[24px] font-bold tabular-nums text-ok mt-1">{{ job_stats.completed if job_stats else 0 }}</div></div>
+  <div class="card p-4"><div class="caps">Failed</div><div class="text-[24px] font-bold tabular-nums text-bad mt-1">{{ job_stats.failed if job_stats else 0 }}</div></div>
+  <div class="card p-4 flex items-center justify-between gap-2">
+    <div><div class="caps">Ping Worker</div><div class="text-[12px] text-muted mt-1">Health probe</div></div>
+    <button type="button" hx-post="/web/ops/jobs/trigger?job_name=ping_worker&return_to=/ops?tab=jobs" hx-target="#app-main" class="btn btn-primary btn-sm">Trigger</button>
+  </div>
+</div>
+
+<div class="card overflow-hidden">
+  <div class="overflow-x-auto">
+    <table class="w-full text-left border-collapse">
+      <thead class="table-head border-b border-line">
+        <tr><th class="px-4 py-3">Job</th><th class="px-4 py-3">Status</th><th class="px-4 py-3">Created</th></tr>
+      </thead>
+      <tbody class="divide-y divide-line text-[13px]">
+        {% for j in jobs %}
+        <tr class="hover:bg-subtle/40">
+          <td class="px-4 py-3 font-semibold text-ink">{{ j.job_name or j.task_name }}</td>
+          <td class="px-4 py-3"><span class="pill bg-subtle text-muted uppercase">{{ j.status }}</span></td>
+          <td class="px-4 py-3 text-muted tabular-nums">{{ j.created_at.strftime('%d %b, %H:%M') if j.created_at else '' }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="3" class="px-4 py-8 text-center text-muted">No background jobs logged yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% elif tab == 'schedulers' and session.is_admin %}
+<div class="card overflow-hidden">
+  <div class="overflow-x-auto">
+    <table class="w-full text-left border-collapse">
+      <thead class="table-head border-b border-line">
+        <tr><th class="px-4 py-3">Schedule Name</th><th class="px-4 py-3">Cron / Interval</th><th class="px-4 py-3">Target</th></tr>
+      </thead>
+      <tbody class="divide-y divide-line text-[13px]">
+        {% for s in schedulers %}
+        <tr class="hover:bg-subtle/40">
+          <td class="px-4 py-3 font-semibold text-ink">{{ s.name }}</td>
+          <td class="px-4 py-3 font-mono text-[12px] text-muted">{{ s.cron or s.schedule or 'interval' }}</td>
+          <td class="px-4 py-3 text-muted">{{ s.task or s.description or 'worker' }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="3" class="px-4 py-8 text-center text-muted">No scheduled tasks registered.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% else %}
+<div class="card overflow-hidden">
+  <div class="overflow-x-auto">
+    <table class="w-full text-left border-collapse">
+      <thead class="table-head border-b border-line">
+        <tr><th class="px-4 py-3">Action</th><th class="px-4 py-3">Target</th><th class="px-4 py-3">Timestamp</th></tr>
+      </thead>
+      <tbody class="divide-y divide-line text-[13px]">
+        {% for a in audits %}
+        <tr class="hover:bg-subtle/40">
+          <td class="px-4 py-3 font-semibold text-ink">{{ a.action }}</td>
+          <td class="px-4 py-3 text-muted">{{ a.entity_type }} #{{ a.entity_id }}</td>
+          <td class="px-4 py-3 text-muted tabular-nums">{{ a.created_at.strftime('%d %b, %H:%M') if a.created_at else '' }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="3" class="px-4 py-8 text-center text-muted">No audit events recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

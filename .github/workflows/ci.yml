@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main, fastapi]
+  pull_request:
+    branches: [main, fastapi]
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy app tests
+      - run: uv run alembic upgrade head
+      - run: uv run pytest -v
+
+  docker-validate:
+    runs-on: ubuntu-latest
+    needs: [app]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config -q
+      - run: docker build -t hello-guys-app:ci .

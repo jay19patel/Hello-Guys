@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% block content %}
+<!-- Header -->
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+  <div class="min-w-0">
+    <span class="caps">Creative Studio · Media Production Pipeline</span>
+    <h1 class="text-[26px] font-bold tracking-tight text-ink">Creative Studio</h1>
+    <p class="text-[13.5px] text-muted mt-0.5">Generate content ideas, write scripts, pick Video/Image/PDF formats, and review produced assets.</p>
+  </div>
+  <div class="inline-flex items-center gap-1 bg-subtle border border-line rounded-xl p-1 text-[12.5px] shrink-0">
+    {% for k, lbl in [('everything','Everything'), ('ideas','Ideas (' ~ (ideas|length) ~ ')'), ('review','Assets (' ~ (assets|length) ~ ')'), ('skills','Skills (' ~ (skills|length) ~ ')')] %}
+    <a href="/studio?tab={{ k }}" hx-boost="true" class="px-3 py-1.5 rounded-lg transition-colors {% if tab == k %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- Row 1: New Asset Producer + Content Idea Composer -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+  <div class="lg:col-span-7 card p-5 min-w-0">
+    <div class="flex items-center justify-between mb-3">
+      <div>
+        <span class="caps">Make New Asset</span>
+        <h2 class="text-[16px] font-semibold text-ink">Studio Brief &amp; Producer</h2>
+      </div>
+    </div>
+    <form hx-post="/web/studio/assets/create" hx-target="#app-main" class="space-y-3.5">
+      <div>
+        <label class="caps block mb-1">Asset Title</label>
+        <input type="text" name="title" required placeholder="e.g. Q3 Product Launch Reel" class="hg-input" />
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="caps block mb-1.5">Kind</label>
+          <div class="grid grid-cols-3 gap-2">
+            {% for val, lbl in [('video','Video'), ('image','Image'), ('pdf','PDF')] %}
+            <label class="cursor-pointer">
+              <input type="radio" name="kind" value="{{ val }}" class="peer sr-only" {% if val == 'video' %}checked{% endif %} />
+              <div class="text-center py-2 px-2 rounded-lg border border-line bg-subtle/50 text-[12.5px] font-medium text-muted peer-checked:bg-accent-soft peer-checked:text-accent peer-checked:border-accent">{{ lbl }}</div>
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+        <div>
+          <label class="caps block mb-1.5">Size / Format</label>
+          <select name="fmt" class="hg-select">
+            <option value="1080x1920">1080x1920 (Reel / Vertical)</option>
+            <option value="1920x1080">1920x1080 (YouTube / Slide)</option>
+            <option value="1080x1080">1080x1080 (Square Post)</option>
+            <option value="A4-PDF">A4 Brochure PDF</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="caps block mb-1">Script / Hook</label>
+        <textarea name="script" rows="2" placeholder="Scene notes, talking points, or prompt…" class="hg-textarea"></textarea>
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-clapperboard"></i> Create Asset Draft</button>
+    </form>
+  </div>
+
+  <div class="lg:col-span-5 card p-5 min-w-0 flex flex-col justify-between">
+    <div>
+      <span class="caps">Ideation</span>
+      <h2 class="text-[16px] font-semibold text-ink mb-3">Capture Content Idea</h2>
+      <form hx-post="/web/studio/ideas" hx-target="#app-main" class="space-y-3">
+        <div>
+          <label class="caps block mb-1">Topic / Hook</label>
+          <input type="text" name="title" required placeholder="e.g. 5 ways AI agents close leads faster" class="hg-input" />
+        </div>
+        <div>
+          <label class="caps block mb-1">Angle / Target Audience</label>
+          <textarea name="angle" rows="3" placeholder="Founders &amp; Growth Leads…" class="hg-textarea"></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm w-full justify-center"><i class="fa-solid fa-lightbulb"></i> Save Idea</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- Row 2: Ideas Queue + Assets Review Queue -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+  {% if tab in ('everything', 'ideas') %}
+  <div class="{% if tab == 'ideas' %}lg:col-span-12{% else %}lg:col-span-5{% endif %} card p-5 min-w-0">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-[15.5px] font-semibold text-ink">Content Ideas ({{ ideas|length }})</h2>
+    </div>
+    <div class="divide-y divide-line">
+      {% for idea in ideas %}
+      <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-[13.5px] font-semibold text-ink truncate">{{ idea.title }}</span>
+            <span class="pill bg-subtle text-muted shrink-0">{{ idea.status or 'draft' }}</span>
+          </div>
+          {% if idea.angle %}<p class="text-[12px] text-muted mt-0.5 break-words">{{ idea.angle }}</p>{% endif %}
+        </div>
+        <form hx-post="/web/studio/ideas/{{ idea.id }}/approve" hx-target="#app-main" class="flex items-center gap-1.5 shrink-0">
+          <input type="hidden" name="kind" value="video" />
+          <input type="hidden" name="fmt" value="1080x1920" />
+          <button type="submit" class="btn btn-ghost btn-sm">Approve → Asset</button>
+        </form>
+      </div>
+      {% else %}
+      <div class="py-6 text-center text-[13px] text-muted">No content ideas yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if tab in ('everything', 'review') %}
+  <div class="{% if tab == 'review' %}lg:col-span-12{% else %}lg:col-span-7{% endif %} card p-5 min-w-0">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-[15.5px] font-semibold text-ink">Assets Review Queue ({{ assets|length }})</h2>
+    </div>
+    <div class="divide-y divide-line">
+      {% for asset in assets %}
+      <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-2 min-w-0">
+            <span class="text-[13.5px] font-semibold text-ink truncate">{{ asset.title }}</span>
+            <span class="pill bg-accent-soft text-accent shrink-0">{{ (asset.kind or 'video')|upper }}</span>
+            <span class="pill shrink-0 {% if asset.status == 'done' %}bg-ok/15 text-ok{% elif asset.review == 'rework' %}bg-bad/15 text-bad{% else %}bg-warn/15 text-warn{% endif %}">{{ asset.status or 'draft' }}</span>
+          </div>
+          {% if asset.script_json and asset.script_json.get('hook') %}<p class="text-[12px] text-muted mt-1 line-clamp-2 break-words">{{ asset.script_json.get('hook') }}</p>{% endif %}
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" hx-post="/web/studio/assets/{{ asset.id }}/review?decision=approved" hx-target="#app-main" class="btn btn-primary btn-sm">Approve</button>
+          <button type="button" hx-post="/web/studio/assets/{{ asset.id }}/review?decision=rework" hx-target="#app-main" class="btn btn-ghost btn-sm">Revise</button>
+        </div>
+      </div>
+      {% else %}
+      <div class="py-6 text-center text-[13px] text-muted">No creative assets created yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if tab == 'skills' %}
+  <div class="lg:col-span-12 card p-5 min-w-0">
+    <h2 class="text-[15.5px] font-semibold text-ink mb-3">Creative Prompt Skills ({{ skills|length }})</h2>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      {% for sk in skills %}
+      <div class="rounded-xl border border-line bg-subtle/40 p-3.5 min-w-0">
+        <div class="text-[13.5px] font-semibold text-ink truncate">{{ sk.name or sk.slug }}</div>
+        <div class="text-[12px] text-muted mt-1 break-words">{{ sk.instructions or sk.prompt_template or '' }}</div>
+      </div>
+      {% else %}
+      <p class="text-[13px] text-muted">No prompt skills configured yet.</p>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
