@@ -147,13 +147,28 @@ class ChatService(BaseService):
             )
 
     async def list_threads(
-        self, *, actor: AuthenticatedPrincipal, params: PageParams
+        self,
+        *,
+        actor: AuthenticatedPrincipal,
+        params: PageParams,
+        exclude_sources: tuple[str, ...] = (),
     ) -> Page[Thread]:
         uid = None if actor.role == UserRole.ADMIN else actor.user_id
         items, total = await self._threads.list_for_user(
-            user_id=uid, offset=params.offset, limit=params.page_size
+            user_id=uid,
+            offset=params.offset,
+            limit=params.page_size,
+            exclude_sources=exclude_sources,
         )
         return self.paginate(list(items), total, params)
+
+    async def summarize_threads(self, thread_ids: list[str]) -> dict[str, dict[str, Any]]:
+        return await self._messages.summarize_threads(thread_ids)
+
+    async def delete_thread(self, *, thread_id: str, actor: AuthenticatedPrincipal) -> None:
+        thread = await self.get_thread(thread_id, actor)
+        await self._threads.delete_thread(thread)
+        await self._uow.commit()
 
     async def list_messages(self, thread_id: str, actor: AuthenticatedPrincipal) -> list[Message]:
         await self.get_thread(thread_id, actor)

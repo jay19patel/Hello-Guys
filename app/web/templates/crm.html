@@ -53,7 +53,7 @@
           <span class="pill bg-accent-soft text-accent uppercase shrink-0">{{ st_name }}</span>
           <span class="text-[13px] font-medium text-ink truncate">{{ st_info.count or 0 }} deals</span>
         </div>
-        <span class="text-[14px] font-bold tabular-nums text-ink shrink-0">${{ '{:,.0f}'.format(st_info.estimated_value or 0) }}</span>
+        <span class="text-[14px] font-bold tabular-nums text-ink shrink-0">${{ '{:,.0f}'.format((st_info.estimated_value or 0)|float) }}</span>
       </div>
       {% else %}
       <div class="py-8 text-center text-[13px] text-muted">No opportunities created yet.</div>
@@ -211,7 +211,7 @@
               <div class="font-semibold text-ink truncate">{{ opp.title }}</div>
               <div class="text-[11.5px] text-muted truncate">{{ opp.source or 'crm' }}</div>
             </td>
-            <td class="px-4 py-3.5 whitespace-nowrap font-semibold tabular-nums">${{ '{:,.0f}'.format(opp.estimated_value or 0) }}</td>
+            <td class="px-4 py-3.5 whitespace-nowrap font-semibold tabular-nums">${{ '{:,.0f}'.format((opp.estimated_value or 0)|float) }}</td>
             <td class="px-4 py-3.5 whitespace-nowrap"><span class="pill bg-accent-soft text-accent uppercase">{{ opp.status }}</span></td>
             <td class="px-4 py-3.5 whitespace-nowrap text-right">
               <form hx-post="/web/crm/opportunities/{{ opp.id }}/status" hx-target="#app-main" class="inline-flex items-center gap-1.5">
@@ -259,10 +259,10 @@
       <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0">
         <div class="min-w-0 flex-1">
           <div class="text-[14px] font-semibold text-ink truncate">{{ m.title }}</div>
-          <div class="text-[12px] text-muted truncate">{{ m.starts_at.strftime('%d %b %Y, %H:%M') if m.starts_at else 'Unscheduled' }} · Status: {{ m.status }}</div>
+          <div class="text-[12px] text-muted truncate">{{ m.start_at.strftime('%d %b %Y, %H:%M') if m.start_at else 'Unscheduled' }} · Status: {{ m.status }}</div>
         </div>
-        {% if m.meet_link %}
-        <a href="{{ m.meet_link }}" target="_blank" rel="noopener" class="btn btn-primary btn-sm shrink-0">Join Meet ↗</a>
+        {% if m.meet_url %}
+        <a href="{{ m.meet_url }}" target="_blank" rel="noopener" class="btn btn-primary btn-sm shrink-0">Join Meet ↗</a>
         {% endif %}
       </div>
       {% else %}

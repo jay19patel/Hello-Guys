@@ -377,6 +377,17 @@ class _MeetingRouterStream(llm.LLMStream):
             self._router_llm.room,
             {"type": "user_transcript", "text": user_text},
         )
+        router_id = self._router_llm.last_agent_id or "general_assistant"
+        await _publish_room_event(
+            self._router_llm.room,
+            {
+                "type": "agent_status",
+                "agent_id": router_id,
+                "agent_name": "Smart Router",
+                "role": "Routing",
+                "status": "thinking",
+            },
+        )
 
         try:
             async with SQLAlchemyUnitOfWork(self._router_llm.session_factory) as uow:
@@ -440,6 +451,17 @@ class _MeetingRouterStream(llm.LLMStream):
                     )
                     full_spoken = f"{prefix}{reply_text}".strip()
 
+                    self._router_llm.last_agent_id = aid
+                    await _publish_room_event(
+                        self._router_llm.room,
+                        {
+                            "type": "agent_status",
+                            "agent_id": aid,
+                            "agent_name": agent_meta["name"],
+                            "role": agent_meta["role"],
+                            "status": "writing",
+                        },
+                    )
                     await _publish_room_event(
                         self._router_llm.room,
                         {
@@ -583,6 +605,30 @@ async def entrypoint(ctx: JobContext) -> None:
         agent = Agent(
             instructions="You are a team of specialist AI assistants in a live voice meeting.",
         )
+
+        state_tasks: set[asyncio.Task[None]] = set()
+
+        def _on_agent_state(ev: Any) -> None:
+            new_state = str(getattr(ev, "new_state", "") or "")
+            if new_state not in ("thinking", "speaking", "listening"):
+                return
+            aid = router_llm.last_agent_id or "general_assistant"
+            task = asyncio.create_task(
+                _publish_room_event(
+                    ctx.room,
+                    {
+                        "type": "agent_status",
+                        "agent_id": aid,
+                        "agent_name": "",
+                        "role": "",
+                        "status": new_state,
+                    },
+                )
+            )
+            state_tasks.add(task)
+            task.add_done_callback(state_tasks.discard)
+
+        agent_session.on("agent_state_changed", _on_agent_state)
         await agent_session.start(agent=agent, room=ctx.room)
         await agent_session.generate_reply(
             instructions=(

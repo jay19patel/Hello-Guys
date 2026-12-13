@@ -10,7 +10,7 @@
   <div class="flex flex-wrap items-center gap-2 shrink-0">
     <div class="inline-flex items-center gap-1 bg-subtle border border-line rounded-xl p-1 text-[12px]">
       {% for p, lbl in [('7d','7 Days'), ('30d','30 Days'), ('90d','90 Days'), ('all','All Time')] %}
-      <a href="/ai/analytics?period={{ p }}" hx-boost="true" class="px-2.5 py-1 rounded-lg transition-colors {% if period == p %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
+      <a href="/ai/analytics?period={{ p }}&agent_id={{ filter_agent_id|urlencode }}&status={{ filter_status|urlencode }}&q={{ filter_q|urlencode }}&page_size={{ dash.runs_meta.page_size }}" hx-boost="true" class="px-2.5 py-1 rounded-lg transition-colors {% if period == p %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
       {% endfor %}
     </div>
     <a href="/ai/meeting" hx-boost="true" class="btn btn-primary btn-sm"><i class="fa-solid fa-comments"></i> Open AI Room</a>
@@ -110,31 +110,66 @@
   </div>
   <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
     {% for ag in agents %}
-    {% set stat = dash.agent_totals.get(ag.id, {'total': 0, 'tokens': 0}) %}
-    <div class="rounded-xl border border-line bg-subtle/40 p-3.5 min-w-0">
+    {% set stat = dash.agent_totals.get(ag.agent_id, {'total': 0, 'tokens': 0}) %}
+    <a href="/ai/analytics?period={{ period }}&agent_id={{ ag.agent_id }}#executions" hx-boost="true" class="rounded-xl border p-3.5 min-w-0 block transition-colors {% if filter_agent_id == ag.agent_id %}border-accent bg-accent/[0.07] ring-1 ring-accent/25{% else %}border-line bg-subtle/40 hover:bg-subtle{% endif %}">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-[13.5px] font-semibold text-ink truncate">{{ ag.name }}</span>
+        <span class="text-[13.5px] font-semibold text-ink truncate flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background: {{ ag.accent or '#6366f1' }}"></span>
+          {{ ag.name }}
+        </span>
         <span class="pill bg-surface border border-line text-muted shrink-0">{{ stat.total }} runs</span>
       </div>
       <div class="text-[11.5px] text-muted truncate mt-1">{{ ag.role }}</div>
       <div class="text-[11.5px] font-mono text-muted mt-2">{{ '{:,}'.format(stat.tokens) }} tokens</div>
-    </div>
+    </a>
     {% endfor %}
   </div>
 </div>
 
-<!-- Recent Agent Executions Table -->
-<div class="card overflow-hidden">
-  <div class="px-5 py-3.5 border-b border-line flex items-center justify-between">
-    <h2 class="text-[15.5px] font-semibold text-ink">Recent Agent Executions</h2>
-    <span class="text-[12px] text-muted">Latest 30 runs</span>
+<!-- Recent Agent Executions Table with Filters & Pagination -->
+{% set meta = dash.runs_meta %}
+{% set qs_base = 'period=' ~ (period|urlencode) ~ '&agent_id=' ~ (filter_agent_id|urlencode) ~ '&status=' ~ (filter_status|urlencode) ~ '&q=' ~ (filter_q|urlencode) ~ '&page_size=' ~ meta.page_size %}
+<div id="executions" class="card overflow-hidden">
+  <div class="px-5 py-4 border-b border-line flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+    <div>
+      <h2 class="text-[16px] font-semibold text-ink">Recent Agent Executions</h2>
+      <p class="text-[12px] text-muted mt-0.5">
+        {% if meta.total %}Showing {{ meta.start_idx }}-{{ meta.end_idx }} of {{ meta.total }} matching runs{% else %}No runs match the current filters{% endif %}
+      </p>
+    </div>
+    <form method="get" action="/ai/analytics" hx-get="/ai/analytics" hx-target="#app-main" hx-push-url="true" class="flex flex-wrap items-center gap-2">
+      <input type="hidden" name="period" value="{{ period }}" />
+      <input type="text" name="q" value="{{ filter_q }}" placeholder="Search prompt, thread, error…" class="hg-input h-8 py-1 px-2.5 text-[12.5px] w-48" />
+      <select name="agent_id" onchange="this.form.requestSubmit()" class="hg-select h-8 py-1 px-2 text-[12.5px] w-44">
+        <option value="">All Agents</option>
+        {% for ag in agents %}
+        <option value="{{ ag.agent_id }}" {% if filter_agent_id == ag.agent_id %}selected{% endif %}>{{ ag.name }}</option>
+        {% endfor %}
+      </select>
+      <select name="status" onchange="this.form.requestSubmit()" class="hg-select h-8 py-1 px-2 text-[12.5px] w-36">
+        <option value="">All Statuses</option>
+        {% for st in ['succeeded', 'running', 'queued', 'paused', 'failed', 'stopped'] %}
+        <option value="{{ st }}" {% if filter_status == st %}selected{% endif %}>{{ st|title }}</option>
+        {% endfor %}
+      </select>
+      <select name="page_size" onchange="this.form.requestSubmit()" class="hg-select h-8 py-1 px-2 text-[12.5px] w-24">
+        {% for sz in [10, 15, 30, 50] %}
+        <option value="{{ sz }}" {% if meta.page_size == sz %}selected{% endif %}>{{ sz }} / pg</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+      {% if filter_agent_id or filter_status or filter_q %}
+      <a href="/ai/analytics?period={{ period }}&page_size={{ meta.page_size }}" hx-boost="true" class="btn btn-ghost btn-sm">Reset</a>
+      {% endif %}
+    </form>
   </div>
   <div class="overflow-x-auto">
     <table class="w-full text-left border-collapse">
       <thead class="table-head border-b border-line">
         <tr>
+          <th class="px-4 py-3">Time</th>
           <th class="px-4 py-3">Agent</th>
-          <th class="px-4 py-3">Conversation</th>
+          <th class="px-4 py-3">Conversation / Prompt</th>
           <th class="px-4 py-3">Status</th>
           <th class="px-4 py-3">Tokens</th>
           <th class="px-4 py-3 text-right">Action</th>
@@ -142,22 +177,66 @@
       </thead>
       <tbody class="divide-y divide-line text-[13px]">
         {% for r in dash.recent_runs %}
-        <tr class="hover:bg-subtle/40">
-          <td class="px-4 py-3 font-semibold text-ink whitespace-nowrap">{{ r.assistant_name }}</td>
-          <td class="px-4 py-3 max-w-xs truncate text-muted">{{ r.thread_title }}</td>
+        <tr class="hover:bg-subtle/40 align-top">
+          <td class="px-4 py-3 whitespace-nowrap text-[12px] text-muted tabular-nums">{{ r.time_label or '—' }}</td>
           <td class="px-4 py-3 whitespace-nowrap">
-            <span class="pill {% if r.status == 'completed' %}bg-ok/15 text-ok{% elif r.status == 'failed' %}bg-bad/15 text-bad{% else %}bg-warn/15 text-warn{% endif %}">{{ r.status|upper }}</span>
+            <div class="flex items-center gap-2 font-semibold text-ink">
+              <span class="w-2 h-2 rounded-full shrink-0" style="background: {{ r.accent }}"></span>
+              <span>{{ r.assistant_name }}</span>
+            </div>
+            <div class="text-[11px] font-mono text-muted pl-4">{{ r.agent_id }}{% if r.source and r.source != 'chat' %} · {{ r.source }}{% endif %}</div>
           </td>
-          <td class="px-4 py-3 whitespace-nowrap font-mono text-[12px] text-muted">{{ (r.prompt_tokens or 0) + (r.completion_tokens or 0) }}</td>
+          <td class="px-4 py-3 max-w-[240px]">
+            <div class="font-medium text-ink truncate" title="{{ r.display_title }}">{{ r.display_title }}</div>
+            {% if r.error_message %}
+            <div class="text-[11.5px] text-bad truncate mt-0.5" title="{{ r.error_message }}">{{ r.error_message }}</div>
+            {% elif r.last_preview %}
+            <div class="text-[11.5px] text-muted truncate mt-0.5">{{ r.last_preview }}</div>
+            {% endif %}
+          </td>
+          <td class="px-4 py-3 whitespace-nowrap">
+            {% set st = r.status|lower %}
+            <span class="pill {% if st in ('succeeded', 'completed') %}bg-ok/15 text-ok{% elif st == 'failed' %}bg-bad/15 text-bad{% elif st == 'stopped' %}bg-subtle text-muted{% else %}bg-warn/15 text-warn{% endif %}">{{ st|upper }}</span>
+          </td>
+          <td class="px-4 py-3 whitespace-nowrap">
+            <div class="font-mono text-[12.5px] font-semibold text-ink tabular-nums">{{ '{:,}'.format(r.total_tokens) }}</div>
+            <div class="text-[10.5px] font-mono text-muted tabular-nums">{{ r.prompt_tokens or 0 }} in · {{ r.completion_tokens or 0 }} out</div>
+          </td>
           <td class="px-4 py-3 whitespace-nowrap text-right">
             <a href="/ai/meeting?thread_id={{ r.thread_id }}" hx-boost="true" class="btn btn-ghost btn-sm">Inspect</a>
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="5" class="px-4 py-8 text-center text-muted">No agent runs recorded in this window yet.</td></tr>
+        <tr><td colspan="6" class="px-4 py-10 text-center text-muted">No agent runs match these filters in the selected time window.</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+
+  <!-- Pagination Footer -->
+  {% if meta.total_pages > 1 or meta.total > 0 %}
+  <div class="px-5 py-3 border-t border-line bg-subtle/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[12.5px]">
+    <div class="text-muted">Page <strong class="text-ink">{{ meta.page }}</strong> of <strong class="text-ink">{{ meta.total_pages }}</strong> · {{ meta.total }} total runs</div>
+    <div class="flex flex-wrap items-center gap-1.5">
+      {% if meta.has_prev %}
+      <a href="/ai/analytics?{{ qs_base }}&page={{ meta.page - 1 }}#executions" hx-boost="true" class="btn btn-ghost btn-sm">← Previous</a>
+      {% else %}
+      <span class="btn btn-ghost btn-sm opacity-40 pointer-events-none">← Previous</span>
+      {% endif %}
+
+      {% set start_p = [1, meta.page - 2]|max %}
+      {% set end_p = [meta.total_pages, meta.page + 2]|min %}
+      {% for pno in range(start_p, end_p + 1) %}
+      <a href="/ai/analytics?{{ qs_base }}&page={{ pno }}#executions" hx-boost="true" class="btn btn-sm {% if pno == meta.page %}btn-primary{% else %}btn-ghost{% endif %}">{{ pno }}</a>
+      {% endfor %}
+
+      {% if meta.has_next %}
+      <a href="/ai/analytics?{{ qs_base }}&page={{ meta.page + 1 }}#executions" hx-boost="true" class="btn btn-ghost btn-sm">Next →</a>
+      {% else %}
+      <span class="btn btn-ghost btn-sm opacity-40 pointer-events-none">Next →</span>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
 </div>
 {% endblock %}

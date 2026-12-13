@@ -417,9 +417,10 @@ class MeetingService:
                 except Exception:
                     thread = None
             if thread is None:
+                thread_title = " ".join(message.strip().split())[:72]
                 thread = await self._chat.create_thread(
                     agent_id=aid,
-                    title=f"Meeting · {agent['name']}",
+                    title=thread_title or f"Meeting · {agent['name']}",
                     actor=actor,
                     timezone_name=timezone_name or "Asia/Kolkata",
                 )

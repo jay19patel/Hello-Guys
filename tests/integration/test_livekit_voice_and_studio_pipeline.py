@@ -900,3 +900,130 @@ def test_detect_voice_switches_for_hindi_hinglish_and_gujarati() -> None:
         )
         == "en-GB-SoniaNeural"
     )
+
+
+async def test_ai_meeting_page_enriches_conversations_and_hides_tool_rows(
+    client: httpx.AsyncClient,
+    test_app: FastAPI,
+) -> None:
+    from app.modules.hello_guy_ai.models.ai_models import Message, Thread
+
+    await _bootstrap_admin(client)
+    login = await client.post(
+        "/api/v1/auth/login", json={"username": "studioadmin", "password": PW}
+    )
+    assert login.status_code == 200
+    login_web = await client.post(
+        "/login",
+        data={"mode": "login", "username": "studioadmin", "password": PW},
+        follow_redirects=False,
+    )
+    assert login_web.status_code == 303
+
+    async with test_app.state.session_factory() as session:
+        visible = Thread(
+            agent_id="studio_producer",
+            user_id=1,
+            title="Meeting · Creative Studio Producer",
+            source="chat",
+        )
+        delegation = Thread(
+            agent_id="sales_assistant",
+            user_id=1,
+            title="Delegated from general_assistant",
+            source="delegation",
+        )
+        session.add_all([visible, delegation])
+        await session.flush()
+        session.add_all(
+            [
+                Message(thread_id=visible.id, role="user", content="Studio pack status batao"),
+                Message(thread_id=visible.id, role="assistant", content=""),
+                Message(thread_id=visible.id, role="tool", content='{"secret_raw_tool": true}'),
+                Message(
+                    thread_id=visible.id,
+                    role="assistant",
+                    content="Aapka Creative Studio Pack ready hai.",
+                ),
+            ]
+        )
+        await session.commit()
+        visible_id = visible.id
+
+    page = await client.get(f"/ai/meeting?thread_id={visible_id}")
+    assert page.status_code == 200
+    html = page.text
+    assert "Meeting Participants (8)" in html
+    assert "Conversations (1)" in html
+    assert "Studio pack status batao" in html
+    assert "Aapka Creative Studio Pack ready hai." in html
+    assert "Delegated from general_assistant" not in html
+    assert "secret_raw_tool" not in html
+    assert "Thinking" in html
+    assert "Writing" in html
+    assert "Speaking" in html
+
+    del_resp = await client.post(f"/web/agents/threads/{visible_id}/delete")
+    assert del_resp.status_code in (200, 302, 303)
+    after = await client.get("/ai/meeting")
+    assert after.status_code == 200
+    assert "Conversations (0)" in after.text
+
+
+async def test_ai_analytics_filters_and_pagination(
+    client: httpx.AsyncClient,
+    test_app: FastAPI,
+) -> None:
+    from app.modules.hello_guy_ai.models.ai_models import Message, Run, Thread
+
+    await _bootstrap_admin(client)
+    login_web = await client.post(
+        "/login",
+        data={"mode": "login", "username": "studioadmin", "password": PW},
+        follow_redirects=False,
+    )
+    assert login_web.status_code == 303
+
+    async with test_app.state.session_factory() as session:
+        t1 = Thread(agent_id="sales_assistant", user_id=1, title="Meeting · Sales Assistant")
+        t2 = Thread(agent_id="studio_producer", user_id=1, title="Studio Render Issue")
+        session.add_all([t1, t2])
+        await session.flush()
+        session.add(Message(thread_id=t1.id, role="user", content="Schedule Retail demo"))
+        for i in range(6):
+            session.add(
+                Run(
+                    thread_id=t1.id,
+                    agent_id="sales_assistant",
+                    status="succeeded",
+                    prompt_tokens=100 + i,
+                    completion_tokens=20,
+                )
+            )
+        session.add(
+            Run(
+                thread_id=t2.id,
+                agent_id="studio_producer",
+                status="failed",
+                prompt_tokens=50,
+                completion_tokens=0,
+                error_message="Timeout connecting to render worker",
+            )
+        )
+        await session.commit()
+
+    page1 = await client.get("/ai/analytics?page_size=5&page=1")
+    assert page1.status_code == 200
+    assert "Showing 1-5 of 7 matching runs" in page1.text
+    assert "Next →" in page1.text
+
+    page2 = await client.get("/ai/analytics?page_size=5&page=2")
+    assert page2.status_code == 200
+    assert "Showing 6-7 of 7 matching runs" in page2.text
+    assert "Schedule Retail demo" in page2.text
+
+    filtered = await client.get("/ai/analytics?agent_id=studio_producer&status=failed&q=Timeout")
+    assert filtered.status_code == 200
+    assert "Showing 1-1 of 1 matching runs" in filtered.text
+    assert "Timeout connecting to render worker" in filtered.text
+    assert "FAILED" in filtered.text

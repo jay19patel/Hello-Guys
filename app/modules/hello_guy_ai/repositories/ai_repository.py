@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -96,17 +97,28 @@ class ThreadRepository(SQLAlchemyRepository[Thread, str]):
         super().__init__(session, Thread)
 
     async def list_for_user(
-        self, *, user_id: int | None = None, offset: int = 0, limit: int = 20
+        self,
+        *,
+        user_id: int | None = None,
+        offset: int = 0,
+        limit: int = 20,
+        exclude_sources: tuple[str, ...] = (),
     ) -> tuple[Sequence[Thread], int]:
         stmt = select(Thread)
         count_stmt = select(func.count(Thread.id))
         if user_id is not None:
             stmt = stmt.where(Thread.user_id == user_id)
             count_stmt = count_stmt.where(Thread.user_id == user_id)
+        if exclude_sources:
+            stmt = stmt.where(Thread.source.notin_(exclude_sources))
+            count_stmt = count_stmt.where(Thread.source.notin_(exclude_sources))
         stmt = stmt.order_by(Thread.updated_at.desc()).offset(offset).limit(limit)
         items = (await self._session.execute(stmt)).scalars().all()
         total = int((await self._session.execute(count_stmt)).scalar_one())
         return items, total
+
+    async def delete_thread(self, thread: Thread) -> None:
+        await self._session.delete(thread)
 
 
 class RunRepository(SQLAlchemyRepository[Run, str]):
@@ -189,6 +201,43 @@ class MessageRepository(SQLAlchemyRepository[Message, int]):
         )
         rows = (await self._session.execute(stmt)).scalars().all()
         return list(reversed(rows))
+
+    async def summarize_threads(self, thread_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """Return count, first user prompt, and latest message snippet per thread."""
+        if not thread_ids:
+            return {}
+        stmt = (
+            select(Message)
+            .where(
+                Message.thread_id.in_(thread_ids),
+                Message.role.in_(("user", "assistant")),
+                Message.content != "",
+            )
+            .order_by(Message.id.asc())
+        )
+        rows = (await self._session.execute(stmt)).scalars().all()
+        summaries: dict[str, dict[str, Any]] = {}
+        for msg in rows:
+            text = " ".join((msg.content or "").split())
+            if not text:
+                continue
+            entry = summaries.setdefault(
+                msg.thread_id,
+                {
+                    "count": 0,
+                    "first_user": "",
+                    "last_preview": "",
+                    "last_role": "",
+                    "last_at": None,
+                },
+            )
+            entry["count"] += 1
+            if msg.role == "user" and not entry["first_user"]:
+                entry["first_user"] = text[:72]
+            entry["last_preview"] = text[:96]
+            entry["last_role"] = msg.role
+            entry["last_at"] = msg.created_at
+        return summaries
 
 
 class KnowledgeRepository(SQLAlchemyRepository[KnowledgeBase, int]):

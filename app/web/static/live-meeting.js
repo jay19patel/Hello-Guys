@@ -12,9 +12,11 @@
     micEnabled: true,
     roomName: "",
     startedAt: 0,
+    speakerAgentId: "",
     speakerName: "",
     speakerRole: "",
-    speakerStatus: "", // "thinking" | "speaking" | ""
+    speakerStatus: "", // "thinking" | "writing" | "speaking" | "listening" | ""
+    agentStatuses: {}, // { [agent_id]: "thinking" | "writing" | "speaking" }
     routeText: "",
     transcript: [], // { isUser, name, role, accent, text, time }
   };
@@ -125,9 +127,11 @@
     state.micEnabled = true;
     state.roomName = "";
     state.startedAt = 0;
+    state.speakerAgentId = "";
     state.speakerName = "";
     state.speakerRole = "";
     state.speakerStatus = "";
+    state.agentStatuses = {};
     state.routeText = "Live call ended.";
     emit();
   }
@@ -184,13 +188,26 @@
           } else if (msg.type === "route_info") {
             state.routeText = `Live: ${msg.agents || ""} · ${msg.reason || ""}`;
           } else if (msg.type === "agent_status") {
-            state.speakerName = msg.agent_name || "";
-            state.speakerRole = msg.role || "";
-            state.speakerStatus = msg.status || "thinking";
+            const nextStatus = msg.status || "thinking";
+            state.speakerAgentId = msg.agent_id || "";
+            if (msg.agent_name) state.speakerName = msg.agent_name;
+            if (msg.role) state.speakerRole = msg.role;
+            state.speakerStatus = nextStatus;
+            if (nextStatus === "listening") {
+              state.agentStatuses = {};
+              state.speakerName = "";
+              state.speakerAgentId = "";
+            } else if (msg.agent_id) {
+              state.agentStatuses = { [msg.agent_id]: nextStatus };
+            }
           } else if (msg.type === "agent_reply") {
+            state.speakerAgentId = msg.agent_id || "";
             state.speakerName = msg.agent_name || "";
             state.speakerRole = msg.role || "";
             state.speakerStatus = "speaking";
+            if (msg.agent_id) {
+              state.agentStatuses = { [msg.agent_id]: "speaking" };
+            }
             addTranscript({
               isUser: false,
               name: msg.agent_name || "AI",
@@ -202,8 +219,10 @@
             speakTimer = setTimeout(() => {
               state.speakerStatus = "";
               state.speakerName = "";
+              state.speakerAgentId = "";
+              state.agentStatuses = {};
               emit();
-            }, 6000);
+            }, 15000);
           }
           emit();
         } catch (_) {}

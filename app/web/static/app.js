@@ -998,12 +998,16 @@
     const cfg = typeof config === "string" ? { agentId: config } : config || {};
     return {
       selectedAgent: cfg.agentId || "auto",
+      agentIds: Array.isArray(cfg.agentIds) ? cfg.agentIds : [],
       threadId: cfg.threadId || null,
       threadMap: {},
       lastAgentId: "",
       prompt: "",
       messages: Array.isArray(cfg.messages) ? cfg.messages : [],
       sending: false,
+      localAgentStates: {},
+      liveAgentStatuses: {},
+      writingTimer: null,
       voiceEnabled: localStorage.getItem("hg-voice-mode") === "1",
       listening: false,
       ttsEnabled: true,
@@ -1031,6 +1035,7 @@
             this.liveConnecting = Boolean(st.connecting);
             this.liveMicEnabled = Boolean(st.micEnabled);
             this.liveSpeaker = st.speakerName || "";
+            this.liveAgentStatuses = st.agentStatuses ? { ...st.agentStatuses } : {};
             if (st.routeText) this.liveStatus = st.routeText;
             if (Array.isArray(st.transcript) && st.transcript.length > this.liveRenderedCount) {
               for (let i = this.liveRenderedCount; i < st.transcript.length; i += 1) {
@@ -1052,6 +1057,7 @@
       },
       destroy() {
         if (this.timer) clearInterval(this.timer);
+        if (this.writingTimer) clearTimeout(this.writingTimer);
         if (this.liveUnsub) this.liveUnsub();
         this.stopPlayback();
         if (this.mediaRecorder && this.listening) {
@@ -1116,10 +1122,28 @@
           this.threadId = this.threadMap[agentId] || null;
         }
       },
-      async speakReply(text, voice = "") {
+      agentLiveState(agentId) {
+        const direct = this.liveAgentStatuses[agentId] || this.localAgentStates[agentId] || "";
+        if (direct) return direct;
+        return this.liveActive ? "listening" : "";
+      },
+      activeActivityText() {
+        const merged = { ...this.localAgentStates, ...this.liveAgentStatuses };
+        const entries = Object.entries(merged);
+        const speaking = entries.find(([, st]) => st === "speaking");
+        if (speaking) return "Speaking…";
+        const writing = entries.find(([, st]) => st === "writing");
+        if (writing) return "Writing response…";
+        const thinking = entries.find(([, st]) => st === "thinking");
+        if (thinking || this.sending) return "Thinking…";
+        if (this.liveActive) return "Hands-free Live Voice active · Speak naturally";
+        return "Text chat ready · Click Start Live Call for hands-free voice";
+      },
+      async speakReply(text, voice = "", agentId = "") {
         if (!this.voiceEnabled || !this.ttsEnabled || !text) return;
         this.stopPlayback();
         try {
+          if (agentId) this.localAgentStates = { [agentId]: "speaking" };
           const resp = await fetch("/api/v1/ai/voice/speak", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1131,11 +1155,19 @@
             const url = URL.createObjectURL(blob);
             const audio = new Audio(url);
             this.activeAudio = audio;
-            audio.onended = () => URL.revokeObjectURL(url);
+            const clearSpeaking = () => {
+              URL.revokeObjectURL(url);
+              if (agentId && this.localAgentStates[agentId] === "speaking") {
+                this.localAgentStates = {};
+              }
+            };
+            audio.onended = clearSpeaking;
+            audio.onerror = clearSpeaking;
             await audio.play();
             return;
           }
         } catch (_) {}
+        if (agentId) this.localAgentStates = {};
         if (typeof window.speechSynthesis !== "undefined") {
           window.speechSynthesis.speak(new SpeechSynthesisUtterance(text.slice(0, 400)));
         }
@@ -1219,8 +1251,20 @@
       async sendMessage() {
         const text = (this.prompt || "").trim();
         if (!text || this.sending) return;
+        if (this.writingTimer) clearTimeout(this.writingTimer);
         this.prompt = "";
         this.sending = true;
+        if (this.selectedAgent === "all") {
+          const thinkingMap = {};
+          this.agentIds.forEach((aid) => {
+            thinkingMap[aid] = "thinking";
+          });
+          this.localAgentStates = thinkingMap;
+        } else if (this.selectedAgent === "auto") {
+          this.localAgentStates = { general_assistant: "thinking" };
+        } else {
+          this.localAgentStates = { [this.selectedAgent]: "thinking" };
+        }
         this.messages.push({ role: "user", content: text, agent: "You" });
         this.$nextTick(() => {
           const box = document.getElementById("chat-messages");
@@ -1249,6 +1293,11 @@
             if (dispatches.length === 1) {
               this.lastAgentId = dispatches[0].agent_id;
             }
+            const writingMap = {};
+            dispatches.forEach((d) => {
+              if (d.agent_id) writingMap[d.agent_id] = "writing";
+            });
+            this.localAgentStates = writingMap;
             for (const d of dispatches) {
               this.threadMap[d.agent_id] = d.thread_id;
               const replyText = d.reply || "No response received.";
@@ -1258,8 +1307,13 @@
                 agent: `${d.agent_name} · ${d.role}`,
               });
               if (dispatches.length === 1) {
-                await this.speakReply(replyText, d.voice || "");
+                await this.speakReply(replyText, d.voice || "", d.agent_id || "");
               }
+            }
+            if (!(this.voiceEnabled && this.ttsEnabled && dispatches.length === 1)) {
+              this.writingTimer = setTimeout(() => {
+                this.localAgentStates = {};
+              }, 1100);
             }
             return;
           }
@@ -1284,9 +1338,17 @@
           const mData = await mRes.json();
           const reply = mData?.reply?.content || mData?.error?.message || "No response received.";
           this.lastAgentId = this.selectedAgent;
+          this.localAgentStates = { [this.selectedAgent]: "writing" };
           this.messages.push({ role: "assistant", content: reply, agent: this.selectedAgent });
-          await this.speakReply(reply);
+          if (this.voiceEnabled && this.ttsEnabled) {
+            await this.speakReply(reply, "", this.selectedAgent);
+          } else {
+            this.writingTimer = setTimeout(() => {
+              this.localAgentStates = {};
+            }, 1100);
+          }
         } catch (err) {
+          this.localAgentStates = {};
           this.messages.push({ role: "assistant", content: err?.message || String(err), agent: "System" });
         } finally {
           this.sending = false;

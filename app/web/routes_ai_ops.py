@@ -30,11 +30,21 @@ async def ai_analytics_page(
     chat: ChatServiceDep,
     console: AIConsoleDep,
     period: str = "30d",
+    agent_id: str = "",
+    status: str = "",
+    q: str = "",
+    page: int = 1,
+    page_size: int = 15,
 ) -> Response:
     agents = await chat.list_available_agents()
     dash = await console.get_dashboard_details(
         period=period,
         redis_client=getattr(request.app.state, "redis", None),
+        agent_id=agent_id,
+        status=status,
+        q=q,
+        page=page,
+        page_size=page_size,
     )
     triggers = await console.list_triggers()
     return render_page(
@@ -45,6 +55,9 @@ async def ai_analytics_page(
         active_nav="ai_analytics",
         page_title="AI Analytics & Running Agents",
         period=period,
+        filter_agent_id=agent_id.strip(),
+        filter_status=status.strip().lower(),
+        filter_q=q.strip(),
         agents=agents,
         dash=dash,
         triggers=triggers,
@@ -59,11 +72,45 @@ async def ai_meeting_page(
     agent: str = "",
     thread_id: str | None = None,
 ) -> Response:
-    agents = await chat.list_available_agents()
+    all_agents = await chat.list_available_agents()
+    agents = [a for a in all_agents if a.in_meeting and a.agent_id != "website_assistant"]
+    if not agents:
+        agents = all_agents
+    agent_lookup = {a.agent_id: a for a in all_agents}
+
     threads_page = await chat.list_threads(
-        actor=session.principal, params=PageParams(page=1, page_size=30)
+        actor=session.principal,
+        params=PageParams(page=1, page_size=30),
+        exclude_sources=("delegation",),
     )
     threads = list(threads_page.items)
+    summaries = await chat.summarize_threads([t.id for t in threads])
+
+    thread_cards: list[dict[str, object]] = []
+    for t in threads:
+        info = summaries.get(t.id, {})
+        ag = agent_lookup.get(t.agent_id)
+        raw_title = (t.title or "").strip()
+        is_generic = raw_title.startswith("Meeting ·") or raw_title.startswith("Chat with")
+        display_title = (
+            str(info.get("first_user") or "")
+            if is_generic and info.get("first_user")
+            else raw_title
+        ) or (ag.name if ag else t.agent_id)
+        last_at = info.get("last_at") or t.updated_at
+        thread_cards.append(
+            {
+                "id": t.id,
+                "agent_id": t.agent_id,
+                "agent_name": ag.name if ag else t.agent_id.replace("_", " ").title(),
+                "agent_accent": (ag.accent if ag else "") or "#6366f1",
+                "display_title": display_title,
+                "last_preview": str(info.get("last_preview") or "No messages yet"),
+                "msg_count": int(info.get("count") or 0),
+                "time_label": last_at.strftime("%b %d, %H:%M") if last_at else "",
+            }
+        )
+
     active = (
         next((t for t in threads if t.id == thread_id), None)
         if thread_id
@@ -80,13 +127,16 @@ async def ai_meeting_page(
         agent
         or (active.agent_id if (thread_id and active is not None) else "auto")
     )
+    active_agent_obj = agent_lookup.get(active.agent_id) if active is not None else None
+    active_agent_label = active_agent_obj.name if active_agent_obj else selected_agent
     serialized_messages = [
         {
             "role": m.role,
             "content": m.content,
-            "agent": "You" if m.role == "user" else selected_agent,
+            "agent": "You" if m.role == "user" else active_agent_label,
         }
         for m in raw_messages
+        if m.role in ("user", "assistant") and (m.content or "").strip()
     ]
     return render_page(
         request,
@@ -96,7 +146,7 @@ async def ai_meeting_page(
         active_nav="ai_meeting",
         page_title="Meeting with AI",
         agents=agents,
-        threads=threads,
+        threads=thread_cards,
         active_thread=active,
         initial_messages=serialized_messages,
         selected_agent=selected_agent,
@@ -153,6 +203,17 @@ async def web_reset_agent_thread(
 ) -> Response:
     await chat.reset_thread_runs(thread_id=thread_id, actor=session.principal)
     return redirect_see_other(f"/ai/meeting?thread_id={thread_id}", request=request)
+
+
+@router.post("/web/agents/threads/{thread_id}/delete")
+async def web_delete_agent_thread(
+    request: Request,
+    thread_id: str,
+    session: WebSessionDep,
+    chat: ChatServiceDep,
+) -> Response:
+    await chat.delete_thread(thread_id=thread_id, actor=session.principal)
+    return redirect_see_other("/ai/meeting", request=request)
 
 
 @router.get("/inbox")

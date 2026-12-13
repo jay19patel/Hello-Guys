@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from croniter import croniter
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
@@ -33,6 +33,7 @@ from app.modules.hello_guy_ai.repositories.ai_repository import (
     AIConfigRepository,
     KnowledgeRepository,
     LLMModelRepository,
+    MessageRepository,
     TriggerRepository,
 )
 
@@ -566,39 +567,104 @@ class AIConsoleService:
         ]
 
     async def get_dashboard_details(
-        self, *, period: str = "30d", redis_client: Any = None
+        self,
+        *,
+        period: str = "30d",
+        redis_client: Any = None,
+        agent_id: str = "",
+        status: str = "",
+        q: str = "",
+        page: int = 1,
+        page_size: int = 15,
     ) -> dict[str, Any]:
-        """Rich AI Analytics dashboard data matching Django hello_guy_ai/analytics."""
+        """Rich AI Analytics dashboard data with filtering and pagination."""
         days_map = {"7d": 7, "30d": 30, "90d": 90}
         cutoff = (
             datetime.now(UTC) - timedelta(days=days_map[period]) if period in days_map else None
         )
         base_filter = [Run.created_at >= cutoff] if cutoff is not None else []
 
-        runs_stmt = (
-            select(Run, Thread.agent_id, Thread.title, AgentProfile.name)
+        runs_filters: list[Any] = list(base_filter)
+        clean_agent = agent_id.strip()
+        clean_status = status.strip().lower()
+        clean_q = q.strip()
+        if clean_agent:
+            runs_filters.append(Thread.agent_id == clean_agent)
+        if clean_status:
+            runs_filters.append(Run.status == clean_status)
+        if clean_q:
+            like_q = f"%{clean_q}%"
+            runs_filters.append(
+                or_(
+                    Thread.title.ilike(like_q),
+                    Thread.agent_id.ilike(like_q),
+                    AgentProfile.name.ilike(like_q),
+                    Run.error_message.ilike(like_q),
+                )
+            )
+
+        count_stmt = (
+            select(func.count(Run.id))
             .join(Thread, Run.thread_id == Thread.id)
             .outerjoin(AgentProfile, AgentProfile.agent_id == Thread.agent_id)
-            .where(*base_filter)
+            .where(*runs_filters)
+        )
+        total_filtered = int((await self._session.execute(count_stmt)).scalar_one())
+        safe_size = min(max(5, int(page_size)), 50)
+        total_pages = max(1, (total_filtered + safe_size - 1) // safe_size)
+        safe_page = min(max(1, int(page)), total_pages)
+        offset = (safe_page - 1) * safe_size
+
+        runs_stmt = (
+            select(
+                Run,
+                Thread.agent_id,
+                Thread.title,
+                Thread.source,
+                AgentProfile.name,
+                AgentProfile.accent,
+            )
+            .join(Thread, Run.thread_id == Thread.id)
+            .outerjoin(AgentProfile, AgentProfile.agent_id == Thread.agent_id)
+            .where(*runs_filters)
             .order_by(Run.created_at.desc())
-            .limit(30)
+            .offset(offset)
+            .limit(safe_size)
         )
         run_rows = (await self._session.execute(runs_stmt)).all()
-        recent_runs = [
-            {
-                "id": run.id,
-                "thread_id": run.thread_id,
-                "agent_id": agent_id,
-                "assistant_name": agent_name or agent_id,
-                "thread_title": thread_title or agent_id,
-                "status": run.status,
-                "prompt_tokens": run.prompt_tokens,
-                "completion_tokens": run.completion_tokens,
-                "error_message": run.error_message,
-                "created_at": run.created_at,
-            }
-            for run, agent_id, thread_title, agent_name in run_rows
-        ]
+        summaries = await MessageRepository(self._session).summarize_threads(
+            list({run.thread_id for run, *_ in run_rows})
+        )
+        recent_runs = []
+        for run, row_agent_id, thread_title, source, agent_name, agent_accent in run_rows:
+            raw_title = (thread_title or "").strip()
+            info = summaries.get(run.thread_id, {})
+            is_generic = raw_title.startswith("Meeting ·") or raw_title.startswith("Chat with")
+            display_title = (
+                str(info.get("first_user") or "")
+                if is_generic and info.get("first_user")
+                else raw_title
+            ) or (agent_name or row_agent_id)
+            recent_runs.append(
+                {
+                    "id": run.id,
+                    "thread_id": run.thread_id,
+                    "agent_id": row_agent_id,
+                    "assistant_name": agent_name or row_agent_id,
+                    "accent": agent_accent or "#6366f1",
+                    "thread_title": raw_title or row_agent_id,
+                    "display_title": display_title,
+                    "last_preview": str(info.get("last_preview") or ""),
+                    "source": source or "chat",
+                    "status": run.status,
+                    "prompt_tokens": run.prompt_tokens,
+                    "completion_tokens": run.completion_tokens,
+                    "total_tokens": (run.prompt_tokens or 0) + (run.completion_tokens or 0),
+                    "error_message": run.error_message,
+                    "created_at": run.created_at,
+                    "time_label": run.created_at.strftime("%b %d, %H:%M") if run.created_at else "",
+                }
+            )
 
         agg_stmt = (
             select(
@@ -641,6 +707,16 @@ class AIConsoleService:
             "memory_count": mem_count,
             "live_runs": live_runs,
             "recent_runs": recent_runs,
+            "runs_meta": {
+                "page": safe_page,
+                "page_size": safe_size,
+                "total": total_filtered,
+                "total_pages": total_pages,
+                "has_prev": safe_page > 1,
+                "has_next": safe_page < total_pages,
+                "start_idx": offset + 1 if total_filtered else 0,
+                "end_idx": min(offset + safe_size, total_filtered),
+            },
             "agent_totals": agent_totals,
             "chat_model": default_model,
             "redis_ok": redis_ok,
