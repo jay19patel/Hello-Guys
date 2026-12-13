@@ -251,36 +251,57 @@ async def transcribe_audio_remote(
     }
 
 
-async def synthesize_edge_tts(text: str, voice: str) -> bytes:
-    """Stream MP3 audio bytes asynchronously from edge-tts."""
-    communicate = edge_tts.Communicate(text=text, voice=voice)
-    chunks: list[bytes] = []
-    async for chunk in communicate.stream():
-        if chunk.get("type") == "audio":
-            data = chunk.get("data")
-            if isinstance(data, (bytes, bytearray)):
-                chunks.append(bytes(data))
-    audio = b"".join(chunks)
-    if not audio:
-        raise VoiceProcessingError("TTS engine returned empty audio.")
-    return audio
+async def synthesize_edge_tts(text: str, voice: str, *, retries: int = 3) -> bytes:
+    """Stream MP3 audio bytes asynchronously from edge-tts with transient retry."""
+    last_exc: Exception | None = None
+    for attempt in range(retries):
+        try:
+            communicate = edge_tts.Communicate(text=text, voice=voice)
+            chunks: list[bytes] = []
+            async for chunk in communicate.stream():
+                if chunk.get("type") == "audio":
+                    data = chunk.get("data")
+                    if isinstance(data, (bytes, bytearray)):
+                        chunks.append(bytes(data))
+            audio = b"".join(chunks)
+            if audio:
+                return audio
+            last_exc = VoiceProcessingError("TTS engine returned empty audio.")
+        except VoiceProcessingError as exc:
+            last_exc = exc
+        except Exception as exc:
+            last_exc = exc
+        if attempt + 1 < retries:
+            await asyncio.sleep(0.6 * (attempt + 1))
+    if isinstance(last_exc, VoiceProcessingError):
+        raise last_exc
+    raise last_exc or VoiceProcessingError("TTS engine returned empty audio.")
 
 
 async def synthesize_speech_async(
     text: str, voice: str = "", *, voices: dict[str, str] | None = None
 ) -> bytes:
-    """Convert assistant reply text into MP3 audio bytes."""
+    """Convert assistant reply text into MP3 audio bytes with fallback voice recovery."""
     cleaned = clean_text_for_speech(text)
     if not cleaned:
         raise ValueError("Nothing speakable in the provided text.")
     chosen_voice = detect_voice(cleaned, requested_voice=voice, voices=voices)
-    try:
-        return await synthesize_edge_tts(cleaned, chosen_voice)
-    except VoiceProcessingError:
-        raise
-    except Exception as exc:
-        logger.error("tts_synthesis_failed", voice=chosen_voice, exc_info=True)
-        raise VoiceProcessingError("Text-to-speech synthesis failed.") from exc
+    fallback_voice = (
+        "hi-IN-SwaraNeural" if chosen_voice.startswith("hi-") else "en-IN-NeerjaNeural"
+    )
+    candidates = (
+        [chosen_voice] if chosen_voice == fallback_voice else [chosen_voice, fallback_voice]
+    )
+    last_exc: Exception | None = None
+    for candidate in candidates:
+        try:
+            return await synthesize_edge_tts(cleaned, candidate)
+        except Exception as exc:
+            last_exc = exc
+            logger.warning("tts_attempt_failed", voice=candidate, error=str(exc))
+    if isinstance(last_exc, VoiceProcessingError):
+        raise last_exc
+    raise VoiceProcessingError("Text-to-speech synthesis failed.") from last_exc
 
 
 def synthesize_speech_sync(
