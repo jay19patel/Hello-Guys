@@ -37,7 +37,8 @@ data/
 playwright_google_profile/
 
 # Media, Logs & OS
-media/
-backend/media/
+/media/
+/backend/media/
+!docs/media/
 *.log
 .DS_Store
