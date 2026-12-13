@@ -1,7 +1,10 @@
 """Shared Phase 0 pytest fixtures for async SQLite, FakeRedis, and FastAPI test client."""
 
+import os
 from collections.abc import AsyncIterator
 from pathlib import Path
+
+os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
 
 import fakeredis.aioredis
 import httpx
@@ -22,16 +25,22 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 
 @pytest.fixture
-def test_settings(tmp_path: Path) -> AppSettings:
-    """Create isolated per-test SQLite AppSettings."""
+def test_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AppSettings:
+    """Create isolated per-test SQLite AppSettings without reading local .env."""
     db_file = tmp_path / "test_app.db"
     media_dir = tmp_path / "media"
-    return AppSettings(
-        app_env="test",
-        debug=True,
-        database_url=f"sqlite+aiosqlite:///{db_file}",
-        media_root=media_dir,
-        jwt_secret_key="test-jwt-secret-key-at-least-32-bytes-long",
+    monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{db_file}")
+    monkeypatch.setenv("FIELD_ENCRYPTION_KEY", "")
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-jwt-secret-key-at-least-32-bytes-long")
+    return AppSettings.model_validate(
+        {
+            "app_env": "test",
+            "debug": True,
+            "database_url": f"sqlite+aiosqlite:///{db_file}",
+            "media_root": media_dir,
+            "jwt_secret_key": "test-jwt-secret-key-at-least-32-bytes-long",
+            "field_encryption_key": "",
+        }
     )
 
 

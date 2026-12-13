@@ -1,0 +1,302 @@
+"""Voice services (STT + Edge TTS) implementing SpeechPort for Meeting Room, LiveKit, and Studio."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import edge_tts
+import httpx
+import structlog
+
+from app.core.config import AppSettings, get_settings
+from app.modules.hello_guy_ai.exceptions import VoiceProcessingError
+from app.shared.speech import SpeechPort
+
+if TYPE_CHECKING:
+    from app.modules.hello_guy_ai.models.ai_models import AIConfig
+
+logger = structlog.get_logger(__name__)
+
+MAX_AUDIO_BYTES = 25 * 1024 * 1024
+MAX_TTS_CHARS = 1500
+DEFAULT_WHISPER_MODEL = "mlx-community/whisper-large-v3-turbo"
+
+VOICE_CHOICES: tuple[tuple[str, str], ...] = (
+    ("en-US-AndrewMultilingualNeural", "Andrew · Warm narrator (EN/HI)"),
+    ("en-US-AriaNeural", "Aria · Bright US English"),
+    ("en-GB-SoniaNeural", "Sonia · Clear UK English"),
+    ("en-GB-RyanNeural", "Ryan · Deep UK English"),
+    ("en-IN-NeerjaNeural", "Neerja · Indian English (Female)"),
+    ("en-IN-PrabhatNeural", "Prabhat · Indian English (Male)"),
+    ("hi-IN-SwaraNeural", "Swara · Hindi (Female)"),
+    ("hi-IN-MadhurNeural", "Madhur · Hindi (Male)"),
+    ("gu-IN-DhwaniNeural", "Dhwani · Gujarati (Female)"),
+    ("gu-IN-NiranjanNeural", "Niranjan · Gujarati (Male)"),
+)
+ALLOWED_VOICES: frozenset[str] = frozenset(code for code, _ in VOICE_CHOICES)
+
+_GUJARATI_RE = re.compile(r"[\u0A80-\u0AFF]")
+_DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+_CODE_BLOCK_RE = re.compile(r"```[\s\S]*?```")
+_INLINE_CODE_RE = re.compile(r"`([^`]*)`")
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
+_MD_SYNTAX_RE = re.compile(r"[#*_~>|]+")
+
+
+def language_voices(
+    cfg: AIConfig | None = None, settings: AppSettings | None = None
+) -> dict[str, str]:
+    """Return effective default Edge TTS voices for English, Hindi, and Gujarati."""
+    resolved = settings or get_settings()
+    return {
+        "en": (cfg.tts_voice_en if cfg else "")
+        or os.environ.get("HG_TTS_ENGLISH_VOICE")
+        or resolved.hg_tts_english_voice,
+        "hi": (cfg.tts_voice_hi if cfg else "")
+        or os.environ.get("HG_TTS_HINDI_VOICE")
+        or resolved.hg_tts_hindi_voice,
+        "gu": (cfg.tts_voice_gu if cfg else "")
+        or os.environ.get("HG_TTS_GUJARATI_VOICE")
+        or resolved.hg_tts_gujarati_voice,
+    }
+
+
+def clean_text_for_speech(text: str) -> str:
+    """Strip markdown formatting so TTS reads responses naturally."""
+    cleaned = _CODE_BLOCK_RE.sub(" ", text)
+    cleaned = _MD_LINK_RE.sub(r"\1", cleaned)
+    cleaned = _INLINE_CODE_RE.sub(r"\1", cleaned)
+    cleaned = _MD_SYNTAX_RE.sub(" ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if len(cleaned) > MAX_TTS_CHARS:
+        cleaned = cleaned[:MAX_TTS_CHARS].rsplit(" ", 1)[0] + "."
+    return cleaned
+
+
+def detect_voice(
+    text: str, requested_voice: str = "", voices: dict[str, str] | None = None
+) -> str:
+    """Select an appropriate Edge TTS voice for Gujarati, Hindi, or English text."""
+    candidate = requested_voice.strip()
+    if candidate in ALLOWED_VOICES:
+        return candidate
+
+    resolved = voices or language_voices()
+    gu_count = len(_GUJARATI_RE.findall(text))
+    hi_count = len(_DEVANAGARI_RE.findall(text))
+    if gu_count > hi_count and gu_count >= 2:
+        return resolved["gu"]
+    if hi_count >= 2:
+        return resolved["hi"]
+    return resolved["en"]
+
+
+def convert_to_wav16k(input_path: Path, output_path: Path) -> None:
+    """Convert uploaded browser audio into 16 kHz mono WAV via ffmpeg."""
+    cmd = [
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-i",
+        str(input_path),
+        "-vn",
+        "-ac",
+        "1",
+        "-ar",
+        "16000",
+        "-f",
+        "wav",
+        str(output_path),
+    ]
+    try:
+        subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=60)  # noqa: S603
+    except FileNotFoundError as exc:
+        raise VoiceProcessingError("ffmpeg is not installed on the server.") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise VoiceProcessingError("Audio conversion timed out.") from exc
+    except subprocess.CalledProcessError as exc:
+        logger.warning("ffmpeg_conversion_failed", stderr=exc.stderr.strip())
+        raise VoiceProcessingError("Could not decode the recorded audio.") from exc
+
+
+def transcribe_audio_local(
+    audio_bytes: bytes, filename: str = "recording.webm", language: str = ""
+) -> dict[str, str]:
+    """Transcribe Hindi, Gujarati, or English audio locally with MLX Whisper."""
+    if not audio_bytes:
+        raise ValueError("Audio recording is empty.")
+    if len(audio_bytes) > MAX_AUDIO_BYTES:
+        raise ValueError("Audio file exceeds the 25 MB limit.")
+
+    suffix = Path(filename).suffix.lower() or ".webm"
+    if len(suffix) > 10 or not suffix.startswith("."):
+        suffix = ".webm"
+
+    lang_hint = language.strip().lower() or None
+    if lang_hint and lang_hint not in {"hi", "gu", "en"}:
+        lang_hint = None
+
+    try:
+        import mlx_whisper
+    except ImportError as exc:
+        raise VoiceProcessingError("mlx-whisper is not installed on this machine.") from exc
+
+    with tempfile.TemporaryDirectory(prefix="hg_stt_") as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        src_path = tmp_path / f"input{suffix}"
+        wav_path = tmp_path / "audio_16k.wav"
+        src_path.write_bytes(audio_bytes)
+        convert_to_wav16k(src_path, wav_path)
+
+        try:
+            result = mlx_whisper.transcribe(
+                str(wav_path),
+                path_or_hf_repo=DEFAULT_WHISPER_MODEL,
+                language=lang_hint,
+                initial_prompt="Hindi, Gujarati, English CRM conversation.",
+            )
+        except Exception as exc:
+            logger.error("mlx_whisper_failed", exc_info=True)
+            raise VoiceProcessingError("Speech transcription failed.") from exc
+
+    text = str(result.get("text") or "").strip()
+    detected_language = str(result.get("language") or lang_hint or "").strip()
+    return {"text": text, "language": detected_language}
+
+
+async def transcribe_audio_remote(
+    audio_bytes: bytes,
+    *,
+    filename: str = "recording.webm",
+    language: str = "",
+    base_url: str,
+    api_key: str,
+    model: str,
+) -> dict[str, str]:
+    """Transcribe audio via an OpenAI-compatible /v1/audio/transcriptions endpoint."""
+    endpoint = f"{base_url.rstrip('/')}/audio/transcriptions"
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    data: dict[str, str] = {"model": model or "whisper-1"}
+    if language.strip():
+        data["language"] = language.strip()
+    files = {"file": (filename or "recording.webm", audio_bytes, "application/octet-stream")}
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            resp = await client.post(endpoint, headers=headers, data=data, files=files)
+    except httpx.HTTPError as exc:
+        raise VoiceProcessingError(f"STT endpoint unreachable: {exc}") from exc
+    if resp.status_code >= 400:
+        raise VoiceProcessingError(f"STT endpoint returned HTTP {resp.status_code}.")
+    payload = resp.json()
+    return {
+        "text": str(payload.get("text") or "").strip(),
+        "language": str(payload.get("language") or language or "").strip(),
+    }
+
+
+async def synthesize_edge_tts(text: str, voice: str) -> bytes:
+    """Stream MP3 audio bytes asynchronously from edge-tts."""
+    communicate = edge_tts.Communicate(text=text, voice=voice)
+    chunks: list[bytes] = []
+    async for chunk in communicate.stream():
+        if chunk.get("type") == "audio":
+            data = chunk.get("data")
+            if isinstance(data, (bytes, bytearray)):
+                chunks.append(bytes(data))
+    audio = b"".join(chunks)
+    if not audio:
+        raise VoiceProcessingError("TTS engine returned empty audio.")
+    return audio
+
+
+async def synthesize_speech_async(
+    text: str, voice: str = "", *, voices: dict[str, str] | None = None
+) -> bytes:
+    """Convert assistant reply text into MP3 audio bytes."""
+    cleaned = clean_text_for_speech(text)
+    if not cleaned:
+        raise ValueError("Nothing speakable in the provided text.")
+    chosen_voice = detect_voice(cleaned, requested_voice=voice, voices=voices)
+    try:
+        return await synthesize_edge_tts(cleaned, chosen_voice)
+    except VoiceProcessingError:
+        raise
+    except Exception as exc:
+        logger.error("tts_synthesis_failed", voice=chosen_voice, exc_info=True)
+        raise VoiceProcessingError("Text-to-speech synthesis failed.") from exc
+
+
+def synthesize_speech_sync(
+    text: str, voice: str = "", *, voices: dict[str, str] | None = None
+) -> bytes:
+    """Synchronous wrapper for Creative Studio narrator threads."""
+    return asyncio.run(synthesize_speech_async(text, voice=voice, voices=voices))
+
+
+class EdgeWhisperSpeechAdapter(SpeechPort):
+    """Concrete SpeechPort combining Edge TTS and MLX/OpenAI-compatible Whisper STT."""
+
+    def __init__(
+        self,
+        *,
+        stt_base_url: str = "",
+        stt_api_key: str = "",
+        stt_model: str = "whisper-1",
+        voices: dict[str, str] | None = None,
+    ) -> None:
+        self._stt_base_url = stt_base_url
+        self._stt_api_key = stt_api_key
+        self._stt_model = stt_model
+        self._voices = voices
+
+    async def transcribe(self, audio_bytes: bytes, *, filename: str = "audio.wav") -> str:
+        """Convert speech audio bytes to transcript text."""
+        res = await self.transcribe_with_language(audio_bytes, filename=filename)
+        return res["text"]
+
+    async def transcribe_with_language(
+        self, audio_bytes: bytes, *, filename: str = "audio.webm", language: str = ""
+    ) -> dict[str, str]:
+        """Transcribe audio locally via mlx-whisper when available, else remote STT API."""
+        if not audio_bytes:
+            raise ValueError("Audio recording is empty.")
+        if len(audio_bytes) > MAX_AUDIO_BYTES:
+            raise ValueError("Audio file exceeds the 25 MB limit.")
+        try:
+            import mlx_whisper  # noqa: F401
+
+            return await asyncio.to_thread(
+                transcribe_audio_local, audio_bytes, filename, language
+            )
+        except ImportError:
+            if not self._stt_base_url:
+                raise VoiceProcessingError(
+                    "Neither mlx-whisper nor an STT_BASE_URL endpoint is configured."
+                ) from None
+            return await transcribe_audio_remote(
+                audio_bytes,
+                filename=filename,
+                language=language,
+                base_url=self._stt_base_url,
+                api_key=self._stt_api_key,
+                model=self._stt_model,
+            )
+
+    async def synthesize(
+        self,
+        text: str,
+        *,
+        voice: str,
+        clone_reference_path: str | None = None,
+    ) -> bytes:
+        """Synthesize spoken audio bytes from text."""
+        _ = clone_reference_path
+        return await synthesize_speech_async(text, voice=voice, voices=self._voices)

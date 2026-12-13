@@ -3,12 +3,21 @@ __pycache__/
 *.py[cod]
 *$py.class
 *.egg-info/
+build/
+dist/
+wheels/
+.coverage
+htmlcov/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
 .venv/
 
-# Node / Next.js
+# Node / Next.js / Studio Renderers
+node_modules/
+hyperframes/node_modules/
+remotion/node_modules/
+remotion/out/
 frontend/node_modules/
 frontend/.next/
 frontend/out/
@@ -18,15 +27,17 @@ frontend/out/
 .env.*
 !.env.example
 
-# SQLite
+# SQLite & Browser Profiles
 data/
 *.db
 *.db-journal
 *.db-shm
 *.db-wal
 *.sqlite3*
+playwright_google_profile/
 
-# Media & OS
+# Media, Logs & OS
 media/
+backend/media/
 *.log
 .DS_Store

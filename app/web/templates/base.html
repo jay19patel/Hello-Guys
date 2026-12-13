@@ -185,7 +185,14 @@
 
         {% elif active_module == 'studio' %}
           <div class="caps px-3 pt-1 pb-1">Creative Studio</div>
-          <a href="/studio" hx-boost="true" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if active_nav == 'studio' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}"><i class="fa-solid fa-clapperboard w-4 text-center shrink-0"></i> Everything &amp; Ideas</a>
+          <a href="/studio" hx-boost="true" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if active_nav == 'studio' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}"><i class="fa-solid fa-clapperboard w-4 text-center shrink-0"></i> Everything</a>
+          <a href="/studio/ideas" hx-boost="true" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if active_nav == 'studio_ideas' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}"><i class="fa-solid fa-lightbulb w-4 text-center shrink-0"></i> Ideas &amp; Research</a>
+          <a href="/studio?review=pending" hx-boost="true" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if active_nav == 'studio_review' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}"><i class="fa-regular fa-clock w-4 text-center shrink-0"></i> Needs Review</a>
+          <a href="/studio?review=approved" hx-boost="true" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if active_nav == 'studio_approved' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}"><i class="fa-solid fa-circle-check w-4 text-center shrink-0"></i> Approved</a>
+          <div class="caps px-3 pt-4 pb-1">Studio Assets</div>
+          <a href="/studio/voices" hx-boost="true" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if active_nav == 'studio_voices' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}"><i class="fa-solid fa-microphone-lines w-4 text-center shrink-0"></i> Voices (Clone)</a>
+          <a href="/studio/music" hx-boost="true" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if active_nav == 'studio_music' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}"><i class="fa-solid fa-music w-4 text-center shrink-0"></i> Background Music</a>
+          <a href="/studio/skills" hx-boost="true" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if active_nav == 'studio_skills' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}"><i class="fa-solid fa-book w-4 text-center shrink-0"></i> Skills &amp; Playbooks</a>
 
         {% elif active_module == 'settings' %}
           <div class="caps px-3 pt-1 pb-1">System</div>
@@ -283,6 +290,18 @@
         </div>
 
         <div class="flex items-center gap-2 shrink-0">
+          <!-- Global LiveKit Meeting Controls -->
+          <button id="hg-live-start" type="button" class="btn btn-ghost btn-sm px-2.5 gap-1.5 text-ink" title="Start persistent LiveKit AI voice meeting">
+            <i class="fa-solid fa-headset text-accent text-[12px]"></i>
+            <span class="hidden xl:inline text-[12px]">Live AI</span>
+          </button>
+          <div id="hg-live-pill" hidden class="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-full border border-ok/40 bg-ok/10 text-ink text-[12px] font-semibold">
+            <span class="w-2 h-2 rounded-full bg-ok animate-pulse shrink-0"></span>
+            <a href="/ai/meeting" hx-boost="true" id="hg-live-pill-text" class="truncate max-w-[140px] hover:underline">Live</a>
+            <button id="hg-live-pill-mic" type="button" class="p-1 rounded hover:bg-surface" title="Mute mic"><i class="fa-solid fa-microphone text-[11px]"></i></button>
+            <button id="hg-live-pill-end" type="button" class="p-1 rounded text-bad hover:bg-surface" title="End live meeting"><i class="fa-solid fa-phone-slash text-[11px]"></i></button>
+          </div>
+
           <button type="button" onclick="openSearchModal()" class="btn btn-ghost btn-sm px-2.5 gap-2 text-muted hover:text-ink bg-subtle/50">
             <i class="fa-solid fa-magnifying-glass text-[12px]"></i>
             <span class="hidden md:inline text-[12.5px] font-normal">Search…</span>
@@ -374,6 +393,8 @@
   </div>
 
   <div id="toast-stack" class="fixed right-4 bottom-4 z-[80] flex flex-col gap-2 max-w-sm"></div>
+  <script src="https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js"></script>
+  <script src="/static/live-meeting.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

@@ -24,6 +24,16 @@ dependencies = [
     "structlog>=26.1.0",
     "tenacity>=9.2.1",
     "uvicorn[standard]>=0.56.0",
+    "edge-tts>=7.3.1",
+    "groq>=1.7.0",
+    "livekit-api>=1.2.3",
+    "livekit-agents>=1.8.13",
+    "livekit-plugins-openai>=1.8.13",
+    "livekit-plugins-silero>=1.8.13",
+    "mlx-whisper>=0.4.3; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "pillow>=10.4.0",
+    "uharfbuzz>=0.39.0",
+    "faster-whisper>=1.1.0",
 ]
 
 [dependency-groups]
@@ -54,6 +64,8 @@ ignore = ["B008"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["S101", "S105", "S106"]
 "alembic/versions/*.py" = ["E501"]
+"app/modules/creative_studio/explainer/*.py" = ["E501", "SIM102", "RUF001", "RUF005", "N802", "N803", "N806", "I001", "UP"]
+"app/modules/creative_studio/kinetic/*.py" = ["E501", "F401", "F601", "B007", "SIM102", "SIM108", "RUF001", "RUF005", "RUF012", "S101", "S110", "S603", "S607", "I001", "N802", "N803", "N806", "UP"]
 
 [tool.mypy]
 python_version = "3.11"
@@ -62,3 +74,10 @@ warn_unused_configs = true
 disallow_untyped_defs = true
 ignore_missing_imports = true
 files = ["app", "tests"]
+
+[[tool.mypy.overrides]]
+module = [
+    "app.modules.creative_studio.explainer.*",
+    "app.modules.creative_studio.kinetic.*",
+]
+ignore_errors = true

@@ -13,8 +13,10 @@ from app.core.dependencies import (
 )
 from app.modules.crm.dependencies import (
     CustomerServiceDep,
-    MeetingServiceDep,
     OpportunityServiceDep,
+)
+from app.modules.crm.dependencies import (
+    MeetingServiceDep as CrmMeetingServiceDep,
 )
 from app.modules.google_workspace.dependencies import (
     GoogleCalendarDep,
@@ -38,6 +40,14 @@ from app.modules.hello_guy_ai.repositories.ai_repository import (
 )
 from app.modules.hello_guy_ai.services.chat_service import ChatService
 from app.modules.hello_guy_ai.services.console_service import AIConsoleService
+from app.modules.hello_guy_ai.services.meeting_service import (
+    MeetingService,
+    resolve_effective_stt,
+)
+from app.modules.hello_guy_ai.services.voice_service import (
+    EdgeWhisperSpeechAdapter,
+    language_voices,
+)
 from app.modules.pms.dependencies import ProjectServiceDep
 from app.modules.workspace_ops.dependencies import FollowUpServiceDep
 
@@ -54,7 +64,7 @@ def get_chat_service(
     llm: Annotated[LLMGateway, Depends(get_llm_gateway)],
     customers: CustomerServiceDep,
     opportunities: OpportunityServiceDep,
-    meetings: MeetingServiceDep,
+    meetings: CrmMeetingServiceDep,
     followups: FollowUpServiceDep,
     calendar: GoogleCalendarDep,
     sheets: GoogleSheetsDep,
@@ -132,5 +142,38 @@ def get_ai_console_service(
     )
 
 
+async def get_speech_adapter(
+    uow: UnitOfWorkDep,
+    cipher: CipherDep,
+) -> EdgeWhisperSpeechAdapter:
+    """Build SpeechPort configured from AIConfig DB settings + env fallbacks."""
+    cfg = await AIConfigRepository(uow.session).get_singleton()
+    stt = resolve_effective_stt(cfg, cipher)
+    return EdgeWhisperSpeechAdapter(
+        stt_base_url=stt["base_url"],
+        stt_api_key=stt["api_key"],
+        stt_model=stt["model"],
+        voices=language_voices(cfg),
+    )
+
+
+def get_meeting_service(
+    uow: UnitOfWorkDep,
+    cipher: CipherDep,
+    llm: Annotated[LLMGateway, Depends(get_llm_gateway)],
+    chat: Annotated[ChatService, Depends(get_chat_service)],
+) -> MeetingService:
+    """Build MeetingService for AI Meeting Room routing and LiveKit tokens."""
+    return MeetingService(
+        chat=chat,
+        ai_configs=AIConfigRepository(uow.session),
+        models=LLMModelRepository(uow.session),
+        cipher=cipher,
+        llm=llm,
+    )
+
+
 ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
 AIConsoleDep = Annotated[AIConsoleService, Depends(get_ai_console_service)]
+MeetingServiceDep = Annotated[MeetingService, Depends(get_meeting_service)]
+SpeechAdapterDep = Annotated[EdgeWhisperSpeechAdapter, Depends(get_speech_adapter)]

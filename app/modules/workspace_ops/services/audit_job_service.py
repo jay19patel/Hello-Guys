@@ -16,6 +16,7 @@ from app.shared.schemas import Page, PageParams
 from app.workers.job_tracker import execute_tracked_job
 from app.workers.settings import (
     run_ping_task,
+    run_studio_research,
     run_sweep_due_followups,
     run_sync_cms_knowledge,
 )
@@ -39,6 +40,14 @@ _SCHEDULER_CATALOG: tuple[dict[str, str], ...] = (
         "summary": (
             "Re-indexes Solutions, Projects, About, FAQs, and Blogs into company-public RAG store."
         ),
+        "queue": "default",
+    },
+    {
+        "key": "studio_research_task",
+        "name": "Creative Studio Trend Research",
+        "category": "Creative Studio",
+        "schedule": "Daily at 07:30 UTC",
+        "summary": "Fetches Google News & YouTube trends to suggest new content ideas.",
         "queue": "default",
     },
     {
@@ -166,6 +175,10 @@ class AuditJobService(BaseService):
             "sync_cms_knowledge": (
                 "Manual CMS -> AI Knowledge Base re-index",
                 run_sync_cms_knowledge,
+            ),
+            "studio_research_task": (
+                "Manual Creative Studio trend research",
+                lambda s: run_studio_research(s, realtime=realtime, origin="manual"),
             ),
         }
         detail, runner = runners[job_name]

@@ -5,10 +5,16 @@ from typing import Annotated
 from fastapi import APIRouter, Form, Request, Response
 from fastapi.responses import RedirectResponse
 
+from app.core.dependencies import CipherDep
 from app.modules.channels.dependencies import ChannelServiceDep
 from app.modules.conversations.router import ConversationsDep
 from app.modules.google_workspace.dependencies import GoogleOAuthDep
 from app.modules.hello_guy_ai.dependencies import AIConsoleDep, ChatServiceDep
+from app.modules.hello_guy_ai.services.meeting_service import (
+    resolve_effective_livekit,
+    resolve_effective_stt,
+)
+from app.modules.hello_guy_ai.services.voice_service import VOICE_CHOICES, language_voices
 from app.modules.webhooks_gateway.dependencies import WebhookGatewayDep
 from app.modules.workspace_ops.dependencies import AuditJobServiceDep, BriefServiceDep
 from app.shared.schemas import PageParams
@@ -70,7 +76,10 @@ async def ai_meeting_page(
     raw_messages = (
         await chat.list_messages(active.id, session.principal) if active is not None else []
     )
-    selected_agent = agent or (active.agent_id if active is not None else "general_assistant")
+    selected_agent = (
+        agent
+        or (active.agent_id if (thread_id and active is not None) else "auto")
+    )
     serialized_messages = [
         {
             "role": m.role,
@@ -414,10 +423,12 @@ async def settings_page(
     console: AIConsoleDep,
     chat: ChatServiceDep,
     oauth: GoogleOAuthDep,
+    cipher: CipherDep,
 ) -> Response:
     models = await console.list_llm_models()
     agents = await chat.list_available_agents()
     acct = await oauth.get_status()
+    ai_cfg = await console.get_settings()
     return render_page(
         request,
         "settings.html",
@@ -427,6 +438,11 @@ async def settings_page(
         page_title="Settings",
         models=models,
         agents=agents,
+        ai_cfg=ai_cfg,
+        voice_choices=VOICE_CHOICES,
+        effective_voices=language_voices(ai_cfg),
+        effective_stt=resolve_effective_stt(ai_cfg, cipher),
+        effective_livekit=resolve_effective_livekit(ai_cfg, cipher),
         gstatus={
             "is_connected": bool(acct.refresh_token_encrypted),
             "email": acct.email,
@@ -441,6 +457,7 @@ async def web_save_llm_model(
     _session: WebAdminDep,
     console: AIConsoleDep,
     provider: Annotated[str, Form()] = "openai",
+    kind: Annotated[str, Form()] = "chat",
     name: Annotated[str, Form()] = "default",
     model_id: Annotated[str, Form()] = "gpt-4o-mini",
     api_base: Annotated[str, Form()] = "",
@@ -449,11 +466,117 @@ async def web_save_llm_model(
 ) -> Response:
     await console.register_llm_model(
         name=name,
+        kind=kind if kind in ("chat", "embedding", "image") else "chat",
         model_id=model_id,
         api_base=api_base,
         api_key=api_key,
         is_default=bool(is_default_chat),
         params={"provider": provider},
+    )
+    return redirect_see_other("/settings", request=request)
+
+
+@router.post("/web/settings/voices")
+async def web_save_voices(
+    request: Request,
+    _session: WebAdminDep,
+    console: AIConsoleDep,
+    tts_voice_en: Annotated[str, Form()] = "",
+    tts_voice_hi: Annotated[str, Form()] = "",
+    tts_voice_gu: Annotated[str, Form()] = "",
+) -> Response:
+    await console.update_settings(
+        tts_voice_en=tts_voice_en,
+        tts_voice_hi=tts_voice_hi,
+        tts_voice_gu=tts_voice_gu,
+    )
+    return redirect_see_other("/settings", request=request)
+
+
+@router.post("/web/settings/stt")
+async def web_save_stt(
+    request: Request,
+    _session: WebAdminDep,
+    console: AIConsoleDep,
+    stt_base_url: Annotated[str, Form()] = "",
+    stt_model: Annotated[str, Form()] = "",
+    stt_api_key: Annotated[str, Form()] = "",
+    clear_stt_api_key: Annotated[str, Form()] = "",
+) -> Response:
+    await console.update_settings(
+        stt_base_url=stt_base_url,
+        stt_model=stt_model,
+        stt_api_key=stt_api_key,
+        clear_stt_api_key=bool(clear_stt_api_key),
+    )
+    return redirect_see_other("/settings", request=request)
+
+
+@router.post("/web/settings/calling")
+async def web_save_calling(
+    request: Request,
+    _session: WebAdminDep,
+    console: AIConsoleDep,
+    livekit_url: Annotated[str, Form()] = "",
+    livekit_public_url: Annotated[str, Form()] = "",
+    livekit_api_key: Annotated[str, Form()] = "",
+    livekit_api_secret: Annotated[str, Form()] = "",
+    clear_livekit_api_secret: Annotated[str, Form()] = "",
+) -> Response:
+    await console.update_settings(
+        livekit_url=livekit_url,
+        livekit_public_url=livekit_public_url,
+        livekit_api_key=livekit_api_key,
+        livekit_api_secret=livekit_api_secret,
+        clear_livekit_api_secret=bool(clear_livekit_api_secret),
+    )
+    return redirect_see_other("/settings", request=request)
+
+
+@router.post("/web/settings/research")
+async def web_save_research(
+    request: Request,
+    _session: WebAdminDep,
+    console: AIConsoleDep,
+    research_topics: Annotated[str, Form()] = "",
+    youtube_api_key: Annotated[str, Form()] = "",
+    clear_youtube_api_key: Annotated[str, Form()] = "",
+) -> Response:
+    await console.update_settings(
+        research_topics=research_topics,
+        youtube_api_key=youtube_api_key,
+        clear_youtube_api_key=bool(clear_youtube_api_key),
+    )
+    return redirect_see_other("/settings", request=request)
+
+
+@router.post("/web/settings/models/{model_id}/edit")
+async def web_edit_llm_model(
+    request: Request,
+    model_id: int,
+    _session: WebAdminDep,
+    console: AIConsoleDep,
+    name: Annotated[str, Form()] = "",
+    provider: Annotated[str, Form()] = "",
+    kind: Annotated[str, Form()] = "chat",
+    llm_model_id: Annotated[str, Form()] = "",
+    api_base: Annotated[str, Form()] = "",
+    api_key: Annotated[str, Form()] = "",
+    clear_api_key: Annotated[str, Form()] = "",
+    is_default: Annotated[str, Form()] = "",
+    is_active: Annotated[str, Form()] = "",
+) -> Response:
+    await console.update_llm_model(
+        model_id,
+        name=name or None,
+        kind=kind if kind in ("chat", "embedding", "image") else None,
+        model_id=llm_model_id or None,
+        api_base=api_base,
+        api_key=api_key,
+        clear_api_key=bool(clear_api_key),
+        is_default=bool(is_default),
+        is_active=bool(is_active),
+        params={"provider": provider.strip()} if provider.strip() else None,
     )
     return redirect_see_other("/settings", request=request)
 
@@ -490,6 +613,31 @@ async def web_assign_agent_model(
 ) -> Response:
     parsed_id = int(llm_model_id) if llm_model_id.strip() else None
     await console.assign_agent_model(agent_id=agent_id, llm_model_id=parsed_id)
+    return redirect_see_other("/settings", request=request)
+
+
+@router.post("/web/settings/agents/{agent_id}/profile")
+async def web_update_agent_profile(
+    request: Request,
+    agent_id: str,
+    _session: WebAdminDep,
+    console: AIConsoleDep,
+    role: Annotated[str, Form()] = "",
+    voice: Annotated[str, Form()] = "",
+    accent: Annotated[str, Form()] = "",
+    llm_model_id: Annotated[str, Form()] = "",
+    in_meeting: Annotated[str, Form()] = "",
+) -> Response:
+    parsed_id = int(llm_model_id) if llm_model_id.strip() else None
+    await console.update_agent_meeting_settings(
+        agent_id,
+        role=role,
+        voice=voice,
+        accent=accent,
+        llm_model_id=parsed_id,
+        update_llm=True,
+        in_meeting=bool(in_meeting),
+    )
     return redirect_see_other("/settings", request=request)
 
 

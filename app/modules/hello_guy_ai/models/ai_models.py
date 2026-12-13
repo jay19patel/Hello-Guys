@@ -23,7 +23,7 @@ from app.shared.mixins import SingletonMixin, TimestampMixin, utc_now
 
 
 class AIConfig(SingletonMixin, TimestampMixin, Base):
-    """Singleton global AI configuration."""
+    """Singleton global AI configuration (LLM limits, TTS/STT, LiveKit, and Research)."""
 
     __tablename__ = "ai_configs"
 
@@ -35,6 +35,18 @@ class AIConfig(SingletonMixin, TimestampMixin, Base):
     default_timezone: Mapped[str] = mapped_column(
         String(64), default=DEFAULT_TIMEZONE, nullable=False
     )
+    tts_voice_en: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    tts_voice_hi: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    tts_voice_gu: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    stt_base_url: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    stt_model: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    stt_api_key_encrypted: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    livekit_url: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    livekit_public_url: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    livekit_api_key: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    livekit_api_secret_encrypted: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    research_topics: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    youtube_api_key_encrypted: Mapped[str] = mapped_column(Text, default="", nullable=False)
 
 
 class LLMModel(TimestampMixin, Base):
@@ -60,7 +72,7 @@ class LLMModel(TimestampMixin, Base):
 
 
 class AgentProfile(TimestampMixin, Base):
-    """Customizable AI agent persona & tool whitelist."""
+    """Customizable AI agent persona, meeting voice/accent, & tool whitelist."""
 
     __tablename__ = "ai_agent_profiles"
 
@@ -74,6 +86,9 @@ class AgentProfile(TimestampMixin, Base):
     llm_model_id: Mapped[int | None] = mapped_column(
         ForeignKey("ai_llm_models.id", ondelete="SET NULL"), nullable=True
     )
+    voice: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    accent: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    in_meeting: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
 

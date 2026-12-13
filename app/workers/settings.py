@@ -149,20 +149,129 @@ async def sync_cms_knowledge(ctx: dict[str, Any]) -> str:
     return str(log.result)
 
 
+async def run_studio_research(
+    session: AsyncSession, *, realtime: RealtimeHub | None = None, origin: str = "daily"
+) -> str:
+    """Run Creative Studio Google News & YouTube trend research."""
+    import httpx
+
+    from app.core.http_client import ExternalHttpClient
+    from app.core.security import CipherService
+    from app.modules.creative_studio.pipeline import run_research_pipeline
+    from app.modules.hello_guy_ai.engine.llm_gateway import LiteLLMGateway
+
+    settings = get_settings()
+    cipher = CipherService(settings.field_encryption_key)
+    async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=5.0)) as client:
+        llm = LiteLLMGateway(ExternalHttpClient(client))
+        return await run_research_pipeline(
+            session, cipher=cipher, llm=llm, realtime=realtime, origin=origin
+        )
+
+
+async def studio_research_task(ctx: dict[str, Any], origin: str = "daily") -> str:
+    """Tracked Creative Studio trend research task."""
+    sf = ctx["session_factory"]
+    realtime: RealtimeHub | None = ctx.get("realtime_hub")
+    log = await execute_tracked_job(
+        sf,
+        job_name="studio_research_task",
+        queue="default",
+        detail="Research news & YouTube for Creative Studio ideas",
+        message_id=str(ctx.get("job_id") or ""),
+        runner=lambda s: run_studio_research(s, realtime=realtime, origin=origin),
+    )
+    return str(log.result)
+
+
+async def studio_script_task(ctx: dict[str, Any], asset_id: int) -> str:
+    """Tracked Creative Studio script-writing task."""
+    import httpx
+
+    from app.core.http_client import ExternalHttpClient
+    from app.core.security import CipherService
+    from app.modules.creative_studio.pipeline import run_script_pipeline
+    from app.modules.hello_guy_ai.engine.llm_gateway import LiteLLMGateway
+
+    sf = ctx["session_factory"]
+    realtime: RealtimeHub | None = ctx.get("realtime_hub")
+    settings = get_settings()
+    cipher = CipherService(settings.field_encryption_key)
+
+    async def _runner(session: AsyncSession) -> str:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=5.0)) as client:
+            llm = LiteLLMGateway(ExternalHttpClient(client))
+            asset = await run_script_pipeline(
+                session, asset_id=asset_id, cipher=cipher, llm=llm, realtime=realtime
+            )
+            return f"Scripted asset {asset_id} ({asset.status if asset else 'missing'})"
+
+    log = await execute_tracked_job(
+        sf,
+        job_name="studio_script_task",
+        queue="default",
+        detail=f"Write Creative Studio script for asset #{asset_id}",
+        message_id=str(ctx.get("job_id") or ""),
+        runner=_runner,
+    )
+    return str(log.result)
+
+
+async def studio_render_task(ctx: dict[str, Any], asset_id: int) -> str:
+    """Tracked Creative Studio media rendering task."""
+    import httpx
+
+    from app.core.http_client import ExternalHttpClient
+    from app.core.security import CipherService
+    from app.modules.creative_studio.pipeline import run_render_pipeline
+    from app.modules.hello_guy_ai.engine.llm_gateway import LiteLLMGateway
+
+    sf = ctx["session_factory"]
+    realtime: RealtimeHub | None = ctx.get("realtime_hub")
+    settings = get_settings()
+    cipher = CipherService(settings.field_encryption_key)
+
+    async def _runner(session: AsyncSession) -> str:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=5.0)) as client:
+            llm = LiteLLMGateway(ExternalHttpClient(client))
+            asset = await run_render_pipeline(
+                session, asset_id=asset_id, cipher=cipher, llm=llm, realtime=realtime
+            )
+            return f"Rendered asset {asset_id} ({asset.status if asset else 'missing'})"
+
+    log = await execute_tracked_job(
+        sf,
+        job_name="studio_render_task",
+        queue="default",
+        detail=f"Render Creative Studio asset #{asset_id}",
+        message_id=str(ctx.get("job_id") or ""),
+        runner=_runner,
+    )
+    return str(log.result)
+
+
 class WorkerSettings:
     """arq worker settings with tracked background functions and schedules."""
 
-    functions: ClassVar[list[Any]] = [ping_worker, sweep_due_followups, sync_cms_knowledge]
+    functions: ClassVar[list[Any]] = [
+        ping_worker,
+        sweep_due_followups,
+        sync_cms_knowledge,
+        studio_research_task,
+        studio_script_task,
+        studio_render_task,
+    ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(sweep_due_followups, minute={0, 15, 30, 45}),
         cron(sync_cms_knowledge, hour={2}, minute={0}),
+        cron(studio_research_task, hour={7}, minute={30}),
     ]
     on_startup = on_startup
     on_shutdown = on_shutdown
     on_job_start = on_job_start
     on_job_end = on_job_end
     max_jobs = 10
-    job_timeout = 300
+    job_timeout = 3600
 
     @classmethod
     def get_redis_settings(cls) -> RedisSettings:

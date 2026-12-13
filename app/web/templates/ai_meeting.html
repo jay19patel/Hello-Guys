@@ -5,25 +5,29 @@
   threadId: {{ (active_thread.id if active_thread else none) | tojson }},
   messages: {{ initial_messages | tojson }}
 })' class="stack">
-  <!-- Unified Header: Chat Mode by Default + Optional Voice / Meeting Toggle -->
+  <!-- Unified Header: Chat Mode + LiveKit WebRTC + Voice Mode -->
   <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
     <div class="min-w-0">
-      <span class="caps">AI Workspace · Chat &amp; Optional Voice Meeting</span>
-      <h1 class="text-[26px] font-bold tracking-tight text-ink">Meeting with AI</h1>
-      <p class="text-[13.5px] text-muted mt-0.5">Clean multi-agent text chat by default with persistent thread history. Toggle Voice Mode whenever you want mic &amp; speech.</p>
+      <span class="caps">AI Workspace · Smart Router, Voice &amp; LiveKit Meeting</span>
+      <div class="flex items-center gap-2.5">
+        <h1 class="text-[26px] font-bold tracking-tight text-ink">Meeting with AI</h1>
+        <span x-show="liveActive" x-cloak class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-bad/15 text-bad text-[11px] font-bold tracking-wide">
+          <span class="w-2 h-2 rounded-full bg-bad animate-pulse"></span> LIVE <span class="font-mono tabular-nums" x-text="formattedTime()"></span>
+        </span>
+      </div>
+      <p class="text-[13.5px] text-muted mt-0.5" x-text="liveStatus"></p>
     </div>
     <div class="flex flex-wrap items-center gap-2 shrink-0">
-      <span x-show="voiceEnabled" x-cloak class="pill bg-ok/15 text-ok font-mono"><i class="fa-regular fa-circle-dot mr-1"></i> <span x-text="formattedTime()"></span></span>
-      <button type="button" @click="toggleVoiceMode()" class="btn btn-sm" :class="voiceEnabled ? 'btn-primary' : 'btn-ghost'">
-        <i class="fa-solid fa-microphone-lines text-[11px]"></i>
-        <span x-text="voiceEnabled ? 'Voice Mode: ON' : 'Enable Voice Mode'"></span>
+      <button type="button" @click="toggleLiveCall()" class="btn btn-sm" :class="liveActive ? 'bg-bad text-white border-bad' : 'btn-primary'">
+        <i class="fa-solid" :class="liveActive ? 'fa-phone-slash' : 'fa-headset'"></i>
+        <span x-text="liveConnecting ? 'Starting Voice…' : (liveActive ? 'End Call' : 'Start Live Call')"></span>
       </button>
-      <button x-show="voiceEnabled" x-cloak type="button" @click="ttsEnabled = !ttsEnabled" class="btn btn-ghost btn-sm" :class="ttsEnabled ? 'border-accent text-accent' : ''">
-        <i class="fa-solid" :class="ttsEnabled ? 'fa-volume-high' : 'fa-volume-xmark'"></i>
-        <span x-text="ttsEnabled ? 'Voice On' : 'Muted'"></span>
+      <button x-show="liveActive" x-cloak type="button" @click="toggleLiveMic()" class="btn btn-ghost btn-sm" :class="liveMicEnabled ? 'border-ok text-ok' : 'border-bad text-bad'">
+        <i class="fa-solid" :class="liveMicEnabled ? 'fa-microphone' : 'fa-microphone-slash'"></i>
+        <span x-text="liveMicEnabled ? 'Mute' : 'Unmute'"></span>
       </button>
-      <a href="/agents" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-robot"></i> Agents &amp; Teams</a>
-      <a href="/ai/analytics" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-chart-line"></i> Live Monitor</a>
+      <a href="/agents" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-robot"></i> Agents</a>
+      <a href="/ai/analytics" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-chart-line"></i> Telemetry</a>
     </div>
   </div>
 
@@ -33,15 +37,26 @@
       <!-- Agent Roster Selector -->
       <div class="card p-4 space-y-2.5 min-w-0">
         <div class="flex items-center justify-between">
-          <span class="caps">Select AI Agent</span>
+          <span class="caps">Meeting Participants</span>
           <span class="text-[11.5px] font-mono text-accent truncate" x-text="selectedAgent"></span>
         </div>
-        <div class="space-y-1.5">
+        <div class="grid grid-cols-2 gap-1.5 pb-1">
+          <button type="button" @click="selectAgent('auto')" :class="selectedAgent === 'auto' ? 'border-accent bg-accent/[0.08] text-accent font-semibold' : 'border-line bg-subtle/40 text-muted hover:text-ink'" class="px-2.5 py-2 rounded-xl border text-[12px] text-center transition-all">
+            <i class="fa-solid fa-wand-magic-sparkles mr-1"></i> Auto-Router
+          </button>
+          <button type="button" @click="selectAgent('all')" :class="selectedAgent === 'all' ? 'border-accent bg-accent/[0.08] text-accent font-semibold' : 'border-line bg-subtle/40 text-muted hover:text-ink'" class="px-2.5 py-2 rounded-xl border text-[12px] text-center transition-all">
+            <i class="fa-solid fa-users mr-1"></i> All Briefing
+          </button>
+        </div>
+        <div class="space-y-1.5 max-h-72 overflow-y-auto pr-0.5">
           {% for ag in agents %}
-          <button type="button" @click="selectAgent('{{ ag.id }}')" :class="selectedAgent === '{{ ag.id }}' ? 'border-accent bg-accent/[0.06] ring-1 ring-accent/30' : 'border-line bg-subtle/40 hover:bg-subtle'" class="w-full text-left rounded-xl border px-3 py-2.5 transition-all min-w-0">
+          <button type="button" @click="selectAgent('{{ ag.agent_id }}')" :class="selectedAgent === '{{ ag.agent_id }}' ? 'border-accent bg-accent/[0.06] ring-1 ring-accent/30' : 'border-line bg-subtle/40 hover:bg-subtle'" class="w-full text-left rounded-xl border px-3 py-2.5 transition-all min-w-0">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-[13px] font-semibold text-ink truncate">{{ ag.name }}</span>
-              <span class="w-2 h-2 rounded-full shrink-0" :class="selectedAgent === '{{ ag.id }}' ? 'bg-ok' : 'bg-muted/40'"></span>
+              <span class="text-[13px] font-semibold text-ink truncate flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background: {{ ag.accent or '#6366f1' }}"></span>
+                {{ ag.name }}
+              </span>
+              <span class="w-2 h-2 rounded-full shrink-0" :class="(liveActive && liveSpeaker === '{{ ag.name }}') ? 'bg-ok animate-ping' : (selectedAgent === '{{ ag.agent_id }}' ? 'bg-ok' : 'bg-muted/40')"></span>
             </div>
             <div class="text-[11px] text-muted truncate mt-0.5">{{ ag.role }}</div>
           </button>
@@ -54,11 +69,11 @@
         <div class="flex items-center justify-between">
           <span class="caps">Conversations ({{ threads|length }})</span>
           <form hx-post="/web/agents/threads" hx-target="#app-main">
-            <input type="hidden" name="agent_id" :value="selectedAgent" value="{{ selected_agent }}" />
+            <input type="hidden" name="agent_id" :value="selectedAgent === 'auto' || selectedAgent === 'all' ? 'general_assistant' : selectedAgent" value="general_assistant" />
             <button type="submit" class="text-[12px] text-accent font-semibold hover:underline">+ New Chat</button>
           </form>
         </div>
-        <div class="space-y-1.5 max-h-60 overflow-y-auto pr-0.5">
+        <div class="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
           {% for t in threads %}
           <a href="/ai/meeting?thread_id={{ t.id }}" hx-boost="true" class="block rounded-xl border px-3 py-2 transition-colors min-w-0 {% if active_thread and active_thread.id == t.id %}border-accent bg-accent/[0.06]{% else %}border-line bg-subtle/40 hover:bg-subtle{% endif %}">
             <div class="flex items-center justify-between gap-2">
@@ -74,45 +89,41 @@
     </div>
 
     <!-- Main Unified Chat & Voice Panel -->
-    <div class="lg:col-span-8 card overflow-hidden flex flex-col min-h-[540px] min-w-0">
+    <div class="lg:col-span-8 card overflow-hidden flex flex-col min-h-[560px] min-w-0">
       <div class="px-5 py-3.5 border-b border-line flex items-center justify-between gap-2 bg-subtle/30">
         <div class="flex items-center gap-2.5 min-w-0">
           <div class="w-8 h-8 rounded-full bg-accent-soft text-accent grid place-items-center shrink-0">
-            <i class="fa-solid text-xs" :class="voiceEnabled ? 'fa-microphone-lines' : 'fa-comments'"></i>
+            <i class="fa-solid text-xs" :class="liveActive ? 'fa-headset' : 'fa-comments'"></i>
           </div>
           <div class="min-w-0">
-            <div class="text-[14px] font-semibold text-ink truncate" x-text="selectedAgent"></div>
-            <div class="text-[11.5px] text-muted truncate" x-text="sending ? 'Thinking…' : (voiceEnabled ? 'Voice &amp; Meeting mode active (LiveKit slot ready)' : 'Chat mode ready')"></div>
+            <div class="text-[14px] font-semibold text-ink truncate" x-text="selectedAgent === 'auto' ? 'Smart AI Meeting Router' : (selectedAgent === 'all' ? 'Full Team Briefing' : selectedAgent)"></div>
+            <div class="text-[11.5px] text-muted truncate" x-text="sending ? 'Thinking…' : (liveActive ? 'Hands-free Live Voice active · Speak naturally' : 'Text chat ready · Click Start Live Call for hands-free voice')"></div>
           </div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
           {% if active_thread %}
           <button type="button" hx-post="/web/agents/threads/{{ active_thread.id }}/reset" hx-target="#app-main" class="btn btn-ghost btn-sm">Reset Runs</button>
           {% endif %}
-          <button type="button" @click="messages = []; threadId = null" class="btn btn-ghost btn-sm">New View</button>
+          <button type="button" @click="messages = []; threadId = null" class="btn btn-ghost btn-sm">Clear View</button>
         </div>
       </div>
 
-      <div id="chat-messages" class="flex-1 p-5 space-y-3 overflow-y-auto max-h-[450px]">
+      <div id="chat-messages" class="flex-1 p-5 space-y-3 overflow-y-auto max-h-[460px]">
         <template x-if="messages.length === 0">
           <div class="py-16 text-center text-[13.5px] text-muted max-w-md mx-auto">
-            Type a message below to chat with <strong x-text="selectedAgent"></strong>. General Assistant automatically routes CRM, Google Workspace, CMS, and PMS tasks. Enable Voice Mode anytime from the top button.
+            Ask anything by text or voice. <strong>Auto-Router</strong> dispatches your question to the best specialist (Sales, Project Manager, Site Analyst, Ops, Estimator, Workspace, or General), or click <strong>Start Live Call</strong> for hands-free LiveKit WebRTC voice.
           </div>
         </template>
         <template x-for="(m, idx) in messages" :key="idx">
           <div class="flex flex-col" :class="m.role === 'user' ? 'items-end' : 'items-start'">
             <span class="text-[10.5px] font-semibold uppercase tracking-wider text-muted mb-1" x-text="m.agent || selectedAgent"></span>
-            <div class="bubble max-w-[85%] break-words" :class="m.role === 'user' ? 'bubble-user' : 'bubble-assistant'" x-text="m.content"></div>
+            <div class="bubble max-w-[85%] break-words whitespace-pre-wrap" :class="m.role === 'user' ? 'bubble-user' : 'bubble-assistant'" x-text="m.content"></div>
           </div>
         </template>
       </div>
 
       <form @submit.prevent="sendMessage()" class="p-3.5 border-t border-line bg-subtle/30 flex items-center gap-2.5">
-        <button x-show="voiceEnabled" x-cloak type="button" @click="toggleMic()" class="btn btn-sm shrink-0" :class="listening ? 'bg-bad text-white border-bad' : 'btn-ghost'" title="Voice dictation">
-          <i class="fa-solid" :class="listening ? 'fa-stop' : 'fa-microphone'"></i>
-          <span class="hidden sm:inline" x-text="listening ? 'Listening…' : 'Speak'"></span>
-        </button>
-        <input type="text" x-model="prompt" placeholder="Ask anything… (General Assistant delegates automatically)" class="hg-input flex-1 min-w-0" />
+        <input type="text" x-model="prompt" placeholder="Type a message or click Start Live Call above to speak hands-free…" class="hg-input flex-1 min-w-0" />
         <button type="submit" :disabled="sending" class="btn btn-primary btn-sm shrink-0">
           <span x-text="sending ? 'Thinking…' : 'Send'"></span>
           <i class="fa-solid fa-paper-plane text-[11px]"></i>

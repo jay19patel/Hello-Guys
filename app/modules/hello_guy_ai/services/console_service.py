@@ -131,9 +131,12 @@ class AIConsoleService:
         self,
         model_pk: int,
         *,
+        name: str | None = None,
+        kind: str | None = None,
         model_id: str | None = None,
         api_base: str | None = None,
         api_key: str | None = None,
+        clear_api_key: bool = False,
         is_default: bool | None = None,
         is_active: bool | None = None,
         params: dict[str, Any] | None = None,
@@ -141,13 +144,27 @@ class AIConsoleService:
         model = await self._models.get_by_id(model_pk)
         if model is None:
             raise NotFoundError(f"LLMModel {model_pk} not found.", code="ai.model_not_found")
+        if name is not None and name.strip():
+            clean_name = name.strip()[:120]
+            if clean_name != model.name:
+                clash = await self._models.get_by_name(clean_name)
+                if clash is not None and clash.id != model.id:
+                    raise ConflictError(
+                        f"A model named '{clean_name}' already exists.",
+                        code="ai.model_name_conflict",
+                    )
+                model.name = clean_name
+        if kind is not None and kind in ("chat", "embedding", "image"):
+            model.kind = kind
         if is_default:
             await self._models.clear_defaults(model.kind)
-        if model_id is not None:
+        if model_id is not None and model_id.strip():
             model.model_id = model_id.strip()
         if api_base is not None:
             model.api_base = api_base.strip()
-        if api_key is not None and api_key.strip():
+        if clear_api_key:
+            model.api_key_encrypted = ""
+        elif api_key is not None and api_key.strip():
             model.api_key_encrypted = self._cipher.encrypt(api_key.strip())
         if is_default is not None:
             model.is_default = is_default
@@ -210,12 +227,14 @@ class AIConsoleService:
                     raise NotFoundError(
                         f"LLMModel {saved_model_id} not found.", code="ai.model_not_found"
                     )
-                resolved_id = saved.model_id
-                resolved_base = saved.api_base
-                resolved_params = dict(saved.params_json)
-                resolved_key = (
-                    self._cipher.decrypt(saved.api_key_encrypted) if saved.api_key_encrypted else ""
-                )
+                if not resolved_id:
+                    resolved_id = saved.model_id
+                if not resolved_base and not (params and params.get("_base_edited")):
+                    resolved_base = saved.api_base
+                if not resolved_params:
+                    resolved_params = dict(saved.params_json)
+                if not resolved_key and saved.api_key_encrypted:
+                    resolved_key = self._cipher.decrypt(saved.api_key_encrypted)
             elif not resolved_key and name.strip():
                 existing = await self._models.get_by_name(name.strip())
                 if existing is not None and existing.api_key_encrypted:
@@ -281,6 +300,9 @@ class AIConsoleService:
         system_prompt: str,
         allowed_tools: list[str],
         llm_model_id: int | None = None,
+        voice: str = "",
+        accent: str = "",
+        in_meeting: bool = True,
         is_active: bool = True,
     ) -> AgentProfile:
         if llm_model_id is not None and await self._models.get_by_id(llm_model_id) is None:
@@ -293,6 +315,9 @@ class AIConsoleService:
             existing.system_prompt = system_prompt
             existing.allowed_tools_json = allowed_tools
             existing.llm_model_id = llm_model_id
+            existing.voice = voice
+            existing.accent = accent
+            existing.in_meeting = in_meeting
             existing.is_active = is_active
             await self._uow.commit()
             return existing
@@ -305,11 +330,48 @@ class AIConsoleService:
             system_prompt=system_prompt,
             allowed_tools_json=allowed_tools,
             llm_model_id=llm_model_id,
+            voice=voice.strip(),
+            accent=accent.strip(),
+            in_meeting=in_meeting,
             is_active=is_active,
         )
         await self._agents.add(profile)
         await self._uow.commit()
         return profile
+
+    async def update_agent_meeting_settings(
+        self,
+        agent_id: str,
+        *,
+        role: str | None = None,
+        voice: str | None = None,
+        accent: str | None = None,
+        llm_model_id: int | None = None,
+        update_llm: bool = False,
+        in_meeting: bool | None = None,
+    ) -> AgentProfile:
+        """Update an agent's meeting role, TTS voice, accent color, LLM, and meeting toggle."""
+        agent = await self._agents.get_by_agent_id(agent_id)
+        if agent is None:
+            raise AgentNotFoundError(f"Agent '{agent_id}' not found.")
+        if update_llm:
+            if llm_model_id is not None and await self._models.get_by_id(llm_model_id) is None:
+                raise NotFoundError(
+                    f"LLMModel {llm_model_id} not found.", code="ai.model_not_found"
+                )
+            agent.llm_model_id = llm_model_id
+        if role is not None:
+            agent.role = role.strip()[:200]
+        if voice is not None:
+            agent.voice = voice.strip()[:64]
+        if accent is not None:
+            clean_accent = accent.strip()
+            if clean_accent and len(clean_accent) == 7 and clean_accent.startswith("#"):
+                agent.accent = clean_accent
+        if in_meeting is not None:
+            agent.in_meeting = in_meeting
+        await self._uow.commit()
+        return agent
 
     async def create_knowledge_base(
         self, *, slug: str, name: str, description: str = ""
@@ -397,13 +459,61 @@ class AIConsoleService:
         return cfg
 
     async def update_settings(
-        self, *, default_system_prompt: str | None = None, daily_token_limit: int | None = None
+        self,
+        *,
+        default_system_prompt: str | None = None,
+        daily_token_limit: int | None = None,
+        tts_voice_en: str | None = None,
+        tts_voice_hi: str | None = None,
+        tts_voice_gu: str | None = None,
+        stt_base_url: str | None = None,
+        stt_model: str | None = None,
+        stt_api_key: str | None = None,
+        clear_stt_api_key: bool = False,
+        livekit_url: str | None = None,
+        livekit_public_url: str | None = None,
+        livekit_api_key: str | None = None,
+        livekit_api_secret: str | None = None,
+        clear_livekit_api_secret: bool = False,
+        research_topics: str | None = None,
+        youtube_api_key: str | None = None,
+        clear_youtube_api_key: bool = False,
     ) -> AIConfig:
         cfg = await self._ai_configs.get_singleton()
         if default_system_prompt is not None:
             cfg.default_system_prompt = default_system_prompt
         if daily_token_limit is not None:
             cfg.daily_token_limit_per_user = daily_token_limit
+        if tts_voice_en is not None:
+            cfg.tts_voice_en = tts_voice_en.strip()[:64]
+        if tts_voice_hi is not None:
+            cfg.tts_voice_hi = tts_voice_hi.strip()[:64]
+        if tts_voice_gu is not None:
+            cfg.tts_voice_gu = tts_voice_gu.strip()[:64]
+        if stt_base_url is not None:
+            cfg.stt_base_url = stt_base_url.strip()[:255]
+        if stt_model is not None:
+            cfg.stt_model = stt_model.strip()[:100]
+        if clear_stt_api_key:
+            cfg.stt_api_key_encrypted = ""
+        elif stt_api_key is not None and stt_api_key.strip():
+            cfg.stt_api_key_encrypted = self._cipher.encrypt(stt_api_key.strip())
+        if livekit_url is not None:
+            cfg.livekit_url = livekit_url.strip()[:255]
+        if livekit_public_url is not None:
+            cfg.livekit_public_url = livekit_public_url.strip()[:255]
+        if livekit_api_key is not None:
+            cfg.livekit_api_key = livekit_api_key.strip()[:128]
+        if clear_livekit_api_secret:
+            cfg.livekit_api_secret_encrypted = ""
+        elif livekit_api_secret is not None and livekit_api_secret.strip():
+            cfg.livekit_api_secret_encrypted = self._cipher.encrypt(livekit_api_secret.strip())
+        if research_topics is not None:
+            cfg.research_topics = research_topics.strip()[:2000]
+        if clear_youtube_api_key:
+            cfg.youtube_api_key_encrypted = ""
+        elif youtube_api_key is not None and youtube_api_key.strip():
+            cfg.youtube_api_key_encrypted = self._cipher.encrypt(youtube_api_key.strip())
         await self._uow.commit()
         return cfg
 

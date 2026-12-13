@@ -177,6 +177,7 @@ class LiteLLMGateway:
             provider
             and provider not in {"openai", "openai_compatible", "litellm_proxy", "litellm", "auto"}
             and not raw_id.lower().startswith(f"{provider}/")
+            and not (provider == "ollama" and raw_id.lower().startswith("ollama_chat/"))
         ):
             return f"{provider}/{raw_id}"
         return raw_id
@@ -225,7 +226,9 @@ class LiteLLMGateway:
             )
 
         is_local = resolved_model.lower().startswith(("ollama/", "ollama_chat/")) or (
-            "localhost" in model.api_base or "127.0.0.1" in model.api_base
+            "localhost" in model.api_base
+            or "127.0.0.1" in model.api_base
+            or "host.docker.internal" in model.api_base
         )
         if not model.api_key and not is_local:
             raise LLMConfigurationError(

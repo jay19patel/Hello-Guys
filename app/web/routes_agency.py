@@ -9,7 +9,6 @@ from fastapi import APIRouter, Form, Request, Response
 from app.core.cache import safe_bump_namespace_version
 from app.core.dependencies import CacheDep
 from app.modules.cms.dependencies import CmsStudioDep
-from app.modules.creative_studio.service_router import StudioDep
 from app.modules.crm.dependencies import (
     CrmAnalyticsDep,
     CustomerServiceDep,
@@ -479,82 +478,6 @@ async def web_sync_cms_kb(
 ) -> Response:
     await studio.sync_knowledge_now()
     return redirect_see_other("/cms?tab=solutions", request=request)
-
-
-@router.get("/studio")
-async def studio_page(
-    request: Request,
-    session: WebSessionDep,
-    studio: StudioDep,
-    tab: str = "everything",
-) -> Response:
-    ideas = await studio.list_ideas()
-    assets = await studio.list_assets()
-    skills = await studio.list_skills()
-    return render_page(
-        request,
-        "studio.html",
-        session=session,
-        active_module="studio",
-        active_nav="studio",
-        page_title="Creative Studio",
-        tab=tab,
-        ideas=ideas,
-        assets=assets,
-        skills=skills,
-    )
-
-
-@router.post("/web/studio/ideas")
-async def web_create_idea(
-    request: Request,
-    _session: WebSessionDep,
-    studio: StudioDep,
-    title: Annotated[str, Form()],
-    angle: Annotated[str, Form()] = "",
-) -> Response:
-    await studio.create_idea(title=title, angle=angle)
-    return redirect_see_other("/studio", request=request)
-
-
-@router.post("/web/studio/assets/create")
-async def web_create_asset(
-    request: Request,
-    _session: WebSessionDep,
-    studio: StudioDep,
-    title: Annotated[str, Form()],
-    kind: Annotated[str, Form()] = "video",
-    fmt: Annotated[str, Form()] = "portrait",
-    script: Annotated[str, Form()] = "",
-) -> Response:
-    script_payload = {"hook": script.strip() or title.strip(), "scenes": []}
-    await studio.create_asset(title=title, kind=kind, fmt=fmt, script=script_payload)
-    return redirect_see_other("/studio", request=request)
-
-
-@router.post("/web/studio/ideas/{idea_id}/approve")
-async def web_approve_idea(
-    request: Request,
-    idea_id: int,
-    _session: WebSessionDep,
-    studio: StudioDep,
-    kind: Annotated[str, Form()] = "video",
-    fmt: Annotated[str, Form()] = "1080x1920",
-) -> Response:
-    await studio.approve_idea_to_asset(idea_id=idea_id, kind=kind, fmt=fmt)
-    return redirect_see_other("/studio", request=request)
-
-
-@router.post("/web/studio/assets/{asset_id}/review")
-async def web_review_asset(
-    request: Request,
-    asset_id: int,
-    _session: WebSessionDep,
-    studio: StudioDep,
-    decision: str,
-) -> Response:
-    await studio.review_asset(asset_id=asset_id, decision=decision)
-    return redirect_see_other("/studio", request=request)
 
 
 @router.get("/google")

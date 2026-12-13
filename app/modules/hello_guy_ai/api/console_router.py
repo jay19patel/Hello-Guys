@@ -20,10 +20,12 @@ from app.modules.hello_guy_ai.api.schemas import (
     LLMModelTestRead,
     LLMModelTestRequest,
     LLMModelUpdate,
+    LocalDiscoveryRead,
     TriggerCreate,
     TriggerRead,
 )
 from app.modules.hello_guy_ai.dependencies import AIConsoleDep, ChatServiceDep
+from app.modules.hello_guy_ai.services.local_discovery import discover_local_services
 
 router = APIRouter(prefix="/ai/console", tags=["AI Console"])
 
@@ -51,6 +53,9 @@ async def upsert_agent(
         system_prompt=payload.system_prompt,
         allowed_tools=payload.allowed_tools,
         llm_model_id=payload.llm_model_id,
+        voice=payload.voice,
+        accent=payload.accent,
+        in_meeting=payload.in_meeting,
         is_active=payload.is_active,
     )
     return AgentProfileRead.model_validate(profile)
@@ -89,9 +94,12 @@ async def update_model(
 ) -> LLMModelRead:
     model = await console.update_llm_model(
         model_id,
+        name=payload.name,
+        kind=payload.kind,
         model_id=payload.model_id,
         api_base=payload.api_base,
         api_key=payload.api_key,
+        clear_api_key=payload.clear_api_key,
         is_default=payload.is_default,
         is_active=payload.is_active,
         params=payload.params,
@@ -128,6 +136,7 @@ async def test_inline_model(
     payload: LLMModelTestRequest, _admin: AdminPrincipalDep, console: AIConsoleDep
 ) -> LLMModelTestRead:
     res = await console.test_llm_connection(
+        saved_model_id=payload.saved_model_id,
         name=payload.name,
         model_id=payload.model_id,
         api_base=payload.api_base,
@@ -235,6 +244,21 @@ async def update_settings(
     cfg = await console.update_settings(
         default_system_prompt=payload.default_system_prompt,
         daily_token_limit=payload.daily_token_limit_per_user,
+        tts_voice_en=payload.tts_voice_en,
+        tts_voice_hi=payload.tts_voice_hi,
+        tts_voice_gu=payload.tts_voice_gu,
+        stt_base_url=payload.stt_base_url,
+        stt_model=payload.stt_model,
+        stt_api_key=payload.stt_api_key,
+        clear_stt_api_key=payload.clear_stt_api_key,
+        livekit_url=payload.livekit_url,
+        livekit_public_url=payload.livekit_public_url,
+        livekit_api_key=payload.livekit_api_key,
+        livekit_api_secret=payload.livekit_api_secret,
+        clear_livekit_api_secret=payload.clear_livekit_api_secret,
+        research_topics=payload.research_topics,
+        youtube_api_key=payload.youtube_api_key,
+        clear_youtube_api_key=payload.clear_youtube_api_key,
     )
     return AIConfigRead.model_validate(cfg)
 
@@ -248,6 +272,16 @@ async def ai_analytics(_staff: StaffPrincipalDep, console: AIConsoleDep) -> dict
 async def live_runs(_staff: StaffPrincipalDep, console: AIConsoleDep) -> dict[str, Any]:
     runs = await console.list_live_runs()
     return {"runs": runs}
+
+
+@router.get(
+    "/local-detect",
+    response_model=LocalDiscoveryRead,
+    summary="Auto-detect local Ollama, MLX STT, LiveKit, and Chatterbox services (Admin)",
+)
+async def detect_local_services(_admin: AdminPrincipalDep) -> LocalDiscoveryRead:
+    """Scan local runtime endpoints and return selectable models and service URLs."""
+    return await discover_local_services()
 
 
 @router.get("/dashboard", summary="Full AI analytics dashboard payload")

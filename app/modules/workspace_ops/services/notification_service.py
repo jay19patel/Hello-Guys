@@ -33,7 +33,7 @@ class NotificationService(BaseService):
         *,
         uow: SQLAlchemyUnitOfWork,
         repo: NotificationRepository,
-        realtime: RealtimeHub,
+        realtime: RealtimeHub | None,
     ) -> None:
         self._uow = uow
         self._repo = repo
@@ -76,20 +76,21 @@ class NotificationService(BaseService):
         if commit and created:
             await self._uow.commit()
 
-        for item in created:
-            await self._realtime.publish(
-                f"notifications:{item.user_id}",
-                RealtimeEvent(
-                    event_type="notification.created",
-                    payload={
-                        "id": item.id,
-                        "title": item.title,
-                        "category": item.category,
-                        "level": item.level,
-                        "url": item.url,
-                    },
-                ),
-            )
+        if self._realtime is not None:
+            for item in created:
+                await self._realtime.publish(
+                    f"notifications:{item.user_id}",
+                    RealtimeEvent(
+                        event_type="notification.created",
+                        payload={
+                            "id": item.id,
+                            "title": item.title,
+                            "category": item.category,
+                            "level": item.level,
+                            "url": item.url,
+                        },
+                    ),
+                )
         return created
 
     async def list_inbox(

@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+  <div>
+    <span class="caps">Creative Studio · Trend Research</span>
+    <h1 class="text-[26px] font-bold tracking-tight text-ink">Content Ideas</h1>
+    <p class="text-[13.5px] text-muted mt-0.5">Topics: {{ topics|join(', ') }} · YouTube research {{ 'ON' if youtube_on else 'OFF (add key in Settings)' }}.</p>
+  </div>
+  <div class="flex items-center gap-2">
+    <form hx-post="/web/studio/ideas/research" hx-target="#app-main">
+      <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-magnifying-glass-chart"></i> Find Ideas Now</button>
+    </form>
+    <a href="/studio" hx-boost="true" class="btn btn-ghost btn-sm">Back to Studio</a>
+  </div>
+</div>
+
+<div class="inline-flex items-center gap-1 bg-subtle border border-line rounded-xl p-1 text-[12.5px]">
+  {% for st, lbl in [('pending','Waiting Review'), ('approved','Approved'), ('rejected','Rejected')] %}
+  <a href="/studio/ideas?status_filter={{ st }}" hx-boost="true" class="px-3 py-1.5 rounded-lg {% if status_filter == st %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
+  {% endfor %}
+</div>
+
+<div class="space-y-3">
+  {% for idea in ideas %}
+  <div class="card p-5 space-y-3">
+    <div class="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+      <div class="min-w-0 flex-1 space-y-1.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="pill bg-accent-soft text-accent">{{ idea.kind|upper }}</span>
+          <span class="pill bg-subtle text-muted">{{ idea.origin }}</span>
+          <span class="pill bg-subtle text-muted">{{ idea.status }}</span>
+        </div>
+        <h2 class="text-[16px] font-semibold text-ink">{{ idea.title }}</h2>
+        <p class="text-[13px] text-muted">{{ idea.angle }}</p>
+        {% if idea.why %}<p class="text-[12px] text-ink/80"><strong>Why now:</strong> {{ idea.why }}</p>{% endif %}
+        {% if idea.sources_json %}
+        <div class="flex flex-wrap gap-2 pt-1">
+          {% for src in idea.sources_json %}
+          <a href="{{ src.get('url', '#') }}" target="_blank" rel="noopener" class="text-[11.5px] text-accent hover:underline">{{ src.get('type', 'news')|upper }}: {{ src.get('title', '')[:60] }}</a>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+      {% if idea.status == 'pending' %}
+      <div class="flex flex-col gap-2 shrink-0 lg:w-72">
+        <form hx-post="/web/studio/ideas/{{ idea.id }}/approve" hx-target="#app-main" class="space-y-2">
+          <input type="hidden" name="return_to" value="/studio/ideas" />
+          <input type="hidden" name="auto_script" value="1" />
+          <div class="grid grid-cols-2 gap-2">
+            <select name="kind" class="hg-select py-1 text-[12px]">
+              {% for val, lbl in kinds %}<option value="{{ val }}" {% if idea.kind == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+            </select>
+            <select name="fmt" class="hg-select py-1 text-[12px]">
+              {% for val, lbl in formats %}<option value="{{ val }}" {% if idea.format == val %}selected{% endif %}>{{ val }}</option>{% endfor %}
+            </select>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm w-full justify-center">Approve &amp; Queue Script</button>
+        </form>
+        <form hx-post="/web/studio/ideas/{{ idea.id }}/reject" hx-target="#app-main">
+          <button type="submit" class="btn btn-ghost btn-sm w-full justify-center text-bad">Reject Idea</button>
+        </form>
+      </div>
+      {% elif idea.asset_id %}
+      <a href="/studio/{{ idea.asset_id }}" hx-boost="true" class="btn btn-ghost btn-sm shrink-0">Open Asset -></a>
+      {% endif %}
+    </div>
+  </div>
+  {% else %}
+  <div class="card p-10 text-center text-[13.5px] text-muted">No ideas in this view. Click "Find Ideas Now" to research Google News &amp; YouTube.</div>
+  {% endfor %}
+</div>
+{% endblock %}

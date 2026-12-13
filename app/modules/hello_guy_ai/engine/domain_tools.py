@@ -643,4 +643,16 @@ def build_default_tool_registry(
 
     for tool in tools:
         registry.register(tool)
+
+    from app.modules.hello_guy_ai.engine.extended_tools import register_extended_tools
+
+    session = getattr(knowledge_repo, "session", None) or getattr(knowledge_repo, "_session", None)
+    if session is not None:
+        register_extended_tools(
+            registry,
+            session=session,
+            customers=customers,
+            opportunities=opportunities,
+            pms=pms,
+        )
     return registry

@@ -1,0 +1,573 @@
+"""Integration tests for LiveKit Meeting, Voice STT/TTS, Settings, and Creative Studio Pipeline."""
+
+from __future__ import annotations
+
+import io
+import json
+from unittest.mock import AsyncMock, patch
+
+import httpx
+import jwt
+import respx
+from app.core.security import CipherService
+from app.modules.creative_studio.media import image_slots
+from app.modules.creative_studio.models.studio_models import CreativeAsset
+from app.modules.creative_studio.pipeline import run_research_pipeline, run_script_pipeline
+from app.modules.creative_studio.script import clean_script
+from app.modules.hello_guy_ai.engine.llm_gateway import LiteLLMGateway
+from app.modules.hello_guy_ai.repositories.ai_repository import AIConfigRepository
+from app.modules.workspace_ops.models.notification import GlobalNotification
+from fastapi import FastAPI
+from PIL import Image
+from sqlalchemy import select
+
+PW = "StrongPassword!123"
+
+
+async def _bootstrap_admin(client: httpx.AsyncClient) -> dict[str, str]:
+    await client.post("/api/v1/auth/register", json={"username": "studioadmin", "password": PW})
+    login = await client.post(
+        "/api/v1/auth/login", json={"username": "studioadmin", "password": PW}
+    )
+    return {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+
+def _tiny_png_bytes() -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), color=(32, 96, 200)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+@respx.mock
+async def test_livekit_token_meeting_router_and_voice_endpoints(
+    client: httpx.AsyncClient,
+    test_app: FastAPI,
+) -> None:
+    admin = await _bootstrap_admin(client)
+
+    # Register a Viewer to verify LiveKit token & voice are staff-restricted.
+    reg_v = await client.post(
+        "/api/v1/auth/register",
+        headers=admin,
+        json={"username": "viewer1", "password": PW, "role": "Viewer"},
+    )
+    assert reg_v.status_code == 201
+    v_login = await client.post("/api/v1/auth/login", json={"username": "viewer1", "password": PW})
+    viewer = {"Authorization": f"Bearer {v_login.json()['access_token']}"}
+    assert (await client.post("/api/v1/ai/meeting/token", headers=viewer)).status_code == 403
+
+    # Configure LiveKit + STT + Voices via Console Settings API.
+    cfg_patch = await client.patch(
+        "/api/v1/ai/console/settings",
+        headers=admin,
+        json={
+            "tts_voice_en": "en-IN-NeerjaNeural",
+            "livekit_url": "ws://livekit.internal:7880",
+            "livekit_public_url": "wss://lk.example.test",
+            "livekit_api_key": "lk_test_key",
+            "livekit_api_secret": "lk_test_secret_at_least_32_bytes_ok",
+            "stt_base_url": "http://localhost:8090/v1",
+            "stt_model": "whisper-1",
+            "research_topics": "AI CRM automation\nWhatsApp bots",
+        },
+    )
+    assert cfg_patch.status_code == 200
+    assert cfg_patch.json()["livekit_public_url"] == "wss://lk.example.test"
+
+    # Issue LiveKit WebRTC token and inspect JWT claims.
+    tok_resp = await client.post("/api/v1/ai/meeting/token", headers=admin)
+    assert tok_resp.status_code == 200
+    tok_data = tok_resp.json()
+    assert tok_data["url"] == "wss://lk.example.test"
+    assert tok_data["room"].startswith("meeting-1-")
+    claims = jwt.decode(
+        tok_data["token"],
+        "lk_test_secret_at_least_32_bytes_ok",
+        algorithms=["HS256"],
+    )
+    assert claims["video"]["room"] == tok_data["room"]
+    assert claims["video"]["roomJoin"] is True
+
+    # Meeting agents exclude website_assistant and include specialist metadata.
+    agents_resp = await client.get("/api/v1/ai/meeting/agents", headers=admin)
+    assert agents_resp.status_code == 200
+    agent_ids = {a["id"] for a in agents_resp.json()}
+    assert "general_assistant" in agent_ids
+    assert "sales_assistant" in agent_ids
+    assert "website_assistant" not in agent_ids
+
+    # Register chat LLM and test smart meeting router dispatch.
+    await client.post(
+        "/api/v1/ai/console/models",
+        headers=admin,
+        json={
+            "name": "gpt-4o-mini",
+            "model_id": "gpt-4o-mini",
+            "api_base": "https://api.openai.com/v1",
+            "api_key": "sk-meeting-test",
+            "is_default": True,
+        },
+    )
+    respx.post("https://api.openai.com/v1/chat/completions").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"role": "assistant", "content": "Hello! Ready to help."}}],
+                "usage": {"prompt_tokens": 20, "completion_tokens": 10},
+            },
+        )
+    )
+    ask_resp = await client.post(
+        "/api/v1/ai/meeting/ask",
+        headers=admin,
+        json={"message": "Hello, how are you?", "mode": "auto"},
+    )
+    assert ask_resp.status_code == 200
+    assert ask_resp.json()["dispatches"][0]["agent_id"] == "general_assistant"
+    assert "Ready to help" in ask_resp.json()["dispatches"][0]["reply"]
+
+    # Voice TTS & STT endpoints.
+    with patch(
+        "app.modules.hello_guy_ai.services.voice_service.synthesize_edge_tts",
+        new=AsyncMock(return_value=b"ID3-fake-mp3"),
+    ):
+        tts_resp = await client.post(
+            "/api/v1/ai/voice/speak",
+            headers=admin,
+            json={"text": "Namaste! Welcome to Hello Guys.", "voice": ""},
+        )
+        assert tts_resp.status_code == 200
+        assert tts_resp.headers["content-type"] == "audio/mpeg"
+        assert tts_resp.content == b"ID3-fake-mp3"
+
+    with patch(
+        "app.modules.hello_guy_ai.services.voice_service.EdgeWhisperSpeechAdapter.transcribe_with_language",
+        new=AsyncMock(return_value={"text": "Show open leads", "language": "en"}),
+    ):
+        stt_resp = await client.post(
+            "/api/v1/ai/voice/transcribe",
+            headers=admin,
+            files={"file": ("clip.webm", b"fake-audio-bytes", "audio/webm")},
+            data={"language": "en"},
+        )
+        assert stt_resp.status_code == 200
+        assert stt_resp.json() == {"text": "Show open leads", "language": "en"}
+
+
+def test_clean_script_pack_product_video_image_and_slots() -> None:
+    pack = clean_script(
+        "pack",
+        {
+            "topic": "AI CRM",
+            "beats": [
+                {
+                    "say": "Leads go cold in ten minutes.",
+                    "title": "Leads go *cold*",
+                    "visual": {"type": "device", "lines": ["Inbox", "Live WhatsApp"]},
+                    "short": True,
+                    "mood": "dark",
+                }
+            ],
+            "hashtags": ["#ai", "#crm"],
+        },
+    )
+    assert pack["topic"] == "AI CRM"
+    assert pack["beats"][0]["short"] is True
+    assert pack["beats"][0]["mood"] == "dark"
+
+    asset = CreativeAsset(
+        id=99, title="Demo Pack", kind="pack", format="landscape", script_json=pack
+    )
+    slots = image_slots(asset)
+    slot_names = [s["slot"] for s in slots]
+    assert "beat-0" in slot_names and "logo" in slot_names
+
+    poster = clean_script(
+        "image",
+        {
+            "slides": [
+                {"type": "point", "title": "Cover *hook*", "body": "Swipe right"},
+                {"type": "stat", "title": "Faster", "body": "Response time", "value": "3x"},
+            ],
+            "cta": "Book demo",
+        },
+    )
+    assert poster["slides"][0]["type"] == "cover"
+    assert poster["slides"][1]["value"] == "3x"
+
+
+@respx.mock
+async def test_creative_studio_pipeline_research_script_slots_and_web_pages(
+    client: httpx.AsyncClient,
+    test_app: FastAPI,
+) -> None:
+    admin = await _bootstrap_admin(client)
+
+    # 1. Register LLM model for Studio script & research pipelines.
+    await client.post(
+        "/api/v1/ai/console/models",
+        headers=admin,
+        json={
+            "name": "gpt-4o-mini",
+            "model_id": "gpt-4o-mini",
+            "api_base": "https://api.openai.com/v1",
+            "api_key": "sk-studio-test",
+            "is_default": True,
+        },
+    )
+
+    # 2. Mock Google News RSS + LLM response for trend research.
+    rss_xml = (
+        b'<?xml version="1.0"?><rss><channel>'
+        b"<item><title>AI Chatbots Transform SMB Sales</title>"
+        b"<link>https://news.example.com/1</link>"
+        b"<source>TechDaily</source><pubDate>Mon, 01 Dec 2026</pubDate></item>"
+        b"</channel></rss>"
+    )
+    respx.get(url__startswith="https://news.google.com/rss/search").mock(
+        return_value=httpx.Response(200, content=rss_xml)
+    )
+    respx.post("https://api.openai.com/v1/chat/completions").mock(
+        side_effect=[
+            httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": json.dumps(
+                                    {
+                                        "ideas": [
+                                            {
+                                                "title": "Why AI Chatbots Win SMB Deals",
+                                                "angle": (
+                                                    "Hook with missed WhatsApp leads, "
+                                                    "show 24x7 reply."
+                                                ),
+                                                "why": "SMB automation demand surged this week.",
+                                                "kind": "pack",
+                                                "format": "landscape",
+                                                "sources": [0],
+                                            }
+                                        ]
+                                    }
+                                ),
+                            }
+                        }
+                    ]
+                },
+            ),
+            httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": json.dumps(
+                                    {
+                                        "product": "Hello-Guys CRM",
+                                        "scenes": [
+                                            {
+                                                "type": "hook",
+                                                "voiceover": (
+                                                    "Manual lead tracking loses half your "
+                                                    "pipeline every single week."
+                                                ),
+                                            },
+                                            {
+                                                "type": "feature",
+                                                "voiceover": (
+                                                    "Our unified inbox captures WhatsApp and "
+                                                    "Instagram chats automatically."
+                                                ),
+                                                "screen": "Unified Inbox with live WhatsApp chat",
+                                            },
+                                        ],
+                                        "caption": "Automate your pipeline",
+                                        "hashtags": ["#crm", "#ai"],
+                                    }
+                                ),
+                            }
+                        }
+                    ]
+                },
+            ),
+        ]
+    )
+
+    from app.core.http_client import ExternalHttpClient
+
+    async with httpx.AsyncClient() as raw_http:
+        llm = LiteLLMGateway(ExternalHttpClient(raw_http))
+        cipher = CipherService(test_app.state.settings.field_encryption_key)
+        async with test_app.state.session_factory() as session:
+            summary = await run_research_pipeline(session, cipher=cipher, llm=llm, origin="manual")
+            assert "1 idea(s)" in summary
+            notifs = (await session.execute(select(GlobalNotification))).scalars().all()
+            assert any("new content idea" in n.title for n in notifs)
+
+        # Approve idea into a product asset and run script pipeline (pauses for screenshot).
+        ideas_resp = await client.get("/api/v1/studio/ideas", headers=admin)
+        assert len(ideas_resp.json()) == 1
+        idea_id = ideas_resp.json()[0]["id"]
+
+        approved = await client.post(
+            f"/api/v1/studio/ideas/{idea_id}/approve?kind=product&fmt=story",
+            headers=admin,
+        )
+        assert approved.status_code == 200
+        asset_id = approved.json()["id"]
+
+        async with test_app.state.session_factory() as session:
+            row = await session.get(CreativeAsset, asset_id)
+            assert row is not None
+            row.autopilot = True
+            await session.commit()
+            scripted = await run_script_pipeline(session, asset_id=asset_id, cipher=cipher, llm=llm)
+            assert scripted is not None
+            assert scripted.status == "draft"
+            assert len(scripted.script_json["scenes"]) == 2
+
+    # 3. Upload a PNG screenshot into slot 'scene-1' and verify validation rejects invalid bytes.
+    bad_up = await client.post(
+        f"/api/v1/studio/assets/{asset_id}/images/scene-1",
+        headers=admin,
+        files={"file": ("bad.png", b"not-a-png", "image/png")},
+    )
+    assert bad_up.status_code == 422
+
+    good_up = await client.post(
+        f"/api/v1/studio/assets/{asset_id}/images/scene-1",
+        headers=admin,
+        files={"file": ("shot.png", _tiny_png_bytes(), "image/png")},
+    )
+    assert good_up.status_code == 200
+    assert good_up.json()["slot"] == "scene-1"
+
+    # 4. Skills catalog + custom save + reset.
+    await client.put(
+        "/api/v1/studio/skills",
+        headers=admin,
+        json={"name": "product", "kind": "product", "markdown_body": "# Custom Product Skill"},
+    )
+    del_sk = await client.delete("/api/v1/studio/skills/product", headers=admin)
+    assert del_sk.status_code == 204
+
+    # 5. SSR Web UI routes for Studio sub-pages, LiveKit JS, and Settings forms.
+    login_web = await client.post(
+        "/login",
+        data={"mode": "login", "username": "studioadmin", "password": PW},
+        follow_redirects=False,
+    )
+    assert login_web.status_code == 303
+
+    for path, snippet in (
+        ("/static/live-meeting.js", "HGLiveMeeting"),
+        ("/studio", "Studio Brief &amp; Producer"),
+        (f"/studio/{asset_id}", "Editable Script &amp; Render Settings"),
+        ("/studio/ideas", "Find Ideas Now"),
+        ("/studio/voices", "Chatterbox Voice Cloning"),
+        ("/studio/music", "Background Music"),
+        ("/studio/skills", "Studio Skills"),
+        ("/ai/meeting", "Start Live Call"),
+        ("/settings", "Calling (LiveKit)"),
+    ):
+        r = await client.get(path)
+        assert r.status_code == 200, f"{path} failed: {r.status_code}"
+        assert snippet in r.text, f"Missing {snippet!r} on {path}"
+
+    # Verify Settings form posts for Voices, STT, Calling, Research, and Agent Profile.
+    for url, form_data in (
+        ("/web/settings/voices", {"tts_voice_en": "en-GB-SoniaNeural"}),
+        (
+            "/web/settings/stt",
+            {"stt_base_url": "http://127.0.0.1:8090/v1", "stt_model": "whisper-1"},
+        ),
+        (
+            "/web/settings/calling",
+            {
+                "livekit_url": "ws://127.0.0.1:7880",
+                "livekit_public_url": "ws://127.0.0.1:7880",
+            },
+        ),
+        ("/web/settings/research", {"research_topics": "FastAPI AI SaaS"}),
+        (
+            "/web/settings/agents/general_assistant/profile",
+            {
+                "role": "Host",
+                "voice": "en-GB-SoniaNeural",
+                "accent": "#6366f1",
+                "in_meeting": "1",
+            },
+        ),
+    ):
+        resp = await client.post(url, data=form_data, headers={"HX-Request": "true"})
+        assert resp.status_code == 200
+        assert resp.headers.get("hx-redirect") == "/settings"
+
+    async with test_app.state.session_factory() as session:
+        cfg = await AIConfigRepository(session).get_singleton()
+        assert cfg.tts_voice_en == "en-GB-SoniaNeural"
+        assert cfg.research_topics == "FastAPI AI SaaS"
+
+
+@respx.mock
+async def test_settings_registered_models_edit_and_test(client: httpx.AsyncClient) -> None:
+    admin = await _bootstrap_admin(client)
+    login_web = await client.post(
+        "/login",
+        data={"mode": "login", "username": "studioadmin", "password": PW},
+        follow_redirects=False,
+    )
+    assert login_web.status_code == 303
+
+    reg_m = await client.post(
+        "/api/v1/ai/console/models",
+        headers=admin,
+        json={
+            "name": "editable-custom",
+            "model_id": "openai/gpt-4o-mini",
+            "api_base": "https://custom.llm.test/v1",
+            "api_key": "sk-secret-value",
+            "is_default": True,
+            "params": {"provider": "custom"},
+        },
+    )
+    assert reg_m.status_code == 201
+    mid = reg_m.json()["id"]
+
+    edit_resp = await client.post(
+        f"/web/settings/models/{mid}/edit",
+        data={
+            "name": "editable-custom-v2",
+            "provider": "custom",
+            "kind": "chat",
+            "llm_model_id": "openai/gpt-4o",
+            "api_base": "https://custom.llm.test/v1",
+            "api_key": "",
+            "is_default": "1",
+            "is_active": "1",
+        },
+        headers={"HX-Request": "true"},
+    )
+    assert edit_resp.status_code == 200
+    assert edit_resp.headers.get("hx-redirect") == "/settings"
+
+    settings_page = await client.get("/settings")
+    assert settings_page.status_code == 200
+    assert "editable-custom-v2" in settings_page.text
+    assert f"testSavedModel({mid})" in settings_page.text
+    assert f"toggleModelEdit({mid})" in settings_page.text
+
+    test_mock = respx.post("https://custom.llm.test/v1/chat/completions").mock(
+        return_value=httpx.Response(
+            200,
+            json={"choices": [{"message": {"role": "assistant", "content": "OK"}}]},
+        )
+    )
+    test_saved = await client.post(f"/api/v1/ai/console/models/{mid}/test", headers=admin)
+    assert test_saved.status_code == 200
+    assert test_saved.json()["ok"] is True
+    assert test_saved.json()["model_id"] == "openai/gpt-4o"
+
+    test_edited = await client.post(
+        "/api/v1/ai/console/models/test",
+        headers=admin,
+        json={
+            "saved_model_id": mid,
+            "model_id": "openai/gpt-4o",
+            "api_base": "https://custom.llm.test/v1",
+            "params": {"provider": "custom", "_base_edited": True},
+        },
+    )
+    assert test_edited.status_code == 200
+    assert test_edited.json()["ok"] is True
+    assert test_mock.called
+
+
+@respx.mock
+async def test_local_service_auto_detection_and_ollama_prefix(
+    client: httpx.AsyncClient,
+) -> None:
+    from app.modules.hello_guy_ai.engine.llm_gateway import LLMModelConfig
+
+    resolved = LiteLLMGateway.resolve_model_string(
+        LLMModelConfig(
+            model_id="ollama_chat/llama3.2:latest",
+            api_base="http://127.0.0.1:11434",
+            api_key="",
+            params={"provider": "ollama"},
+        )
+    )
+    assert resolved == "ollama_chat/llama3.2:latest"
+
+    admin = await _bootstrap_admin(client)
+    login_web = await client.post(
+        "/login",
+        data={"mode": "login", "username": "studioadmin", "password": PW},
+        follow_redirects=False,
+    )
+    assert login_web.status_code == 303
+
+    respx.get("http://127.0.0.1:11434/api/tags").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "models": [
+                    {
+                        "name": "llama3.2:latest",
+                        "size": 2_147_483_648,
+                        "details": {"parameter_size": "3B", "quantization_level": "Q4_K_M"},
+                    },
+                    {"name": "nomic-embed-text:latest", "size": 300_000_000},
+                ]
+            },
+        )
+    )
+    respx.get("http://127.0.0.1:1234/v1/models").mock(
+        return_value=httpx.Response(404)
+    )
+    respx.get("http://host.docker.internal:1234/v1/models").mock(
+        return_value=httpx.Response(404)
+    )
+    respx.get("http://127.0.0.1:8090/health").mock(
+        return_value=httpx.Response(200, json={"status": "ok", "engine": "mlx-whisper"})
+    )
+    respx.get("http://127.0.0.1:8090/v1/models").mock(
+        return_value=httpx.Response(200, json={"data": [{"id": "whisper-1"}]})
+    )
+    respx.get("http://host.docker.internal:8090/health").mock(return_value=httpx.Response(404))
+    respx.get("http://127.0.0.1:7880/").mock(return_value=httpx.Response(200, text="OK"))
+    respx.get("http://livekit:7880/").mock(return_value=httpx.Response(404))
+    respx.get("http://127.0.0.1:8765/health").mock(return_value=httpx.Response(404))
+    respx.get("http://host.docker.internal:8765/health").mock(return_value=httpx.Response(404))
+
+    resp = await client.get("/api/v1/ai/console/local-detect", headers=admin)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ollama_running"] is True
+    assert body["ollama_url"] == "http://127.0.0.1:11434"
+    llm_ids = {m["model_id"]: m for m in body["llm_models"]}
+    assert "ollama_chat/llama3.2:latest" in llm_ids
+    assert llm_ids["ollama_chat/llama3.2:latest"]["kind"] == "chat"
+    assert "ollama/nomic-embed-text:latest" in llm_ids
+    assert llm_ids["ollama/nomic-embed-text:latest"]["kind"] == "embedding"
+
+    assert any(
+        s["running"] and s["base_url"] == "http://127.0.0.1:8090/v1" for s in body["stt_options"]
+    )
+    assert any(
+        w["running"] and w["livekit_url"] == "ws://127.0.0.1:7880" for w in body["webrtc_options"]
+    )
+
+    settings_resp = await client.get("/settings")
+    assert settings_resp.status_code == 200
+    for marker in (
+        "detectLocalServices('llm')",
+        "detectLocalServices('stt')",
+        "detectLocalServices('webrtc')",
+        "detectLocalServices('all')",
+    ):
+        assert marker in settings_resp.text

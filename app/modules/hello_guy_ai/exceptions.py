@@ -37,3 +37,9 @@ class LLMConfigurationError(ValidationError):
     """No active chat LLM model / API key is configured."""
 
     default_code = "ai.llm_not_configured"
+
+
+class VoiceProcessingError(ValidationError):
+    """Speech-to-text, text-to-speech, or LiveKit configuration/processing failed."""
+
+    default_code = "ai.voice_processing_error"

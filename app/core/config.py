@@ -48,6 +48,26 @@ class AppSettings(BaseSettings):
     media_root: Path = Path("./media")
     max_upload_bytes: int = Field(default=25 * 1024 * 1024, ge=1024)
 
+    # Voice, STT & LiveKit Calling (overridden by AIConfig in DB)
+    livekit_url: str = "ws://livekit:7880"
+    livekit_public_url: str = "ws://127.0.0.1:7880"
+    livekit_api_key: str = "devkey"
+    livekit_api_secret: str = "secret"  # noqa: S105
+    stt_base_url: str = "http://host.docker.internal:8090/v1"
+    stt_model: str = "whisper-1"
+    stt_api_key: str = "local-mlx"
+    hg_tts_english_voice: str = "en-GB-SoniaNeural"
+    hg_tts_hindi_voice: str = "hi-IN-SwaraNeural"
+    hg_tts_gujarati_voice: str = "gu-IN-DhwaniNeural"
+
+    # Creative Studio & Research
+    youtube_api_key: str = ""
+    studio_chatterbox_url: str = ""
+    studio_whisper_model: str = "small"
+    studio_remotion_dir: str = ""
+    studio_hyperframes_dir: str = ""
+    hyperframes_browser_path: str = ""
+
     # Observability
     log_level: str = "INFO"
     log_json: bool = False
@@ -55,6 +75,8 @@ class AppSettings(BaseSettings):
     @field_validator("database_url")
     @classmethod
     def _validate_sqlite_url(cls, value: str) -> str:
+        if value.startswith("sqlite:///"):
+            return value.replace("sqlite:///", "sqlite+aiosqlite:///", 1)
         if not value.startswith("sqlite+aiosqlite://"):
             raise ValueError("Only async SQLite URLs ('sqlite+aiosqlite://...') are supported.")
         return value
