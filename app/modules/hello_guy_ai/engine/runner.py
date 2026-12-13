@@ -70,6 +70,7 @@ class AgentRunner:
         run: Run,
         thread: Thread,
         delegation_depth: int = 0,
+        voice_call: bool = False,
     ) -> Run:
         """Execute an agent Run through tool calls until completion, pause, or stop."""
         try:
@@ -82,7 +83,9 @@ class AgentRunner:
             await self._uow.commit()
             await self._emit(run.id, "run.started", {"run_id": run.id, "agent_id": agent.agent_id})
 
-            system_prompt = await self._build_system_prompt(agent=agent, user_id=thread.user_id)
+            system_prompt = await self._build_system_prompt(
+                agent=agent, user_id=thread.user_id, voice_call=voice_call
+            )
             history = await self._messages.list_for_thread(thread.id, limit=40)
             llm_messages = self._format_messages(system_prompt=system_prompt, history=list(history))
             tool_specs = self._tools.openai_specs(list(agent.allowed_tools_json))
@@ -287,13 +290,30 @@ class AgentRunner:
             params=dict(model.params_json),
         )
 
-    async def _build_system_prompt(self, *, agent: AgentProfile, user_id: int | None) -> str:
+    async def _build_system_prompt(
+        self, *, agent: AgentProfile, user_id: int | None, voice_call: bool = False
+    ) -> str:
         cfg = await self._ai_configs.get_singleton()
         parts: list[str] = []
         if cfg.default_system_prompt:
             parts.append(cfg.default_system_prompt.strip())
         if agent.system_prompt:
             parts.append(agent.system_prompt.strip())
+        if voice_call:
+            parts.append(
+                "[LIVE VOICE CALL STYLE] Speak naturally like a sharp human teammate in a live "
+                "meeting: 1 to 3 short, direct spoken sentences ONLY. Do NOT use markdown, "
+                "asterisks, bullet points, or 'Report:' headers. Match the user's language: if "
+                "the user speaks or asks in Hindi or Hinglish, reply in natural conversational "
+                "Hindi using Devanagari script (keep product/tech terms like Creative Studio, "
+                "CRM, Lead, LiveKit in English). Never claim an action succeeded unless its tool "
+                "returned ok=true."
+            )
+        else:
+            parts.append(
+                "Reply clearly in the user's language (English, Hindi, or Hinglish) using "
+                "exact IDs, statuses, or errors returned by tools."
+            )
         # user_id 0 matches no user, so ownerless threads never see other users' private memories.
         memories = await self._memories.list_for_agent(
             agent_id=agent.agent_id, user_id=user_id or 0, limit=10

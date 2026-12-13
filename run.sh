@@ -73,7 +73,7 @@ else
   done
   sleep 0.5
   echo "▶ Starting MLX Whisper STT server on :8090…"
-  "$ROOT/.venv/bin/uvicorn" app.modules.hello_guy_ai.mlx_stt_server:app --host 0.0.0.0 --port 8090 2>&1 | sed -l 's/^/[mlx-stt] /' &
+  HG_WHISPER_MODEL="${HG_WHISPER_MODEL:-mlx-community/whisper-small-mlx}" "$ROOT/.venv/bin/uvicorn" app.modules.hello_guy_ai.mlx_stt_server:app --host 0.0.0.0 --port 8090 2>&1 | sed -l 's/^/[mlx-stt] /' &
   MLX_PID=$!
   for _ in {1..40}; do
     curl -sf http://127.0.0.1:8090/health >/dev/null 2>&1 && break

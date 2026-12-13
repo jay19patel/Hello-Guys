@@ -52,7 +52,7 @@ async def test_two_agents_collaborate_create_customer_sheet_and_meet(
     agents_resp = await client.get("/api/v1/ai/agents", headers=headers)
     assert agents_resp.status_code == 200
     agent_ids = {a["agent_id"] for a in agents_resp.json()}
-    assert {"crm_assistant", "workspace_assistant"}.issubset(agent_ids)
+    assert {"sales_assistant", "workspace_assistant"}.issubset(agent_ids)
 
     # 2. Mock Google Workspace upstream endpoints (Token + Sheet + Calendar/Meet).
     respx.post("https://oauth2.googleapis.com/token").mock(
@@ -82,11 +82,11 @@ async def test_two_agents_collaborate_create_customer_sheet_and_meet(
     )
 
     # 3. Mock OpenAI Chat Completions multi-turn sequence:
-    #    Turn 1 (crm_assistant): calls create_customer
-    #    Turn 2 (crm_assistant): calls delegate_to_agent -> workspace_assistant
+    #    Turn 1 (sales_assistant): calls create_customer
+    #    Turn 2 (sales_assistant): calls delegate_to_agent -> workspace_assistant
     #      Turn 3 (workspace_assistant): calls create_google_sheet + schedule_google_meeting
-    #      Turn 4 (workspace_assistant): returns URLs to crm_assistant
-    #    Turn 5 (crm_assistant): final answer to user
+    #      Turn 4 (workspace_assistant): returns URLs to sales_assistant
+    #    Turn 5 (sales_assistant): final answer to user
     respx.post("https://api.openai.com/v1/chat/completions").mock(
         side_effect=[
             httpx.Response(
@@ -238,11 +238,11 @@ async def test_two_agents_collaborate_create_customer_sheet_and_meet(
         ]
     )
 
-    # 4. Create thread with crm_assistant and send prompt.
+    # 4. Create thread with sales_assistant and send prompt.
     thread = await client.post(
         "/api/v1/ai/threads",
         headers=headers,
-        json={"agent_id": "crm_assistant", "title": "Onboard Aarav Mehta"},
+        json={"agent_id": "sales_assistant", "title": "Onboard Aarav Mehta"},
     )
     assert thread.status_code == 201
     thread_id = thread.json()["id"]
@@ -299,7 +299,7 @@ async def test_ai_knowledge_triggers_and_safe_expr(client: httpx.AsyncClient) ->
         headers=headers,
         json={
             "name": "High Value Lead Alert",
-            "agent_id": "crm_assistant",
+            "agent_id": "sales_assistant",
             "event_type": "opportunity.created",
             "condition_expr": "estimated_value >= 100000 and status == 'new'",
             "prompt_template": "Prepare brief for {title}",
@@ -314,7 +314,7 @@ async def test_ai_knowledge_triggers_and_safe_expr(client: httpx.AsyncClient) ->
         headers=headers,
         json={
             "name": "Bad Trigger",
-            "agent_id": "crm_assistant",
+            "agent_id": "sales_assistant",
             "condition_expr": "__import__('os').system('ls')",
             "prompt_template": "nope",
         },
@@ -354,7 +354,7 @@ async def test_general_assistant_replies_directly_and_routes_crm(
                     ]
                 },
             ),
-            # 2) general_assistant delegates CRM prompt -> crm_assistant
+            # 2) general_assistant delegates CRM prompt -> sales_assistant
             httpx.Response(
                 200,
                 json={
@@ -371,7 +371,7 @@ async def test_general_assistant_replies_directly_and_routes_crm(
                                             "name": "delegate_to_agent",
                                             "arguments": json.dumps(
                                                 {
-                                                    "agent_id": "crm_assistant",
+                                                    "agent_id": "sales_assistant",
                                                     "instruction": (
                                                         "Create CRM customer Priya Verma"
                                                     ),
@@ -385,7 +385,7 @@ async def test_general_assistant_replies_directly_and_routes_crm(
                     ]
                 },
             ),
-            # 3) crm_assistant calls create_customer
+            # 3) sales_assistant calls create_customer
             httpx.Response(
                 200,
                 json={

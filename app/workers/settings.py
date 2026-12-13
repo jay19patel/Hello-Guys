@@ -162,7 +162,7 @@ async def run_studio_research(
 
     settings = get_settings()
     cipher = CipherService(settings.field_encryption_key)
-    async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=5.0)) as client:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(240.0, connect=5.0)) as client:
         llm = LiteLLMGateway(ExternalHttpClient(client))
         return await run_research_pipeline(
             session, cipher=cipher, llm=llm, realtime=realtime, origin=origin
@@ -204,6 +204,8 @@ async def studio_script_task(ctx: dict[str, Any], asset_id: int) -> str:
             asset = await run_script_pipeline(
                 session, asset_id=asset_id, cipher=cipher, llm=llm, realtime=realtime
             )
+            if asset is not None and asset.status == "failed":
+                raise RuntimeError(asset.error or f"Script failed for asset {asset_id}")
             return f"Scripted asset {asset_id} ({asset.status if asset else 'missing'})"
 
     log = await execute_tracked_job(
@@ -237,6 +239,8 @@ async def studio_render_task(ctx: dict[str, Any], asset_id: int) -> str:
             asset = await run_render_pipeline(
                 session, asset_id=asset_id, cipher=cipher, llm=llm, realtime=realtime
             )
+            if asset is not None and asset.status == "failed":
+                raise RuntimeError(asset.error or f"Render failed for asset {asset_id}")
             return f"Rendered asset {asset_id} ({asset.status if asset else 'missing'})"
 
     log = await execute_tracked_job(

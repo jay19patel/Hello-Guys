@@ -33,7 +33,7 @@ router = APIRouter(prefix="/ai/console", tags=["AI Console"])
 @router.post(
     "/seed-agents",
     response_model=list[AgentProfileRead],
-    summary="Idempotently seed default crm_assistant and workspace_assistant agents",
+    summary="Idempotently seed and sync default AI specialist agents",
 )
 async def seed_default_agents(
     _admin: AdminPrincipalDep, chat: ChatServiceDep

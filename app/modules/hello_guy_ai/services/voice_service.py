@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import os
 import re
 import subprocess
 import tempfile
+import wave
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -25,7 +27,7 @@ logger = structlog.get_logger(__name__)
 
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
 MAX_TTS_CHARS = 1500
-DEFAULT_WHISPER_MODEL = "mlx-community/whisper-large-v3-turbo"
+DEFAULT_WHISPER_MODEL = "mlx-community/whisper-small-mlx"
 
 VOICE_CHOICES: tuple[tuple[str, str], ...] = (
     ("en-US-AndrewMultilingualNeural", "Andrew · Warm narrator (EN/HI)"),
@@ -43,6 +45,24 @@ ALLOWED_VOICES: frozenset[str] = frozenset(code for code, _ in VOICE_CHOICES)
 
 _GUJARATI_RE = re.compile(r"[\u0A80-\u0AFF]")
 _DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+_HINGLISH_WORDS_RE = re.compile(
+    r"\b(hai|hain|kya|mein|nahi|nhi|karo|kardo|karna|aap|aapka|hum|humara|"
+    r"batao|bataiye|raha|rahi|rahe|hua|hui|chahiye|theek|thik|accha|achha|"
+    r"kaise|kaisa|kaun|kab|kitna|kyun|kyu|samjhe|bhejo|dekho|abhi)\b",
+    re.I,
+)
+_MALE_VOICES: frozenset[str] = frozenset(
+    {
+        "en-GB-RyanNeural",
+        "en-IN-PrabhatNeural",
+        "hi-IN-MadhurNeural",
+        "gu-IN-NiranjanNeural",
+        "en-US-AndrewMultilingualNeural",
+    }
+)
+_MULTILINGUAL_PROMPT = (
+    "नमस्ते, Hello, Creative Studio, CRM, LiveKit — Hindi, Gujarati and English conversation."
+)
 _CODE_BLOCK_RE = re.compile(r"```[\s\S]*?```")
 _INLINE_CODE_RE = re.compile(r"`([^`]*)`")
 _MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
@@ -82,18 +102,30 @@ def clean_text_for_speech(text: str) -> str:
 def detect_voice(
     text: str, requested_voice: str = "", voices: dict[str, str] | None = None
 ) -> str:
-    """Select an appropriate Edge TTS voice for Gujarati, Hindi, or English text."""
+    """Select native Gujarati, Hindi, or English Edge TTS voice matching text language."""
     candidate = requested_voice.strip()
-    if candidate in ALLOWED_VOICES:
-        return candidate
-
     resolved = voices or language_voices()
     gu_count = len(_GUJARATI_RE.findall(text))
     hi_count = len(_DEVANAGARI_RE.findall(text))
+    hinglish_count = len(_HINGLISH_WORDS_RE.findall(text))
+    prefer_male = candidate in _MALE_VOICES
+
     if gu_count > hi_count and gu_count >= 2:
+        if candidate.startswith("gu-IN-") and candidate in ALLOWED_VOICES:
+            return candidate
+        if prefer_male and resolved["gu"] == "gu-IN-DhwaniNeural":
+            return "gu-IN-NiranjanNeural"
         return resolved["gu"]
-    if hi_count >= 2:
+
+    if hi_count >= 2 or hinglish_count >= 2:
+        if candidate.startswith("hi-IN-") and candidate in ALLOWED_VOICES:
+            return candidate
+        if prefer_male and resolved["hi"] == "hi-IN-SwaraNeural":
+            return "hi-IN-MadhurNeural"
         return resolved["hi"]
+
+    if candidate in ALLOWED_VOICES:
+        return candidate
     return resolved["en"]
 
 
@@ -127,6 +159,19 @@ def convert_to_wav16k(input_path: Path, output_path: Path) -> None:
         raise VoiceProcessingError("Could not decode the recorded audio.") from exc
 
 
+def _is_wav16k_mono(audio_bytes: bytes) -> bool:
+    try:
+        with wave.open(io.BytesIO(audio_bytes), "rb") as w:
+            return (
+                w.getframerate() == 16000
+                and w.getnchannels() == 1
+                and w.getsampwidth() == 2
+                and w.getnframes() > 0
+            )
+    except Exception:
+        return False
+
+
 def transcribe_audio_local(
     audio_bytes: bytes, filename: str = "recording.webm", language: str = ""
 ) -> dict[str, str]:
@@ -151,17 +196,21 @@ def transcribe_audio_local(
 
     with tempfile.TemporaryDirectory(prefix="hg_stt_") as tmp_dir:
         tmp_path = Path(tmp_dir)
-        src_path = tmp_path / f"input{suffix}"
         wav_path = tmp_path / "audio_16k.wav"
-        src_path.write_bytes(audio_bytes)
-        convert_to_wav16k(src_path, wav_path)
+        if _is_wav16k_mono(audio_bytes):
+            wav_path.write_bytes(audio_bytes)
+        else:
+            src_path = tmp_path / f"input{suffix}"
+            src_path.write_bytes(audio_bytes)
+            convert_to_wav16k(src_path, wav_path)
 
         try:
+            whisper_model = (os.environ.get("HG_WHISPER_MODEL") or DEFAULT_WHISPER_MODEL).strip()
             result = mlx_whisper.transcribe(
                 str(wav_path),
-                path_or_hf_repo=DEFAULT_WHISPER_MODEL,
+                path_or_hf_repo=whisper_model,
                 language=lang_hint,
-                initial_prompt="Hindi, Gujarati, English CRM conversation.",
+                initial_prompt=_MULTILINGUAL_PROMPT,
             )
         except Exception as exc:
             logger.error("mlx_whisper_failed", exc_info=True)

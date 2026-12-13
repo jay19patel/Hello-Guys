@@ -33,14 +33,9 @@ logger = structlog.get_logger(__name__)
 # Starting voices, roles, and badge colors matching Django's Meeting Room.
 AGENT_PROFILES: dict[str, dict[str, str]] = {
     "general_assistant": {
-        "role": "Host & General Chat",
+        "role": "Host & Smart Router",
         "voice": "en-GB-SoniaNeural",
         "accent": "#6366f1",
-    },
-    "crm_assistant": {
-        "role": "CRM & Customer Lead",
-        "voice": "en-GB-RyanNeural",
-        "accent": "#4f46e5",
     },
     "sales_assistant": {
         "role": "Sales & CRM Lead",
@@ -51,11 +46,6 @@ AGENT_PROFILES: dict[str, dict[str, str]] = {
         "role": "Google Sheets, Calendar & Meet",
         "voice": "en-IN-PrabhatNeural",
         "accent": "#10b981",
-    },
-    "pm_assistant": {
-        "role": "Project Delivery & PMS",
-        "voice": "en-GB-RyanNeural",
-        "accent": "#d97706",
     },
     "project_planner": {
         "role": "Project Manager",
@@ -77,8 +67,8 @@ AGENT_PROFILES: dict[str, dict[str, str]] = {
         "voice": "en-IN-PrabhatNeural",
         "accent": "#e11d48",
     },
-    "content_writer": {
-        "role": "Content Strategist",
+    "studio_producer": {
+        "role": "Creative Studio & Content Producer",
         "voice": "en-IN-NeerjaNeural",
         "accent": "#f59e0b",
     },
@@ -94,31 +84,37 @@ _BRIEFING_RE = re.compile(
 _FOLLOWUP_RE = re.compile(
     r"^\s*(yes|yeah|yep|yup|ok|okay|sure|haan|ha|ji|send|sned|bhej|bhejo|"
     r"do\s+it|go\s+ahead|confirm|proceed|kar\s*do|please\s+send(\s+email)?|"
-    r"yes\s+send(\s+email)?|send\s+(it|email|mail))\b",
+    r"yes\s+send(\s+email)?|send\s+(it|email|mail)|"
+    r"हाँ|हां|जी|ठीक\s*है|कर\s*दो|भेज\s*दो)\b",
     re.IGNORECASE,
 )
 _KEYWORD_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
-        "sales_assistant",
+        "studio_producer",
         re.compile(
-            r"\b(lead\w*|opportunit\w*|crm|client\w*|customer\w*|deal\w*|sales|"
-            r"inquir\w*|follow[- ]?up\w*|meeting\w*|email\w*|mail\w*)\b",
+            r"creative\s+studio|content\s+(pack|creation|idea\w*|queue\w*|status)|"
+            r"\b(studio|video\w*|reel\w*|poster\w*|pack\w*|render\w*|queue\w*|queued|"
+            r"scripting|script\w*|idea\w*|write\s+(a\s+)?(blog|article|post)|"
+            r"blog\s+draft|article\s+draft|case\s+study)\b|"
+            r"(क्रिएटिव|स्टूडियो|कंटेंट|वीडियो|रील|पोस्टर|रेंडर|क्यू|आइडिया)",
             re.I,
         ),
     ),
     (
-        "crm_assistant",
+        "sales_assistant",
         re.compile(
             r"\b(lead\w*|opportunit\w*|crm|client\w*|customer\w*|deal\w*|sales|"
-            r"inquir\w*|follow[- ]?up\w*|talking\s+points)\b",
+            r"inquir\w*|follow[- ]?up\w*|meeting\w*|talking\s+points|email\w*|mail\w*)\b|"
+            r"(लीड|कस्टमर|ग्राहक|क्लाइंट|सेल|डील|फॉलोअप|मीटिंग)",
             re.I,
         ),
     ),
     (
         "workspace_assistant",
         re.compile(
-            r"\b(google\s+meet|google\s+sheet\w*|spreadsheet\w*|calendar|schedule|"
-            r"gmeet|google\s+doc\w*)\b",
+            r"\b(google\s+meet|google\s+sheet\w*|spreadsheet\w*|calendar|"
+            r"gmeet|google\s+doc\w*|google\s+drive)\b|"
+            r"(कैलेंडर|गूगल\s*मीट|शीट)",
             re.I,
         ),
     ),
@@ -127,30 +123,21 @@ _KEYWORD_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(r"\b(site\w*|website\w*|blog\w*|views|traffic|seo|faq\w*|portfolio)\b", re.I),
     ),
     (
-        "content_writer",
-        re.compile(
-            r"\b(write\s+(a\s+)?(blog|article|post|case\s+study)|blog\s+draft|"
-            r"article\s+draft|post\s+idea|case\s+study)\b",
-            re.I,
-        ),
-    ),
-    (
         "solution_estimator",
         re.compile(
-            r"\b(estimat\w*|quot(e|ation)\w*|proposal\w*|pricing|brd|frd|sow|scope)\b", re.I
+            r"\b(estimat\w*|quot(e|ation)\w*|proposal\w*|pricing|brd|frd|sow|scope)\b|"
+            r"(एस्टिमेट|प्राइस|कोटेशन|प्रपोजल)",
+            re.I,
         ),
     ),
     (
         "project_planner",
         re.compile(
             r"\b(pms|project\w*|milestone\w*|task\w*|sprint\w*|overdue|deadline\w*|"
-            r"kickoff|issue\w*|blocker\w*|delivery)\b",
+            r"kickoff|issue\w*|blocker\w*|delivery)\b|"
+            r"(प्रोजेक्ट|टास्क|माइलस्टोन)",
             re.I,
         ),
-    ),
-    (
-        "pm_assistant",
-        re.compile(r"\b(pms|project\w*|milestone\w*|task\w*|delivery)\b", re.I),
     ),
     (
         "ops_analyst",
@@ -162,8 +149,9 @@ _KEYWORD_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "general_assistant",
         re.compile(
-            r"\b(hi|hello|hey|how\s+are\s+you|kaise\s+ho|kem\s+cho|date|time|"
-            r"today|tarikh|samay|weather|joke|who\s+are\s+you)\b",
+            r"\b(hi|hello|hey|namaste|how\s+are\s+you|kaise\s+ho|kem\s+cho|date|time|"
+            r"today|tarikh|samay|weather|joke|who\s+are\s+you)\b|"
+            r"(नमस्ते|कैसे\s*हो)",
             re.I,
         ),
     ),
@@ -238,9 +226,8 @@ def _keyword_route(
     if _BRIEFING_RE.search(message):
         preferred = (
             "sales_assistant",
-            "crm_assistant",
             "project_planner",
-            "pm_assistant",
+            "studio_producer",
             "site_analyst",
             "ops_analyst",
         )
@@ -250,12 +237,9 @@ def _keyword_route(
     matched: list[str] = []
     for agent_id, pattern in _KEYWORD_RULES:
         if agent_id in available_ids and pattern.search(message):
-            # Avoid dispatching both sales_assistant and crm_assistant for the same keyword hit.
-            if agent_id == "crm_assistant" and "sales_assistant" in matched:
-                continue
-            if agent_id == "pm_assistant" and "project_planner" in matched:
-                continue
             matched.append(agent_id)
+    if len(matched) > 1 and "general_assistant" in matched:
+        matched = [aid for aid in matched if aid != "general_assistant"]
     if matched:
         return (matched[:2], "Matched specialist by topic keywords")
 
@@ -411,6 +395,7 @@ class MeetingService:
         thread_map: dict[str, str] | None = None,
         last_agent_id: str = "",
         timezone_name: str = "Asia/Kolkata",
+        voice_call: bool = False,
     ) -> dict[str, Any]:
         """Route a meeting question to specialist(s), execute runs, and return replies."""
         targets, reason = await self.route_query(
@@ -443,6 +428,7 @@ class MeetingService:
                 thread_id=thread.id,
                 content=message,
                 actor=actor,
+                voice_call=voice_call,
             )
             dispatches.append(
                 {

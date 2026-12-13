@@ -94,7 +94,11 @@ async def test_livekit_token_meeting_router_and_voice_endpoints(
     agent_ids = {a["id"] for a in agents_resp.json()}
     assert "general_assistant" in agent_ids
     assert "sales_assistant" in agent_ids
+    assert "studio_producer" in agent_ids
     assert "website_assistant" not in agent_ids
+    assert "crm_assistant" not in agent_ids
+    assert "pm_assistant" not in agent_ids
+    assert "content_writer" not in agent_ids
 
     # Register chat LLM and test smart meeting router dispatch.
     await client.post(
@@ -571,3 +575,328 @@ async def test_local_service_auto_detection_and_ollama_prefix(
         "detectLocalServices('all')",
     ):
         assert marker in settings_resp.text
+
+
+@respx.mock
+async def test_sales_assistant_creates_customer_lead_and_followup_meeting(
+    client: httpx.AsyncClient,
+    test_app: FastAPI,
+) -> None:
+    from app.modules.crm.models.crm_models import Customer, Opportunity
+    from app.modules.hello_guy_ai.models.ai_models import AgentProfile
+    from app.modules.workspace_ops.models.followup import FollowUp
+
+    admin = await _bootstrap_admin(client)
+    login_web = await client.post(
+        "/login",
+        data={"mode": "login", "username": "studioadmin", "password": PW},
+        follow_redirects=False,
+    )
+    assert login_web.status_code == 303
+
+    # Simulate an older pre-existing DB row lacking create_customer / create_opportunity.
+    async with test_app.state.session_factory() as session:
+        session.add(
+            AgentProfile(
+                agent_id="sales_assistant",
+                name="Sales Assistant",
+                role="Sales & CRM Lead",
+                description="CRM lead",
+                system_prompt="Old prompt",
+                allowed_tools_json=["list_customers", "create_followup"],
+                is_active=True,
+            )
+        )
+        await session.commit()
+
+    await client.post(
+        "/api/v1/ai/console/models",
+        headers=admin,
+        json={
+            "name": "gpt-4o-mini",
+            "model_id": "gpt-4o-mini",
+            "api_base": "https://api.openai.com/v1",
+            "api_key": "sk-test",
+            "is_default": True,
+        },
+    )
+
+    respx.post("https://api.openai.com/v1/chat/completions").mock(
+        side_effect=[
+            httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "tool_calls": [
+                                    {
+                                        "id": "call_cust",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "create_customer",
+                                            "arguments": json.dumps(
+                                                {"name": "Jay Patel", "email": "Jay@gmail.com"}
+                                            ),
+                                        },
+                                    },
+                                    {
+                                        "id": "call_opp",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "create_opportunity",
+                                            "arguments": json.dumps(
+                                                {
+                                                    "customer_name": "Jay Patel",
+                                                    "email": "Jay@gmail.com",
+                                                    "title": "Retail CRM Demo",
+                                                }
+                                            ),
+                                        },
+                                    },
+                                    {
+                                        "id": "call_fu",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "create_followup",
+                                            "arguments": json.dumps(
+                                                {
+                                                    "title": "Meeting with Jay Patel",
+                                                    "kind": "meeting",
+                                                    "priority": "high",
+                                                    "due_at_iso": "2026-12-14T11:00:00",
+                                                }
+                                            ),
+                                        },
+                                    },
+                                ],
+                            }
+                        }
+                    ]
+                },
+            ),
+            httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": (
+                                    "Done! I created Jay Patel, opened a Retail CRM Demo lead, "
+                                    "and scheduled your follow-up meeting."
+                                ),
+                            }
+                        }
+                    ]
+                },
+            ),
+        ]
+    )
+
+    ask = await client.post(
+        "/api/v1/ai/meeting/ask",
+        headers=admin,
+        json={
+            "message": (
+                "Schedule 1 meeting. Customer Retail name is Jay Patel "
+                "and email id is Jay@gmail.com."
+            ),
+            "mode": "auto",
+        },
+    )
+    assert ask.status_code == 200
+    dispatches = ask.json()["dispatches"]
+    assert len(dispatches) == 1
+    assert dispatches[0]["agent_id"] == "sales_assistant"
+    assert "Jay Patel" in dispatches[0]["reply"]
+
+    async with test_app.state.session_factory() as session:
+        cust = (
+            await session.execute(select(Customer).where(Customer.name == "Jay Patel"))
+        ).scalar_one()
+        assert cust.email == "jay@gmail.com"
+        opp = (
+            await session.execute(
+                select(Opportunity).where(Opportunity.title == "Retail CRM Demo")
+            )
+        ).scalar_one()
+        assert opp.customer_id == cust.id
+        fu = (
+            await session.execute(
+                select(FollowUp).where(FollowUp.title == "Meeting with Jay Patel")
+            )
+        ).scalar_one()
+        assert fu.kind == "meeting"
+        assert fu.priority == "high"
+
+    fu_page = await client.get("/follow-ups")
+    assert fu_page.status_code == 200
+    assert "Meeting with Jay Patel" in fu_page.text
+
+
+@respx.mock
+async def test_studio_producer_reports_queued_and_failed_studio_status(
+    client: httpx.AsyncClient,
+    test_app: FastAPI,
+) -> None:
+    admin = await _bootstrap_admin(client)
+    await client.post(
+        "/api/v1/ai/console/models",
+        headers=admin,
+        json={
+            "name": "studio-test-llm",
+            "model_id": "gpt-4o-mini",
+            "api_base": "https://api.openai.com/v1",
+            "api_key": "sk-studio-status-test",
+            "is_default": True,
+        },
+    )
+
+    from app.modules.creative_studio.models.studio_models import ContentIdea
+
+    async with test_app.state.session_factory() as session:
+        session.add_all(
+            [
+                CreativeAsset(
+                    title="AI WhatsApp Receptionist Pack",
+                    brief="WhatsApp lead automation pack",
+                    kind="pack",
+                    format="story",
+                    status="queued",
+                    queued_for="render",
+                ),
+                CreativeAsset(
+                    title="Old Broken Render",
+                    brief="Earlier test render",
+                    kind="video",
+                    format="reel",
+                    status="failed",
+                    error="ERR_INVALID_PACKAGE_CONFIG",
+                ),
+                ContentIdea(
+                    title="Voice Bot Case Study",
+                    angle="Hindi + English live demo",
+                    kind="video",
+                    format="reel",
+                    origin="youtube",
+                    status="pending",
+                ),
+            ]
+        )
+        await session.commit()
+
+    captured_tool_results: list[str] = []
+
+    def _studio_llm_handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        msgs = body.get("messages", [])
+        tool_msgs = [m for m in msgs if m.get("role") == "tool"]
+        if not tool_msgs:
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "tool_calls": [
+                                    {
+                                        "id": "call_studio_1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "studio_pipeline_status",
+                                            "arguments": "{}",
+                                        },
+                                    }
+                                ],
+                            }
+                        }
+                    ]
+                },
+            )
+        captured_tool_results.append(str(tool_msgs[-1].get("content") or ""))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": (
+                                "Creative Studio में AI WhatsApp Receptionist Pack अभी render "
+                                "queue में है, और Old Broken Render पहले fail हुआ था।"
+                            ),
+                        }
+                    }
+                ]
+            },
+        )
+
+    respx.post("https://api.openai.com/v1/chat/completions").mock(side_effect=_studio_llm_handler)
+
+    ask = await client.post(
+        "/api/v1/ai/meeting/ask",
+        headers=admin,
+        json={
+            "message": (
+                "जो भी हमने creative studio में एक क्यू करके content creation "
+                "के लिए रखा है उसका क्या status है?"
+            ),
+            "mode": "auto",
+        },
+    )
+    assert ask.status_code == 200
+    dispatches = ask.json()["dispatches"]
+    assert len(dispatches) == 1
+    assert dispatches[0]["agent_id"] == "studio_producer"
+    assert "Creative Studio में" in dispatches[0]["reply"]
+    assert captured_tool_results
+    parsed = json.loads(captured_tool_results[0])
+    assert parsed["ok"] is True
+    assert parsed["data"]["counts_by_status"]["queued"] == 1
+    assert parsed["data"]["counts_by_status"]["failed"] == 1
+    assert parsed["data"]["idea_counts"]["pending"] == 1
+
+
+def test_detect_voice_switches_for_hindi_hinglish_and_gujarati() -> None:
+    from app.modules.hello_guy_ai.services.voice_service import detect_voice
+
+    assert (
+        detect_voice(
+            "Creative Studio में आपका Content Pack अभी render हो रहा है।",
+            requested_voice="en-GB-SoniaNeural",
+        )
+        == "hi-IN-SwaraNeural"
+    )
+    assert (
+        detect_voice(
+            "आपका कंटेंट अभी क्यू में है और तैयार हो रहा है।",
+            requested_voice="en-GB-RyanNeural",
+        )
+        == "hi-IN-MadhurNeural"
+    )
+    assert (
+        detect_voice(
+            "Haan, Creative Studio mein aapka content abhi render ho raha hai.",
+            requested_voice="en-IN-NeerjaNeural",
+        )
+        == "hi-IN-SwaraNeural"
+    )
+    assert (
+        detect_voice(
+            "તમારું કન્ટેન્ટ પેક હાલ રેન્ડર થઈ રહ્યું છે.",
+            requested_voice="en-GB-SoniaNeural",
+        )
+        == "gu-IN-DhwaniNeural"
+    )
+    assert (
+        detect_voice(
+            "Your Content Pack is currently queued for rendering.",
+            requested_voice="en-GB-SoniaNeural",
+        )
+        == "en-GB-SoniaNeural"
+    )

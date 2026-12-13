@@ -248,7 +248,7 @@ async def test_public_widget_cannot_touch_staff_threads_and_hides_tool_rows(
 ) -> None:
     headers = await _admin_headers(client)
     async with test_app.state.session_factory() as session:
-        staff = Thread(agent_id="crm_assistant", title="Private", source="chat", user_id=1)
+        staff = Thread(agent_id="sales_assistant", title="Private", source="chat", user_id=1)
         public = Thread(agent_id="website_assistant", title="Visitor", source="public_widget")
         session.add_all([staff, public])
         await session.flush()

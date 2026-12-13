@@ -362,7 +362,9 @@ class _MeetingRouterStream(llm.LLMStream):
         user_text = _extract_last_user_text(self.chat_ctx)
         if not user_text:
             # Handle generate_reply(instructions=...) initial greeting cleanly without crashing.
-            greeting = "Hello! The Hello-Guys AI team is ready. Ask me anything."
+            greeting = (
+                "Namaste! The Hello-Guys AI team is ready. Ask anything in English or Hindi."
+            )
             self._event_ch.send_nowait(
                 llm.ChatChunk(
                     id=uuid.uuid4().hex,
@@ -426,6 +428,7 @@ class _MeetingRouterStream(llm.LLMStream):
                         mode=aid,
                         thread_map=self._router_llm.thread_map,
                         last_agent_id=aid,
+                        voice_call=True,
                     )
                     dispatch = result["dispatches"][0]
                     self._router_llm.thread_map[aid] = dispatch["thread_id"]
@@ -564,17 +567,28 @@ async def entrypoint(ctx: JobContext) -> None:
                 model=stt_cfg["model"],
                 base_url=stt_cfg["base_url"],
                 api_key=stt_cfg["api_key"],
-                prompt="Hindi, Gujarati, English CRM conversation.",
+                prompt=(
+                    "नमस्ते, Hello, Creative Studio, CRM, LiveKit — "
+                    "Hindi, Gujarati and English conversation."
+                ),
             ),
             llm=router_llm,
             tts=streaming_tts,
+            min_endpointing_delay=0.35,
+            max_endpointing_delay=2.0,
+            min_interruption_duration=0.65,
+            false_interruption_timeout=1.5,
+            resume_false_interruption=True,
         )
         agent = Agent(
             instructions="You are a team of specialist AI assistants in a live voice meeting.",
         )
         await agent_session.start(agent=agent, room=ctx.room)
         await agent_session.generate_reply(
-            instructions="Greet the user briefly in 1 short sentence and say the AI team is ready."
+            instructions=(
+                "Greet the user in 1 very short friendly sentence in Hindi/English "
+                "and say the AI team is ready."
+            )
         )
         # Keep task alive until room disconnects.
         closed = asyncio.Event()

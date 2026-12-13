@@ -127,7 +127,7 @@ async def test_ai_thread_isolation_failed_config_and_permissions(
 
     # Ownerless thread (website/channel) is not readable by non-admins.
     async with test_app.state.session_factory() as session:
-        orphan = Thread(agent_id="crm_assistant", user_id=None, source="website")
+        orphan = Thread(agent_id="sales_assistant", user_id=None, source="website")
         session.add(orphan)
         await session.commit()
         orphan_id = orphan.id
@@ -147,7 +147,7 @@ async def test_ai_thread_isolation_failed_config_and_permissions(
     assert (await client.get("/api/v1/ai/console/analytics", headers=other)).status_code == 200
 
     # Trigger validation: bad cron, unknown agent -> 422/404 instead of 500.
-    base = {"name": "t1", "agent_id": "crm_assistant", "prompt_template": "x"}
+    base = {"name": "t1", "agent_id": "sales_assistant", "prompt_template": "x"}
     bad_cron = await client.post(
         "/api/v1/ai/console/triggers", headers=admin, json={**base, "cron_expr": "nope"}
     )
@@ -173,7 +173,7 @@ async def test_ai_daily_quota_and_human_mode(client: httpx.AsyncClient, test_app
         session.add(
             Run(
                 thread_id=thread["id"],
-                agent_id="crm_assistant",
+                agent_id="sales_assistant",
                 status="succeeded",
                 prompt_tokens=150,
             )
@@ -204,9 +204,9 @@ async def test_ai_runner_rejects_tools_outside_agent_whitelist(
         headers=admin,
         json={"name": "m", "model_id": "gpt-4o-mini", "api_key": "sk-x", "is_default": True},
     )
-    # pm_assistant has no create_google_doc tool.
+    # project_planner has no create_google_doc tool.
     thread = (
-        await client.post("/api/v1/ai/threads", headers=admin, json={"agent_id": "pm_assistant"})
+        await client.post("/api/v1/ai/threads", headers=admin, json={"agent_id": "project_planner"})
     ).json()
     call = {
         "id": "c1",

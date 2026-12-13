@@ -217,8 +217,8 @@ async def research_ideas_async(
     """Run news/YouTube research and persist deduplicated ContentIdeas via LLM."""
     signals, notes = await gather_signals(session, cfg, cipher)
     numbered = "\n".join(
-        f"[{i}] ({s['type']}, topic: {s['topic']}) {s['title']} — {s['detail']}"
-        for i, s in enumerate(signals)
+        f"[{i}] ({s['type']}, topic: {s['topic']}) {s['title'][:120]} — {s['detail'][:120]}"
+        for i, s in enumerate(signals[:10])
     )
     own_ctx = await _own_context(session)
     prompt = (
@@ -234,7 +234,7 @@ async def research_ideas_async(
         'image", "format": "story|square|landscape", "sources": [signal numbers used]}]}} '
         f"with exactly {count} ideas, mostly videos."
     )
-    data = await complete_json(prompt=prompt, timeout=120.0, temperature=0.8)
+    data = await complete_json(prompt=prompt, timeout=240.0, temperature=0.7)
 
     existing_titles = {
         t.lower()

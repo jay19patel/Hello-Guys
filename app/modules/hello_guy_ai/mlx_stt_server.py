@@ -11,23 +11,60 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import io
 import os
+import wave
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 import structlog
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 
 from app.modules.hello_guy_ai.exceptions import VoiceProcessingError
-from app.modules.hello_guy_ai.services.voice_service import transcribe_audio_local
+from app.modules.hello_guy_ai.services.voice_service import (
+    DEFAULT_WHISPER_MODEL,
+    transcribe_audio_local,
+)
 
 logger = structlog.get_logger(__name__)
-app = FastAPI(title="Hello Guy MLX Whisper STT Server")
+
+
+def _active_whisper_model() -> str:
+    return (os.environ.get("HG_WHISPER_MODEL") or DEFAULT_WHISPER_MODEL).strip()
+
+
+async def _warm_whisper() -> None:
+    """Pre-load MLX Whisper weights in background so first live turn has zero cold start."""
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\x00\x00" * 3200)
+    try:
+        await asyncio.to_thread(transcribe_audio_local, buf.getvalue(), filename="warm.wav")
+        logger.info("mlx_whisper_warmed")
+    except Exception as exc:
+        logger.warning("mlx_whisper_warmup_skipped", error=str(exc))
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    task = asyncio.create_task(_warm_whisper())
+    try:
+        yield
+    finally:
+        task.cancel()
+
+
+app = FastAPI(title="Hello Guy MLX Whisper STT Server", lifespan=_lifespan)
 
 
 @app.get("/health")
 def health() -> dict[str, str]:
     """Liveness probe for host MLX STT server."""
-    return {"status": "ok", "engine": "mlx-whisper"}
+    return {"status": "ok", "engine": "mlx-whisper", "model": _active_whisper_model()}
 
 
 @app.get("/v1/models")

@@ -1,6 +1,9 @@
-"""Declarative multi-agent blueprints & default 2-agent seed definitions."""
+"""Declarative multi-agent blueprints & streamlined specialist agent roster."""
 
 from dataclasses import dataclass, field
+
+# Obsolete duplicate blueprints removed cleanly during agent sync.
+OBSOLETE_AGENT_IDS: tuple[str, ...] = ("crm_assistant", "pm_assistant", "content_writer")
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,67 +22,40 @@ DEFAULT_AGENT_BLUEPRINTS: tuple[AgentBlueprint, ...] = (
     AgentBlueprint(
         agent_id="general_assistant",
         name="General Assistant & Smart Router",
-        role="Replies directly to general chat & routes CRM, Workspace, CMS, or PMS tasks",
+        role="Host & Smart Router across Sales, Studio, PMS, Workspace & Ops",
         description=(
             "Default front-desk AI assistant. Replies directly to greetings, casual chat, and "
-            "general questions, and automatically routes specialized requests to crm_assistant, "
-            "workspace_assistant, website_assistant, or pm_assistant."
+            "general questions, and delegates specialized requests to sales_assistant, "
+            "studio_producer, workspace_assistant, project_planner, solution_estimator, "
+            "site_analyst, or ops_analyst."
         ),
         system_prompt=(
             "You are Hello-Guys General Assistant & Smart Router. Respond warmly, concisely, and "
-            "helpfully in the user's language (English or Hinglish).\n"
-            "1) DIRECT GENERAL REPLIES: For greetings ('hello', 'hi', 'namaste', 'how are you'), "
-            "general questions, brainstorming, drafting text, or capabilities questions, reply "
-            "directly without delegating.\n"
+            "helpfully in the user's language (English, Hindi, or Hinglish).\n"
+            "1) DIRECT GENERAL REPLIES: For greetings ('hello', 'hi', 'namaste', 'kaise ho'), "
+            "general questions, brainstorming, or capabilities questions, reply directly.\n"
             "2) SMART SPECIALIST ROUTING via delegate_to_agent:\n"
+            "- Creative Studio queue, renders, videos, packs, ideas, or blog drafts -> "
+            "delegate_to_agent(agent_id='studio_producer', instruction=...) (or use "
+            "studio_pipeline_status for quick checks).\n"
             "- CRM customers, leads/opportunities, talking points, or follow-ups -> "
-            "delegate_to_agent(agent_id='crm_assistant', instruction=...).\n"
+            "delegate_to_agent(agent_id='sales_assistant', instruction=...).\n"
             "- Google Calendar, Google Meet links, Google Sheets, or Google Docs -> "
             "delegate_to_agent(agent_id='workspace_assistant', instruction=...).\n"
-            "- Agency services, CMS solutions, portfolio case studies, blog, or FAQs -> "
-            "delegate_to_agent(agent_id='website_assistant', instruction=...).\n"
-            "- Project delivery & PMS tracking -> "
-            "delegate_to_agent(agent_id='pm_assistant', instruction=...).\n"
-            "When delegating, pass all relevant details in instruction and summarize the "
-            "specialist's result clearly (including exact IDs or URLs)."
+            "- Solution estimates, BRD/FRD docs, or pricing proposals -> "
+            "delegate_to_agent(agent_id='solution_estimator', instruction=...).\n"
+            "- Project delivery, PMS tasks, milestones, or overdue work -> "
+            "delegate_to_agent(agent_id='project_planner', instruction=...).\n"
+            "- Website analytics, top blogs, FAQs, or portfolio -> "
+            "delegate_to_agent(agent_id='site_analyst', instruction=...).\n"
+            "Pass full details in instruction and summarize exact IDs, statuses, or URLs."
         ),
         allowed_tools=[
             "delegate_to_agent",
+            "studio_pipeline_status",
             "get_current_datetime",
             "update_memory",
             "search_knowledge",
-        ],
-    ),
-    AgentBlueprint(
-        agent_id="crm_assistant",
-        name="CRM & Customer Specialist",
-        role="Manages CRM customers, lead opportunities, facts, and follow-ups",
-        description=(
-            "Primary CRM specialist. Creates/deduplicates customers, records important "
-            "customer facts, opens opportunities, schedules follow-ups, and delegates to "
-            "workspace_assistant for Google Calendar/Meet/Sheets actions."
-        ),
-        system_prompt=(
-            "You are CRM & Customer Specialist for Hello-Guys. Help team members manage "
-            "customers, capture basic contact details (name, email, phone, company, notes), "
-            "remember customer facts, open CRM opportunities, and create follow-up tasks. "
-            "Always look up existing customers before creating duplicates. When asked to "
-            "schedule a Google Calendar/Meet call or create/update a Google Sheet, use your "
-            "delegate_to_agent tool with agent_id='workspace_assistant' (or coordinate cleanly) "
-            "and summarize the final links and IDs concisely."
-        ),
-        allowed_tools=[
-            "create_customer",
-            "list_customers",
-            "get_customer",
-            "remember_customer_fact",
-            "create_opportunity",
-            "list_opportunities",
-            "create_followup",
-            "search_knowledge",
-            "update_memory",
-            "get_current_datetime",
-            "delegate_to_agent",
         ],
     ),
     AgentBlueprint(
@@ -89,16 +65,14 @@ DEFAULT_AGENT_BLUEPRINTS: tuple[AgentBlueprint, ...] = (
         description=(
             "Google Workspace & Scheduling specialist. Creates Google Calendar events with "
             "Google Meet links (and links them to CRM meetings), creates/updates Google Sheets, "
-            "and collaborates with crm_assistant to fetch or create CRM customer info."
+            "and collaborates with sales_assistant for CRM customer info."
         ),
         system_prompt=(
-            "You are Google Workspace Coordinator for Hello-Guys. You help users create Google "
-            "Sheets, append or read rows in spreadsheets, create Google Docs, and schedule "
-            "Google Calendar events with automatic Google Meet video links (saving them as CRM "
-            "meetings when a customer_id is given). If you need to create or look up CRM "
-            "customer records or opportunities first, delegate cleanly to "
-            "agent_id='crm_assistant' via delegate_to_agent. Return exact URLs (meet_url, "
-            "google_event_url, spreadsheet url) in your answer."
+            "You are Google Workspace Coordinator for Hello-Guys. Help users create Google "
+            "Sheets, append or read rows, create Google Docs, and schedule Google Calendar events "
+            "with automatic Google Meet links. If you need CRM customer records or leads first, "
+            "use list_customers/create_customer or delegate cleanly to agent_id='sales_assistant'. "
+            "Return exact URLs (meet_url, google_event_url, spreadsheet url)."
         ),
         allowed_tools=[
             "schedule_google_meeting",
@@ -107,6 +81,9 @@ DEFAULT_AGENT_BLUEPRINTS: tuple[AgentBlueprint, ...] = (
             "append_google_sheet_rows",
             "read_google_sheet",
             "create_google_doc",
+            "create_customer",
+            "list_customers",
+            "create_followup",
             "search_knowledge",
             "update_memory",
             "get_current_datetime",
@@ -136,25 +113,6 @@ DEFAULT_AGENT_BLUEPRINTS: tuple[AgentBlueprint, ...] = (
         ],
     ),
     AgentBlueprint(
-        agent_id="pm_assistant",
-        name="Project Delivery & PMS Coordinator",
-        role="Creates and tracks PMS delivery projects alongside CRM opportunities",
-        description="Creates delivery projects, lists active projects, and coordinates schedules.",
-        system_prompt=(
-            "You manage agency project delivery in PMS. Create delivery projects linked to CRM "
-            "customers, list active projects, and collaborate with crm_assistant or "
-            "workspace_assistant."
-        ),
-        allowed_tools=[
-            "create_project",
-            "list_projects",
-            "list_customers",
-            "create_followup",
-            "get_current_datetime",
-            "delegate_to_agent",
-        ],
-    ),
-    AgentBlueprint(
         agent_id="sales_assistant",
         name="Sales Assistant",
         role="Sales & CRM Lead",
@@ -163,12 +121,19 @@ DEFAULT_AGENT_BLUEPRINTS: tuple[AgentBlueprint, ...] = (
             "reads talking points, and updates deal statuses."
         ),
         system_prompt=(
-            "You are the Sales Assistant for Hello-Guys. Help the team triage leads, "
-            "read customer talking points before calls, remember facts, create meetings, "
-            "and update opportunity statuses. Always look up real data via tools before answering."
+            "You are the Sales Assistant for Hello-Guys. Help the team manage leads, customers, "
+            "talking points, and meetings. Use create_customer to add/deduplicate CRM customers, "
+            "create_opportunity to open leads/opportunities, create_followup (with kind='meeting' "
+            "when scheduling a meeting) to create workspace follow-ups, and "
+            "schedule_google_meeting when Google Calendar/Meet is asked. Always look up real "
+            "data via tools before answering, and NEVER claim an action succeeded unless its tool "
+            "returned ok=true in this turn."
         ),
         allowed_tools=[
             "get_current_datetime",
+            "create_customer",
+            "create_opportunity",
+            "schedule_google_meeting",
             "list_opportunities",
             "get_opportunity",
             "update_opportunity_status",
@@ -267,12 +232,13 @@ DEFAULT_AGENT_BLUEPRINTS: tuple[AgentBlueprint, ...] = (
         name="Ops Analyst",
         role="Ops Analyst",
         description=(
-            "Company-wide numbers: follow-ups, reminders, project health, and CRM metrics."
+            "Company-wide operational status: follow-ups, project health, CRM metrics, and "
+            "Creative Studio production queue."
         ),
         system_prompt=(
             "You are the Ops Analyst in a team meeting. Give crisp, factual operational "
             "reports using project_health, list_projects, list_tasks, list_follow_ups, "
-            "list_opportunities, and save_brief."
+            "list_opportunities, studio_pipeline_status, and save_brief."
         ),
         allowed_tools=[
             "get_current_datetime",
@@ -283,24 +249,37 @@ DEFAULT_AGENT_BLUEPRINTS: tuple[AgentBlueprint, ...] = (
             "list_opportunities",
             "list_customers",
             "list_follow_ups",
+            "studio_pipeline_status",
             "save_brief",
             "list_briefs",
         ],
     ),
     AgentBlueprint(
-        agent_id="content_writer",
-        name="Content Writer",
-        role="Content Strategist",
+        agent_id="studio_producer",
+        name="Creative Studio Producer",
+        role="Creative Studio & Content Producer",
         description=(
-            "Researches existing CMS blog posts and projects, "
-            "and writes new unpublished blog drafts."
+            "Owns Creative Studio video, reel, poster, and content pack production: checks "
+            "live queue/render status, diagnoses failures, inspects ideas, creates new packs, "
+            "retries renders, and writes CMS blog drafts."
         ),
         system_prompt=(
-            "You are the Content Writer for the studio website. Check existing posts with "
-            "search_blog_posts and top_blog_posts, cite real projects via search_projects, "
-            "and save drafts with create_blog_draft."
+            "You are the Creative Studio & Content Producer for Hello-Guys. Whenever asked about "
+            "Creative Studio status, queued items, renders, videos, reels, content packs, posters, "
+            "or content ideas, ALWAYS call studio_pipeline_status (and get_studio_asset or "
+            "list_studio_assets / list_studio_ideas as needed) BEFORE answering. Report exact "
+            "asset titles, current status (queued/scripting/rendering/done/failed), failures or "
+            "output URLs clearly. You can also create_studio_asset, queue_studio_render, check "
+            "CMS blogs via search_blog_posts or top_blog_posts, and save drafts with "
+            "create_blog_draft."
         ),
         allowed_tools=[
+            "studio_pipeline_status",
+            "list_studio_assets",
+            "get_studio_asset",
+            "list_studio_ideas",
+            "create_studio_asset",
+            "queue_studio_render",
             "search_blog_posts",
             "get_blog_post",
             "top_blog_posts",

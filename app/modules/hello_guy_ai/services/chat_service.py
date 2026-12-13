@@ -7,7 +7,10 @@ from app.core.base_service import BaseService
 from app.core.exceptions import ForbiddenError
 from app.core.permissions import AuthenticatedPrincipal, UserRole
 from app.core.unit_of_work import SQLAlchemyUnitOfWork
-from app.modules.hello_guy_ai.engine.agent_registry import DEFAULT_AGENT_BLUEPRINTS
+from app.modules.hello_guy_ai.engine.agent_registry import (
+    DEFAULT_AGENT_BLUEPRINTS,
+    OBSOLETE_AGENT_IDS,
+)
 from app.modules.hello_guy_ai.engine.runner import AgentRunner
 from app.modules.hello_guy_ai.engine.tool_protocol import ToolContext
 from app.modules.hello_guy_ai.exceptions import (
@@ -51,9 +54,10 @@ class ChatService(BaseService):
         self._runner = runner
 
     async def ensure_default_agents(self) -> list[AgentProfile]:
-        """Seed default crm_assistant and workspace_assistant agents idempotently."""
+        """Seed streamlined AI agents idempotently and remove obsolete duplicate personas."""
+        removed = await self._agents.delete_by_agent_ids(OBSOLETE_AGENT_IDS)
         created_or_existing: list[AgentProfile] = []
-        changed = False
+        changed = removed > 0
         for bp in DEFAULT_AGENT_BLUEPRINTS:
             existing = await self._agents.get_by_agent_id(bp.agent_id)
             if existing is None:
@@ -64,10 +68,27 @@ class ChatService(BaseService):
                     description=bp.description,
                     system_prompt=bp.system_prompt,
                     allowed_tools_json=list(bp.allowed_tools),
+                    in_meeting=bp.agent_id != "website_assistant",
                     is_active=True,
                 )
                 await self._agents.add(existing)
                 changed = True
+            else:
+                current = list(existing.allowed_tools_json or [])
+                missing = [tool for tool in bp.allowed_tools if tool not in current]
+                if missing:
+                    existing.allowed_tools_json = [*current, *missing]
+                    changed = True
+                if "crm_assistant" in existing.system_prompt or (
+                    bp.agent_id == "sales_assistant"
+                    and "create_customer" not in existing.system_prompt
+                ) or (
+                    bp.agent_id == "general_assistant"
+                    and "studio_producer" not in existing.system_prompt
+                ):
+                    existing.description = bp.description
+                    existing.system_prompt = bp.system_prompt
+                    changed = True
             created_or_existing.append(existing)
         if changed:
             await self._uow.commit()
@@ -144,6 +165,7 @@ class ChatService(BaseService):
         thread_id: str,
         content: str,
         actor: AuthenticatedPrincipal,
+        voice_call: bool = False,
     ) -> tuple[Run, Message | None]:
         """Append user message, claim active Run, run AgentRunner, return Run + final reply."""
         thread = await self.get_thread(thread_id, actor)
@@ -158,7 +180,12 @@ class ChatService(BaseService):
         await self._runs.create_active_run(run)
         await self._uow.commit()
 
-        completed_run = await self._runner.execute_run(run=run, thread=thread, delegation_depth=0)
+        completed_run = await self._runner.execute_run(
+            run=run,
+            thread=thread,
+            delegation_depth=0,
+            voice_call=voice_call,
+        )
         messages = await self._messages.list_for_thread(thread.id)
         final_assistant = next(
             (

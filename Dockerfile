@@ -45,7 +45,9 @@ COPY hyperframes/package.json hyperframes/package-lock.json /app/hyperframes/
 RUN ln -sf "$(find /app/remotion/node_modules/.remotion -type f \( -name headless_shell -o -name chrome-headless-shell \) | head -1)" \
         /usr/local/bin/headless-shell \
     && test -x /usr/local/bin/headless-shell \
-    && cd /app/hyperframes && npm ci --no-audit --no-fund
+    && cd /app/hyperframes && npm ci --no-audit --no-fund \
+    && /app/hyperframes/node_modules/.bin/hyperframes --version \
+    && npm cache clean --force
 ENV STUDIO_HYPERFRAMES_DIR=/app/hyperframes \
     HYPERFRAMES_BROWSER_PATH=/usr/local/bin/headless-shell
 

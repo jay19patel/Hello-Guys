@@ -183,7 +183,20 @@ def build_default_tool_registry(
         )
 
     async def _create_followup(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-        due_at = datetime.fromisoformat(args["due_at_iso"]) if args.get("due_at_iso") else None
+        raw_due = str(args.get("due_at_iso") or "").strip()
+        due_at: datetime | None = None
+        if raw_due:
+            try:
+                parsed = datetime.fromisoformat(raw_due.replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=ZoneInfo(ctx.timezone))
+                due_at = parsed.astimezone(UTC)
+            except ValueError:
+                return ToolResult(
+                    ok=False,
+                    data=None,
+                    error=f"Invalid due_at_iso '{raw_due}'. Pass ISO-8601 datetime.",
+                )
         fu = await followups.create_follow_up(
             title=args["title"],
             note=args.get("note", ""),
@@ -193,8 +206,20 @@ def build_default_tool_registry(
             assigned_to_id=ctx.user_id,
             created_by_id=ctx.user_id,
             source=f"ai:{ctx.agent_id}",
+            related_url="/follow-ups",
         )
-        return ToolResult(ok=True, data={"id": fu.id, "title": fu.title, "status": fu.status})
+        return ToolResult(
+            ok=True,
+            data={
+                "id": fu.id,
+                "title": fu.title,
+                "kind": fu.kind,
+                "priority": fu.priority,
+                "status": fu.status,
+                "due_at": fu.due_at.isoformat() if fu.due_at else None,
+                "url": "/follow-ups",
+            },
+        )
 
     # ------------------------------------------------------------------
     # 2. Google Workspace Tools (Calendar, Meet, Sheets, Drive)
@@ -626,8 +651,9 @@ def build_default_tool_registry(
         FunctionalAgentTool(
             name="delegate_to_agent",
             description=(
-                "Route or collaborate with a specialist agent "
-                "('crm_assistant', 'workspace_assistant', 'website_assistant', 'pm_assistant')."
+                "Route or collaborate with a specialist agent ('sales_assistant', "
+                "'workspace_assistant', 'studio_producer', 'project_planner', "
+                "'solution_estimator', 'site_analyst', 'ops_analyst', 'website_assistant')."
             ),
             parameters_schema={
                 "type": "object",

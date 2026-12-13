@@ -245,6 +245,10 @@ class LiteLLMGateway:
             "messages": messages,
             **extra_params,
         }
+        if resolved_model.lower().startswith(("ollama/", "ollama_chat/")) and "think" not in kwargs:
+            # Disable hidden CoT thinking tokens on Ollama reasoning models (e.g. qwen3.5)
+            # unless explicitly enabled via model params, preventing >120s timeouts in tools/studio.
+            kwargs["think"] = False
         if model.api_key:
             kwargs["api_key"] = model.api_key
         if _is_valid_http_url(model.api_base):

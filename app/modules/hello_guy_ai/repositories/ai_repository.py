@@ -79,6 +79,15 @@ class AgentProfileRepository(SQLAlchemyRepository[AgentProfile, int]):
         )
         return (await self._session.execute(stmt)).scalars().all()
 
+    async def delete_by_agent_ids(self, agent_ids: tuple[str, ...] | list[str]) -> int:
+        if not agent_ids:
+            return 0
+        stmt = select(AgentProfile).where(AgentProfile.agent_id.in_(tuple(agent_ids)))
+        rows = (await self._session.execute(stmt)).scalars().all()
+        for row in rows:
+            await self._session.delete(row)
+        return len(rows)
+
 
 class ThreadRepository(SQLAlchemyRepository[Thread, str]):
     model = Thread
