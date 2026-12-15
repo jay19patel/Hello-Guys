@@ -678,7 +678,14 @@ class ChannelService(BaseService):
         await self._uow.commit()
         return True
 
-    async def get_account_detail(self, account_id: int, *, after: str = "") -> dict[str, Any]:
+    async def get_account_detail(
+        self,
+        account_id: int,
+        *,
+        after: str = "",
+        before: str = "",
+        media_limit: int = 9,
+    ) -> dict[str, Any]:
         """Assemble statistics, contacts, messages, token state, and Instagram media/rules."""
         account = await self.get_account(account_id)
         cfg = await self._configs.get_singleton()
@@ -687,6 +694,7 @@ class ChannelService(BaseService):
         stats = await self._accounts.get_summary_counts(account_id)
         contacts = await self._contacts.list_for_account_with_counts(account_id, limit=25)
         messages = await self._messages.list_recent_for_account(account_id, limit=25)
+        clean_limit = media_limit if media_limit in (6, 9, 12, 24) else 9
 
         detail: dict[str, Any] = {
             "account": account,
@@ -698,6 +706,8 @@ class ChannelService(BaseService):
             "profile_error": "",
             "media": [],
             "next_cursor": "",
+            "prev_cursor": "",
+            "media_limit": clean_limit,
             "media_error": "",
             "default_rule": None,
             "rules_by_media": {},
@@ -723,7 +733,12 @@ class ChannelService(BaseService):
                     account, token, cfg.graph_api_version
                 )
                 media_page, media_err = await self._inspector.fetch_instagram_media(
-                    account, token, cfg.graph_api_version, after=after, limit=24
+                    account,
+                    token,
+                    cfg.graph_api_version,
+                    after=after,
+                    before=before,
+                    limit=clean_limit,
                 )
 
             permalinks = {item.id: item.permalink for item in media_page.items}
@@ -742,6 +757,7 @@ class ChannelService(BaseService):
                     "profile_error": profile_err,
                     "media": media_page.items,
                     "next_cursor": media_page.next_cursor,
+                    "prev_cursor": media_page.prev_cursor,
                     "media_error": media_err,
                     "autologs": autologs,
                 }

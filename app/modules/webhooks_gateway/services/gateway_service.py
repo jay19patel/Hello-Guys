@@ -3,6 +3,7 @@
 import json
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from app.core.base_service import BaseService
 from app.core.events import DomainEvent, EventBus
@@ -175,12 +176,81 @@ class WebhookGatewayService(BaseService):
             entry.error_message = str(exc)
 
     async def list_logs(
-        self, *, provider: str | None = None, status: str | None = None, params: PageParams
+        self,
+        *,
+        provider: str | None = None,
+        status: str | None = None,
+        query: str | None = None,
+        params: PageParams,
     ) -> Page[WebhookEventLog]:
         items, total = await self._logs.list_logs(
-            provider=provider, status=status, offset=params.offset, limit=params.page_size
+            provider=provider,
+            status=status,
+            query=query,
+            offset=params.offset,
+            limit=params.page_size,
         )
         return self.paginate(list(items), total, params)
+
+    def describe_log(
+        self,
+        entry: WebhookEventLog,
+        *,
+        accounts_lookup: Mapping[tuple[str, str], dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Extract sender, receiver account, event summary, and pretty JSON for one log."""
+        events: list[NormalizedWebhookEvent] = []
+        try:
+            adapter = self.get_adapter(entry.provider)
+            events = adapter.normalize(entry.payload_json or {}, account_ref=entry.account_ref)
+        except (UnsupportedWebhookProviderError, KeyError, TypeError, ValueError, AttributeError):
+            events = []
+
+        first = events[0] if events else None
+        platform = first.platform if first and first.platform else entry.provider
+        receiver_id = (
+            (first.external_account_id if first else "") or entry.account_ref or ""
+        ).strip()
+        lookup = accounts_lookup or {}
+        acct = lookup.get((platform, receiver_id)) or lookup.get(("", receiver_id))
+
+        sender = "—"
+        summary = "Webhook event"
+        kind_label = "Webhook"
+        if first is not None:
+            if first.event_kind == "channel.status":
+                kind_label = "Delivery Receipt"
+                sender = "Meta Status"
+                target_user = first.external_user_id or "contact"
+                summary = f"Delivery -> {first.text or 'updated'} (to {target_user})"
+            elif first.event_kind == "channel.comment":
+                kind_label = "Comment"
+                sender = f"@{first.sender_name}" if first.sender_name else first.external_user_id
+                summary = first.text or "[comment]"
+            else:
+                kind_label = "Message"
+                if first.sender_name and first.external_user_id:
+                    sender = f"{first.sender_name} ({first.external_user_id})"
+                else:
+                    sender = first.sender_name or first.external_user_id or "External user"
+                summary = first.text or f"[{first.message_type or 'attachment'}]"
+
+        return {
+            "id": entry.id,
+            "provider": entry.provider,
+            "platform": platform,
+            "status": entry.status,
+            "attempts": entry.attempts,
+            "error_message": entry.error_message,
+            "created_at": entry.created_at,
+            "kind_label": kind_label,
+            "sender": sender,
+            "receiver_id": receiver_id,
+            "account": acct,
+            "summary": summary,
+            "event_count": len(events),
+            "payload_pretty": json.dumps(entry.payload_json or {}, indent=2, ensure_ascii=False),
+        }
 
     async def create_outbound_endpoint(
         self, *, name: str, url: str, secret: str, subscribed_events: list[str]

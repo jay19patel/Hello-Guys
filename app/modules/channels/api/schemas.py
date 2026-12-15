@@ -177,4 +177,5 @@ class InstagramAccountSnapshotRead(BaseModel):
     media: list[InstagramMediaItem] = Field(default_factory=list)
     media_error: str = ""
     next_cursor: str = ""
+    prev_cursor: str = ""
     rules: list[AutoReplyRuleRead] = Field(default_factory=list)

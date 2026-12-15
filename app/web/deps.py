@@ -252,6 +252,25 @@ def render_page(
     return response
 
 
+def external_base_url(request: Request) -> str:
+    """Resolve public base URL honoring reverse-proxy X-Forwarded-Proto/Host headers."""
+    proto = (
+        (request.headers.get("x-forwarded-proto") or request.url.scheme or "http")
+        .split(",")[0]
+        .strip()
+    )
+    host = (
+        (
+            request.headers.get("x-forwarded-host")
+            or request.headers.get("host")
+            or request.url.netloc
+        )
+        .split(",")[0]
+        .strip()
+    )
+    return f"{proto}://{host}".rstrip("/")
+
+
 def redirect_see_other(url: str, *, request: Request | None = None) -> Response:
     """Return 303 redirect (or HX-Redirect for HTMX requests)."""
     if request is not None and request.headers.get("hx-request") == "true":

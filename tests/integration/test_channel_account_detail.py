@@ -130,12 +130,16 @@ async def test_channel_account_list_click_detail_verify_and_instagram_reels(
                         "comments_count": 12,
                     },
                 ],
-                "paging": {"cursors": {"after": "CURSOR_NEXT_1"}, "next": "https://graph.facebook.com/..."},
+                "paging": {
+                    "cursors": {"before": "CURSOR_PREV_1", "after": "CURSOR_NEXT_1"},
+                    "previous": "https://graph.facebook.com/...prev",
+                    "next": "https://graph.facebook.com/...next",
+                },
             },
         )
     )
 
-    # 4. Open Instagram account detail page -> renders profile, followers, Reels, Posts, pagination
+    # 4. Open Instagram account detail page -> collapsible by default, renders media & cursors
     detail_page = await client.get(detail_url)
     assert detail_page.status_code == 200
     assert "@njtechstudio" in detail_page.text
@@ -143,6 +147,12 @@ async def test_channel_account_list_click_detail_verify_and_instagram_reels(
     assert "Comment AI for the workflow link!" in detail_page.text
     assert "Carousel breakdown" in detail_page.text
     assert "CURSOR_NEXT_1" in detail_page.text
+    assert "open: false, kind: 'all'" in detail_page.text
+
+    paged = await client.get(f"{detail_url}?after=CURSOR_NEXT_1&media_limit=6")
+    assert paged.status_code == 200
+    assert "open: true, kind: 'all'" in paged.text
+    assert "CURSOR_PREV_1" in paged.text
 
     # 5. Verify Connection via SSR HTMX & REST API
     verify_ssr = await client.post(
@@ -540,3 +550,29 @@ async def test_inbox_alignment_and_channels_overview_awaiting_queue(
     assert inbox_alice.status_code == 200
     assert "[sticker]" in inbox_alice.text
     assert "whatsapp" in inbox_alice.text
+
+    # 3. Webhook Callback URL honors X-Forwarded-Proto: https from reverse proxies (ngrok)
+    proxied = await client.get(
+        "/channels?tab=accounts",
+        headers={
+            "X-Forwarded-Proto": "https",
+            "X-Forwarded-Host": "demo-tunnel.ngrok-free.dev",
+        },
+    )
+    assert proxied.status_code == 200
+    assert "https://demo-tunnel.ngrok-free.dev/api/v1/webhooks/meta" in proxied.text
+
+    # 4. Webhook Logs tab shows sender, receiver account, summary, datetime & search
+    wh_page = await client.get("/channels?tab=webhooks&page=1&page_size=10")
+    assert wh_page.status_code == 200
+    assert "WA Bot" in wh_page.text
+    assert "Awaiting Alice (910001)" in wh_page.text
+    assert "Need pricing?" in wh_page.text
+    assert "UTC" in wh_page.text
+    assert "Inspect payload" in wh_page.text
+
+    wh_search = await client.get(
+        "/channels?tab=webhooks&wh_provider=meta&wh_status=processed&wh_q=Alice"
+    )
+    assert wh_search.status_code == 200
+    assert "Awaiting Alice" in wh_search.text

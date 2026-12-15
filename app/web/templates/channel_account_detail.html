@@ -330,185 +330,277 @@
   </section>
 
   {% if account.platform == 'instagram' %}
-  <!-- Default Auto-DM Rule -->
-  <section id="default-rule" class="card p-6 mt-4 grid lg:grid-cols-[260px_1fr] gap-5 items-start">
-    <div class="space-y-2">
-      <div class="cred-meta">instagram automation</div>
-      <h2 class="cred-card-title text-[color:var(--text-hero)]">Default Auto-DM</h2>
-      <p class="cred-caption">Sent to commenters on any Reel or Post that doesn't have its own custom rule. Turn off to run Auto-DM only on chosen posts.</p>
-      <span class="cred-chip {% if default_rule and default_rule.is_active %}cred-chip--success{% else %}cred-chip--neutral{% endif %}">
-        {{ 'Active for all posts' if (default_rule and default_rule.is_active) else 'Off' }}
-      </span>
+  <!-- Default Auto-DM Rule (Collapsible, collapsed by default) -->
+  <section id="default-rule" class="card p-5 mt-4" x-data="{ open: false }">
+    <div class="flex items-center justify-between gap-3 flex-wrap">
+      <div class="flex items-center gap-3 min-w-0 flex-1">
+        <span class="cred-row-icon"><i class="fa-solid fa-paper-plane text-[14px]"></i></span>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 class="cred-card-title text-[color:var(--text-hero)]">Default Auto-DM</h2>
+            <span class="cred-chip {% if default_rule and default_rule.is_active %}cred-chip--success{% else %}cred-chip--neutral{% endif %}">
+              {{ 'Active for all posts' if (default_rule and default_rule.is_active) else 'Off' }}
+            </span>
+          </div>
+          <p class="cred-caption truncate mt-0.5">
+            {% if default_rule and default_rule.reply_text %}{{ default_rule.reply_text }}{% else %}Fallback private DM for posts without their own rule.{% endif %}
+          </p>
+        </div>
+      </div>
+      <button type="button" @click="open = !open" class="btn btn-ghost btn-sm shrink-0">
+        <span x-text="open ? 'Hide' : 'Configure'">Configure</span>
+        <i class="fa-solid fa-chevron-down text-[11px] transition-transform" :class="open ? 'rotate-180' : ''"></i>
+      </button>
     </div>
-    <form hx-post="/web/channels/accounts/{{ account.id }}/autorules" hx-target="#app-main" class="grid sm:grid-cols-2 gap-3.5">
-      <input type="hidden" name="media_id" value="" />
-      <input type="hidden" name="after" value="{{ request.query_params.get('after', '') }}" />
-      <div class="sm:col-span-2 flex items-center justify-between gap-2">
-        <label class="inline-flex items-center gap-2 text-[13px] font-medium cursor-pointer">
-          <input type="checkbox" name="is_active" value="on" {% if default_rule and default_rule.is_active %}checked{% endif %} />
-          Auto-DM enabled for posts without a custom rule
-        </label>
+
+    <div x-show="open" x-cloak class="mt-5 pt-5 border-t border-line grid lg:grid-cols-[240px_1fr] gap-5 items-start">
+      <div class="space-y-2">
+        <div class="cred-meta">instagram automation</div>
+        <p class="cred-caption">Sent privately to commenters on any Reel or Post that doesn't have a custom rule.</p>
       </div>
-      <div class="sm:col-span-2">
-        <label class="cred-meta block mb-1">Private DM Message *</label>
-        <textarea name="reply_text" rows="3" required placeholder="Hey! Here is the link we promised..." class="hg-textarea">{{ default_rule.reply_text if default_rule else '' }}</textarea>
+      <form hx-post="/web/channels/accounts/{{ account.id }}/autorules" hx-target="#app-main" class="grid sm:grid-cols-2 gap-3.5">
+        <input type="hidden" name="media_id" value="" />
+        <input type="hidden" name="after" value="{{ request.query_params.get('after', '') }}" />
+        <div class="sm:col-span-2 flex items-center justify-between gap-2">
+          <label class="inline-flex items-center gap-2 text-[13px] font-medium cursor-pointer">
+            <input type="checkbox" name="is_active" value="on" {% if default_rule and default_rule.is_active %}checked{% endif %} />
+            Auto-DM enabled for posts without a custom rule
+          </label>
+        </div>
+        <div class="sm:col-span-2">
+          <label class="cred-meta block mb-1">Private DM Message *</label>
+          <textarea name="reply_text" rows="3" required placeholder="Hey! Here is the link we promised..." class="hg-textarea">{{ default_rule.reply_text if default_rule else '' }}</textarea>
+        </div>
+        <div>
+          <label class="cred-meta block mb-1">Trigger Keywords (optional)</label>
+          <input type="text" name="keywords" value="{{ default_rule.keywords_json|join(', ') if default_rule else '' }}" placeholder="price, link, details (blank = any)" class="hg-input" />
+        </div>
+        <div>
+          <label class="cred-meta block mb-1">Public Comment Reply (optional)</label>
+          <input type="text" name="public_reply" value="{{ default_rule.public_reply if default_rule else '' }}" placeholder="Check your DM!" class="hg-input" />
+        </div>
+        {% if session.is_staff %}
+        <div class="sm:col-span-2 flex justify-end pt-1">
+          <button type="submit" class="btn btn-primary btn-sm">Save Default Rule</button>
+        </div>
+        {% endif %}
+      </form>
+    </div>
+  </section>
+
+  <!-- Instagram Reels & Posts (Collapsible by default, paginated) -->
+  <section id="ig-media-section" class="card p-5 mt-4" x-data="{ open: {{ 'true' if media_open else 'false' }}, kind: 'all' }" aria-labelledby="ig-media-title">
+    <div class="flex items-center justify-between gap-3 flex-wrap">
+      <div class="flex items-center gap-3 min-w-0 flex-1">
+        <span class="cred-row-icon"><i class="fa-solid fa-clapperboard text-[14px]"></i></span>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 id="ig-media-title" class="cred-card-title text-[color:var(--text-hero)]">Reels &amp; Posts</h2>
+            <span class="cred-chip cred-chip--neutral">
+              {{ media|length }} on page{% if profile and profile.media_count %} · {{ profile.media_count }} total{% endif %}
+            </span>
+            {% if rules_by_media %}
+            <span class="cred-chip cred-chip--success">{{ stats.active_autorules }} rules</span>
+            {% endif %}
+          </div>
+          <p class="cred-caption truncate mt-0.5">Paginated live Instagram content · {{ media_limit }} per page. Click Expand to view &amp; configure post Auto-DM.</p>
+        </div>
       </div>
-      <div>
-        <label class="cred-meta block mb-1">Trigger Keywords (optional)</label>
-        <input type="text" name="keywords" value="{{ default_rule.keywords_json|join(', ') if default_rule else '' }}" placeholder="price, link, details (blank = any)" class="hg-input" />
+      <button type="button" @click="open = !open" class="btn btn-ghost btn-sm shrink-0">
+        <span x-text="open ? 'Collapse' : 'Show Reels & Posts'">Show Reels &amp; Posts</span>
+        <i class="fa-solid fa-chevron-down text-[11px] transition-transform" :class="open ? 'rotate-180' : ''"></i>
+      </button>
+    </div>
+
+    <div x-show="open" x-cloak class="mt-5 pt-5 border-t border-line space-y-4">
+      <!-- Filters + Page Size + Pagination Controls -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-2 flex-wrap">
+          <div class="inline-flex items-center gap-1 rounded-xl p-1 bg-subtle text-[12px]">
+            <button type="button" @click="kind = 'all'" :class="kind === 'all' ? 'bg-surface text-ink font-semibold' : 'text-muted'" class="px-2.5 h-7 rounded-lg transition-colors">All ({{ media|length }})</button>
+            <button type="button" @click="kind = 'reels'" :class="kind === 'reels' ? 'bg-surface text-ink font-semibold' : 'text-muted'" class="px-2.5 h-7 rounded-lg transition-colors">Reels</button>
+            <button type="button" @click="kind = 'posts'" :class="kind === 'posts' ? 'bg-surface text-ink font-semibold' : 'text-muted'" class="px-2.5 h-7 rounded-lg transition-colors">Posts / Carousels</button>
+          </div>
+          <div class="inline-flex items-center gap-1 rounded-xl p-1 bg-subtle text-[12px]" title="Items per page">
+            {% for sz in (6, 9, 12, 24) %}
+            <a href="/channels/accounts/{{ account.id }}?media_limit={{ sz }}&media_open=true" hx-boost="true"
+               class="px-2.5 h-7 rounded-lg inline-flex items-center transition-colors {% if media_limit == sz %}bg-surface text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ sz }}</a>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          {% if request.query_params.get('after') or request.query_params.get('before') %}
+          <a href="/channels/accounts/{{ account.id }}?media_limit={{ media_limit }}&media_open=true" hx-boost="true" class="btn btn-ghost btn-sm">
+            <i class="fa-solid fa-angles-left text-[11px]"></i> Newest
+          </a>
+          {% endif %}
+          {% if prev_cursor %}
+          <a href="/channels/accounts/{{ account.id }}?before={{ prev_cursor|urlencode }}&media_limit={{ media_limit }}&media_open=true" hx-boost="true" class="btn btn-ghost btn-sm">
+            <i class="fa-solid fa-angle-left text-[11px]"></i> Newer
+          </a>
+          {% endif %}
+          {% if next_cursor %}
+          <a href="/channels/accounts/{{ account.id }}?after={{ next_cursor|urlencode }}&media_limit={{ media_limit }}&media_open=true" hx-boost="true" class="btn btn-ghost btn-sm">
+            Older <i class="fa-solid fa-angle-right text-[11px]"></i>
+          </a>
+          {% endif %}
+        </div>
       </div>
-      <div>
-        <label class="cred-meta block mb-1">Public Comment Reply (optional)</label>
-        <input type="text" name="public_reply" value="{{ default_rule.public_reply if default_rule else '' }}" placeholder="Check your DM!" class="hg-input" />
+
+      {% if media_error %}
+      <div class="cred-alert-card flex items-start gap-3.5">
+        <span class="cred-alert-icon"><i class="fa-solid fa-film"></i></span>
+        <div class="min-w-0 flex-1">
+          <div class="text-[14px] font-semibold">Could not load Instagram Reels &amp; Posts</div>
+          <p class="cred-caption mt-0.5">Meta said: {{ media_error }}</p>
+        </div>
       </div>
-      {% if session.is_staff %}
-      <div class="sm:col-span-2 flex justify-end pt-1">
-        <button type="submit" class="btn btn-primary btn-sm">Save Default Rule</button>
+      {% elif not media %}
+      <div class="py-8 text-center text-[13px] text-muted">
+        No Instagram Reels or Posts found on this account yet.
+      </div>
+      {% else %}
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+        {% for item in media %}
+        {% set rule = rules_by_media.get(item.id) %}
+        {% set sent_cnt = dm_sent_by_media.get(item.id, 0) %}
+        {% set is_reel = (item.media_product_type == 'REELS' or item.media_type == 'VIDEO') %}
+        <article id="media-{{ item.id }}"
+                 x-show="kind === 'all' || (kind === 'reels' && {{ 'true' if is_reel else 'false' }}) || (kind === 'posts' && {{ 'false' if is_reel else 'true' }})"
+                 class="card-raised overflow-hidden flex flex-col">
+          <a href="{{ item.permalink or '#' }}" target="_blank" rel="noopener" class="relative block aspect-square bg-subtle overflow-hidden">
+            {% if item.thumb %}
+            <img src="{{ item.thumb }}" referrerpolicy="no-referrer" loading="lazy" alt="" class="w-full h-full object-cover"
+                 onerror="this.hidden=true; this.nextElementSibling.classList.remove('hidden');" />
+            {% endif %}
+            <span class="w-full h-full flex items-center justify-center text-muted text-[28px] {% if item.thumb %}hidden{% endif %}">
+              <i class="fa-solid fa-film"></i>
+            </span>
+            <span class="cred-chip cred-chip--neutral absolute top-3 left-3 backdrop-blur-sm" style="background: rgba(14,16,23,0.72); color: #fff;">
+              {% if item.media_product_type == 'REELS' %}<i class="fa-solid fa-clapperboard text-[10px]"></i> Reel
+              {% elif item.media_type == 'CAROUSEL_ALBUM' %}<i class="fa-solid fa-clone text-[10px]"></i> Carousel
+              {% elif item.media_type == 'VIDEO' %}<i class="fa-solid fa-video text-[10px]"></i> Video
+              {% else %}<i class="fa-regular fa-image text-[10px]"></i> Post{% endif %}
+            </span>
+            <span class="cred-chip absolute top-3 right-3 {% if rule and rule.is_active %}cred-chip--success{% elif rule %}cred-chip--neutral{% elif default_rule and default_rule.is_active %}cred-chip--accent{% else %}cred-chip--neutral{% endif %}">
+              {% if rule and rule.is_active %}Auto-DM ON
+              {% elif rule %}Auto-DM OFF
+              {% elif default_rule and default_rule.is_active %}Using default
+              {% else %}No auto-DM{% endif %}
+            </span>
+          </a>
+
+          <div class="p-4 flex-1 flex flex-col gap-3">
+            <p class="text-[13px] leading-[19px] text-ink line-clamp-2 min-h-[38px]">{{ item.caption or 'No caption' }}</p>
+            <div class="flex items-center gap-4 text-[12px] text-muted tabular-nums">
+              <span title="Likes"><i class="fa-regular fa-heart"></i> {{ item.like_count }}</span>
+              <span title="Comments"><i class="fa-regular fa-comment"></i> {{ item.comments_count }}</span>
+              <span title="Auto-DMs sent" class="{% if sent_cnt %}text-ok font-semibold{% endif %}"><i class="fa-regular fa-paper-plane"></i> {{ sent_cnt }}</span>
+              <time class="ml-auto">{{ item.timestamp[:10] }}</time>
+            </div>
+
+            <details class="pt-3 mt-auto border-t border-line">
+              <summary class="flex items-center justify-between text-[13px] font-semibold text-ink cursor-pointer select-none">
+                <span>{% if rule %}Edit post Auto-DM{% else %}Set Auto-DM for this post{% endif %}</span>
+                <i class="fa-solid fa-chevron-down text-[11px] text-muted"></i>
+              </summary>
+              <form hx-post="/web/channels/accounts/{{ account.id }}/autorules" hx-target="#app-main" class="space-y-2.5 pt-3">
+                <input type="hidden" name="media_id" value="{{ item.id }}" />
+                <input type="hidden" name="after" value="{{ request.query_params.get('after', '') }}" />
+                <label class="inline-flex items-center gap-2 text-[12.5px] font-medium cursor-pointer">
+                  <input type="checkbox" name="is_active" value="on" {% if not rule or rule.is_active %}checked{% endif %} />
+                  Auto-DM active on this post
+                </label>
+                <textarea name="reply_text" rows="2" required placeholder="Private DM text *" class="hg-textarea">{{ rule.reply_text if rule else '' }}</textarea>
+                <input type="text" name="keywords" value="{{ rule.keywords_json|join(', ') if rule else '' }}" placeholder="Keywords (comma-separated, optional)" class="hg-input" />
+                <input type="text" name="public_reply" value="{{ rule.public_reply if rule else '' }}" placeholder="Public comment reply (optional)" class="hg-input" />
+                <div class="flex items-center justify-between gap-2 pt-1">
+                  {% if rule and session.is_admin %}
+                  <button type="submit" name="action" value="remove" formnovalidate hx-confirm="Delete this post's custom Auto-DM rule so it uses the default rule?" class="btn btn-danger btn-sm">Use default</button>
+                  {% else %}<span></span>{% endif %}
+                  {% if session.is_staff %}
+                  <button type="submit" name="action" value="save" class="btn btn-primary btn-sm">Save</button>
+                  {% endif %}
+                </div>
+              </form>
+            </details>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+
+      {% if prev_cursor or next_cursor or request.query_params.get('after') or request.query_params.get('before') %}
+      <div class="flex items-center justify-between pt-3 border-t border-line">
+        <span class="cred-caption">Showing up to {{ media_limit }} items per page</span>
+        <div class="flex items-center gap-2">
+          {% if request.query_params.get('after') or request.query_params.get('before') %}
+          <a href="/channels/accounts/{{ account.id }}?media_limit={{ media_limit }}&media_open=true" hx-boost="true" class="btn btn-ghost btn-sm">Newest</a>
+          {% endif %}
+          {% if prev_cursor %}
+          <a href="/channels/accounts/{{ account.id }}?before={{ prev_cursor|urlencode }}&media_limit={{ media_limit }}&media_open=true" hx-boost="true" class="btn btn-ghost btn-sm">← Newer</a>
+          {% endif %}
+          {% if next_cursor %}
+          <a href="/channels/accounts/{{ account.id }}?after={{ next_cursor|urlencode }}&media_limit={{ media_limit }}&media_open=true" hx-boost="true" class="btn btn-ghost btn-sm">Older →</a>
+          {% endif %}
+        </div>
       </div>
       {% endif %}
-    </form>
+      {% endif %}
+    </div>
   </section>
 
-  <!-- Instagram Reels & Posts -->
-  <section class="mt-6 space-y-4" aria-labelledby="ig-media-title">
+  <!-- Comment Activity (Collapsible by default) -->
+  <section id="comment-activity" class="card p-5 mt-4" x-data="{ open: false }">
     <div class="flex items-center justify-between gap-3 flex-wrap">
-      <div>
-        <div class="cred-meta">instagram content</div>
-        <h2 id="ig-media-title" class="cred-card-title text-[color:var(--text-hero)]">Reels &amp; Posts</h2>
-        <p class="cred-caption mt-0.5">Configure per-post Auto-DM triggers on live Reels, Carousels, and Posts.</p>
-      </div>
-      <div class="flex items-center gap-2">
-        {% if request.query_params.get('after') %}
-        <a href="/channels/accounts/{{ account.id }}" hx-boost="true" class="btn btn-ghost btn-sm">
-          <i class="fa-solid fa-angles-left text-[11px]"></i> Newest
-        </a>
-        {% endif %}
-        {% if next_cursor %}
-        <a href="/channels/accounts/{{ account.id }}?after={{ next_cursor|urlencode }}" hx-boost="true" class="btn btn-ghost btn-sm">
-          Older <i class="fa-solid fa-angle-right text-[11px]"></i>
-        </a>
-        {% endif %}
-      </div>
-    </div>
-
-    {% if media_error %}
-    <div class="cred-alert-card flex items-start gap-3.5">
-      <span class="cred-alert-icon"><i class="fa-solid fa-film"></i></span>
-      <div class="min-w-0 flex-1">
-        <div class="text-[14px] font-semibold">Could not load Instagram Reels &amp; Posts</div>
-        <p class="cred-caption mt-0.5">Meta said: {{ media_error }}</p>
-      </div>
-    </div>
-    {% elif not media %}
-    <div class="card p-8 text-center text-[13px] text-muted">
-      No Instagram Reels or Posts found on this account yet.
-    </div>
-    {% else %}
-    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-      {% for item in media %}
-      {% set rule = rules_by_media.get(item.id) %}
-      {% set sent_cnt = dm_sent_by_media.get(item.id, 0) %}
-      <article id="media-{{ item.id }}" class="card overflow-hidden flex flex-col">
-        <a href="{{ item.permalink or '#' }}" target="_blank" rel="noopener" class="relative block aspect-square bg-subtle overflow-hidden">
-          {% if item.thumb %}
-          <img src="{{ item.thumb }}" referrerpolicy="no-referrer" loading="lazy" alt="" class="w-full h-full object-cover"
-               onerror="this.hidden=true; this.nextElementSibling.classList.remove('hidden');" />
-          {% endif %}
-          <span class="w-full h-full flex items-center justify-center text-muted text-[28px] {% if item.thumb %}hidden{% endif %}">
-            <i class="fa-solid fa-film"></i>
-          </span>
-          <span class="cred-chip cred-chip--neutral absolute top-3 left-3 backdrop-blur-sm" style="background: rgba(14,16,23,0.72); color: #fff;">
-            {% if item.media_product_type == 'REELS' %}<i class="fa-solid fa-clapperboard text-[10px]"></i> Reel
-            {% elif item.media_type == 'CAROUSEL_ALBUM' %}<i class="fa-solid fa-clone text-[10px]"></i> Carousel
-            {% elif item.media_type == 'VIDEO' %}<i class="fa-solid fa-video text-[10px]"></i> Video
-            {% else %}<i class="fa-regular fa-image text-[10px]"></i> Post{% endif %}
-          </span>
-          <span class="cred-chip absolute top-3 right-3 {% if rule and rule.is_active %}cred-chip--success{% elif rule %}cred-chip--neutral{% elif default_rule and default_rule.is_active %}cred-chip--accent{% else %}cred-chip--neutral{% endif %}">
-            {% if rule and rule.is_active %}Auto-DM ON
-            {% elif rule %}Auto-DM OFF
-            {% elif default_rule and default_rule.is_active %}Using default
-            {% else %}No auto-DM{% endif %}
-          </span>
-        </a>
-
-        <div class="p-4 flex-1 flex flex-col gap-3">
-          <p class="text-[13px] leading-[19px] text-ink line-clamp-2 min-h-[38px]">{{ item.caption or 'No caption' }}</p>
-          <div class="flex items-center gap-4 text-[12px] text-muted tabular-nums">
-            <span title="Likes"><i class="fa-regular fa-heart"></i> {{ item.like_count }}</span>
-            <span title="Comments"><i class="fa-regular fa-comment"></i> {{ item.comments_count }}</span>
-            <span title="Auto-DMs sent" class="{% if sent_cnt %}text-ok font-semibold{% endif %}"><i class="fa-regular fa-paper-plane"></i> {{ sent_cnt }}</span>
-            <time class="ml-auto">{{ item.timestamp[:10] }}</time>
-          </div>
-
-          <details class="pt-3 mt-auto border-t border-line">
-            <summary class="flex items-center justify-between text-[13px] font-semibold text-ink cursor-pointer select-none">
-              <span>{% if rule %}Edit post Auto-DM{% else %}Set Auto-DM for this post{% endif %}</span>
-              <i class="fa-solid fa-chevron-down text-[11px] text-muted"></i>
-            </summary>
-            <form hx-post="/web/channels/accounts/{{ account.id }}/autorules" hx-target="#app-main" class="space-y-2.5 pt-3">
-              <input type="hidden" name="media_id" value="{{ item.id }}" />
-              <input type="hidden" name="after" value="{{ request.query_params.get('after', '') }}" />
-              <label class="inline-flex items-center gap-2 text-[12.5px] font-medium cursor-pointer">
-                <input type="checkbox" name="is_active" value="on" {% if not rule or rule.is_active %}checked{% endif %} />
-                Auto-DM active on this post
-              </label>
-              <textarea name="reply_text" rows="2" required placeholder="Private DM text *" class="hg-textarea">{{ rule.reply_text if rule else '' }}</textarea>
-              <input type="text" name="keywords" value="{{ rule.keywords_json|join(', ') if rule else '' }}" placeholder="Keywords (comma-separated, optional)" class="hg-input" />
-              <input type="text" name="public_reply" value="{{ rule.public_reply if rule else '' }}" placeholder="Public comment reply (optional)" class="hg-input" />
-              <div class="flex items-center justify-between gap-2 pt-1">
-                {% if rule and session.is_admin %}
-                <button type="submit" name="action" value="remove" formnovalidate hx-confirm="Delete this post's custom Auto-DM rule so it uses the default rule?" class="btn btn-danger btn-sm">Use default</button>
-                {% else %}<span></span>{% endif %}
-                {% if session.is_staff %}
-                <button type="submit" name="action" value="save" class="btn btn-primary btn-sm">Save</button>
-                {% endif %}
-              </div>
-            </form>
-          </details>
-        </div>
-      </article>
-      {% endfor %}
-    </div>
-    {% endif %}
-  </section>
-
-  <!-- Comment Activity -->
-  <section id="comment-activity" class="card p-6 mt-6 space-y-4">
-    <div>
-      <div class="cred-meta">auto-dm activity</div>
-      <h2 class="cred-card-title text-[color:var(--text-hero)]">Recent Comment Triggers</h2>
-      <p class="cred-caption mt-0.5">Latest 25 Instagram comments evaluated against your Auto-DM rules.</p>
-    </div>
-    {% if autologs %}
-    <div class="cred-list">
-      {% for entry in autologs %}
-      <div class="cred-list-row flex-wrap sm:flex-nowrap">
-        <div class="min-w-0 flex-1">
+      <div class="flex items-center gap-3 min-w-0 flex-1">
+        <span class="cred-row-icon"><i class="fa-regular fa-comment-dots text-[14px]"></i></span>
+        <div class="min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
-            <span class="text-[13.5px] font-semibold text-ink">
-              {% if entry.contact %}@{{ entry.contact.username or entry.contact.name or entry.contact.external_user_id }}{% else %}{{ entry.log.external_trigger_id }}{% endif %}
-            </span>
-            <span class="cred-chip {% if entry.log.status == 'sent' %}cred-chip--success{% elif entry.log.status == 'failed' %}cred-chip--danger{% else %}cred-chip--neutral{% endif %}">{{ entry.log.status }}</span>
+            <h2 class="cred-card-title text-[color:var(--text-hero)]">Recent Comment Triggers</h2>
+            <span class="cred-chip cred-chip--neutral">{{ autologs|length }} recent</span>
           </div>
-          {% if entry.log.comment_text %}
-          <p class="cred-caption mt-0.5 truncate">“{{ entry.log.comment_text }}”</p>
-          {% endif %}
-          {% if entry.log.error_message %}
-          <p class="text-[12px] text-bad mt-0.5">{{ entry.log.error_message }}</p>
-          {% endif %}
-        </div>
-        <div class="flex items-center gap-3 shrink-0">
-          {% if entry.permalink %}
-          <a href="{{ entry.permalink }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">Post ↗</a>
-          {% endif %}
-          <span class="cred-caption tabular-nums">{{ entry.log.created_at|dt }}</span>
+          <p class="cred-caption truncate mt-0.5">Latest 25 Instagram comments evaluated against your Auto-DM rules.</p>
         </div>
       </div>
-      {% endfor %}
+      <button type="button" @click="open = !open" class="btn btn-ghost btn-sm shrink-0">
+        <span x-text="open ? 'Hide' : 'Show Triggers'">Show Triggers</span>
+        <i class="fa-solid fa-chevron-down text-[11px] transition-transform" :class="open ? 'rotate-180' : ''"></i>
+      </button>
     </div>
-    {% else %}
-    <div class="py-8 text-center text-[13px] text-muted">No comments handled yet. Enable an Auto-DM rule above to start automating comment replies.</div>
-    {% endif %}
+
+    <div x-show="open" x-cloak class="mt-4 pt-4 border-t border-line">
+      {% if autologs %}
+      <div class="cred-list">
+        {% for entry in autologs %}
+        <div class="cred-list-row flex-wrap sm:flex-nowrap">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-[13.5px] font-semibold text-ink">
+                {% if entry.contact %}@{{ entry.contact.username or entry.contact.name or entry.contact.external_user_id }}{% else %}{{ entry.log.external_trigger_id }}{% endif %}
+              </span>
+              <span class="cred-chip {% if entry.log.status == 'sent' %}cred-chip--success{% elif entry.log.status == 'failed' %}cred-chip--danger{% else %}cred-chip--neutral{% endif %}">{{ entry.log.status }}</span>
+            </div>
+            {% if entry.log.comment_text %}
+            <p class="cred-caption mt-0.5 truncate">“{{ entry.log.comment_text }}”</p>
+            {% endif %}
+            {% if entry.log.error_message %}
+            <p class="text-[12px] text-bad mt-0.5">{{ entry.log.error_message }}</p>
+            {% endif %}
+          </div>
+          <div class="flex items-center gap-3 shrink-0">
+            {% if entry.permalink %}
+            <a href="{{ entry.permalink }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">Post ↗</a>
+            {% endif %}
+            <span class="cred-caption tabular-nums">{{ entry.log.created_at|dt }}</span>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="py-6 text-center text-[13px] text-muted">No comments handled yet. Enable an Auto-DM rule above to start automating comment replies.</div>
+      {% endif %}
+    </div>
   </section>
   {% endif %}
 

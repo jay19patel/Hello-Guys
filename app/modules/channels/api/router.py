@@ -168,8 +168,12 @@ async def get_instagram_account_snapshot(
     _principal: CurrentPrincipalDep,
     svc: ChannelServiceDep,
     after: str = "",
+    before: str = "",
+    limit: int = 9,
 ) -> InstagramAccountSnapshotRead:
-    detail = await svc.get_account_detail(account_id, after=after)
+    detail = await svc.get_account_detail(
+        account_id, after=after, before=before, media_limit=limit
+    )
     rules = list(detail["rules_by_media"].values())
     return InstagramAccountSnapshotRead(
         profile=detail["profile"],
@@ -177,6 +181,7 @@ async def get_instagram_account_snapshot(
         media=detail["media"],
         media_error=detail["media_error"],
         next_cursor=detail["next_cursor"],
+        prev_cursor=detail["prev_cursor"],
         rules=[AutoReplyRuleRead.model_validate(r) for r in rules],
     )
 

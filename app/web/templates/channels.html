@@ -7,7 +7,8 @@
     <p class="cred-body-copy text-muted mt-2">{{ 'Track channel volume, unanswered messages, connected accounts, AI reply approvals, and webhook logs.' if ai_enabled else 'Track channel volume, unanswered messages, connected accounts, and inbound webhooks (Manual Mode).' }}</p>
   </div>
   <div class="inline-flex items-center gap-1 bg-surface rounded-2xl p-1.5 text-[13px] shrink-0 overflow-x-auto" style="border: 1px solid var(--border-dark);">
-    {% set ch_tabs = [('overview','Overview'), ('accounts','Accounts (' ~ (accounts|length) ~ ')'), ('approvals','Approvals (' ~ (approvals|length) ~ ')'), ('webhooks','Webhook Logs (' ~ (logs|length) ~ ')')] if ai_enabled else [('overview','Overview'), ('accounts','Accounts (' ~ (accounts|length) ~ ')'), ('webhooks','Webhook Logs (' ~ (logs|length) ~ ')')] %}
+    {% set wh_total = logs_page.total if logs_page is defined else (logs|length) %}
+    {% set ch_tabs = [('overview','Overview'), ('accounts','Accounts (' ~ (accounts|length) ~ ')'), ('approvals','Approvals (' ~ (approvals|length) ~ ')'), ('webhooks','Webhook Logs (' ~ wh_total ~ ')')] if ai_enabled else [('overview','Overview'), ('accounts','Accounts (' ~ (accounts|length) ~ ')'), ('webhooks','Webhook Logs (' ~ wh_total ~ ')')] %}
     {% for k, lbl in ch_tabs %}
     <a href="/channels?tab={{ k }}" hx-boost="true" class="px-3.5 min-h-[40px] inline-flex items-center rounded-xl transition-colors whitespace-nowrap {% if tab == k %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
     {% endfor %}
@@ -496,23 +497,149 @@
 </div>
 
 {% else %}
-<div class="card p-6">
-  <div class="cred-list">
-    {% for log in logs %}
-    <div class="cred-list-row">
-      <div class="min-w-0 flex-1">
-        <div class="flex items-center gap-2">
-          <span class="text-[14px] font-semibold text-ink">{{ log.provider }}</span>
-          <span class="cred-chip {% if log.status == 'processed' %}cred-chip--success{% elif log.status == 'failed' %}cred-chip--danger{% else %}cred-chip--neutral{% endif %}">{{ log.status }}</span>
-        </div>
-        <div class="cred-caption font-mono mt-0.5 truncate">{{ log.account_ref or 'webhook' }}{% if log.error_message %} · {{ log.error_message }}{% endif %}</div>
+{% set wf = wh_filters if wh_filters is defined else {'provider':'','status':'','q':'','page_size':15} %}
+{% set wh_rows = logs_enriched if logs_enriched is defined else [] %}
+{% set lp = logs_page if logs_page is defined else none %}
+<section class="space-y-4">
+  <!-- Filters & Search -->
+  <form hx-get="/channels" hx-target="#app-main" class="card p-4 flex flex-wrap items-center gap-2.5">
+    <input type="hidden" name="tab" value="webhooks" />
+    <input type="hidden" name="page" value="1" />
+    <input type="search" name="wh_q" value="{{ wf.q }}" placeholder="Search sender, account ID, error or payload..." class="hg-input flex-1 min-w-[220px]" />
+    <select name="wh_provider" class="hg-select w-auto min-w-[130px]" onchange="this.form.requestSubmit()">
+      <option value="" {% if not wf.provider %}selected{% endif %}>All Providers</option>
+      <option value="meta" {% if wf.provider == 'meta' %}selected{% endif %}>Meta (WA / IG / FB)</option>
+      <option value="telegram" {% if wf.provider == 'telegram' %}selected{% endif %}>Telegram</option>
+    </select>
+    <select name="wh_status" class="hg-select w-auto min-w-[130px]" onchange="this.form.requestSubmit()">
+      <option value="" {% if not wf.status %}selected{% endif %}>All Statuses</option>
+      <option value="processed" {% if wf.status == 'processed' %}selected{% endif %}>Processed</option>
+      <option value="failed" {% if wf.status == 'failed' %}selected{% endif %}>Failed</option>
+      <option value="received" {% if wf.status == 'received' %}selected{% endif %}>Received</option>
+    </select>
+    <select name="page_size" class="hg-select w-auto" onchange="this.form.requestSubmit()" title="Logs per page">
+      {% for ps in (10, 15, 25, 50) %}
+      <option value="{{ ps }}" {% if wf.page_size == ps %}selected{% endif %}>{{ ps }} / page</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+    {% if wf.q or wf.provider or wf.status %}
+    <a href="/channels?tab=webhooks&page_size={{ wf.page_size }}" hx-boost="true" class="btn btn-ghost btn-sm">Clear</a>
+    {% endif %}
+  </form>
+
+  <!-- Webhook Event Logs Table -->
+  <div class="card overflow-hidden">
+    <div class="px-6 py-4 border-b border-line flex items-center justify-between gap-3 flex-wrap">
+      <div>
+        <div class="cred-meta">inbound audit stream</div>
+        <h2 class="cred-card-title text-[color:var(--text-hero)]">Webhook Logs ({% if lp %}{{ lp.total }}{% else %}{{ wh_rows|length }}{% endif %})</h2>
       </div>
-      <button type="button" hx-post="/web/channels/webhooks/{{ log.id }}/replay" hx-target="#app-main" class="btn btn-ghost btn-sm shrink-0">Replay</button>
+      {% if lp and lp.total > 0 %}
+      <span class="cred-caption tabular-nums">
+        Page {{ lp.page }} of {{ lp.total_pages }} · Showing {{ ((lp.page - 1) * lp.page_size) + 1 }}–{{ [lp.page * lp.page_size, lp.total]|min }} of {{ lp.total }}
+      </span>
+      {% endif %}
     </div>
+
+    {% if wh_rows %}
+    <div class="overflow-x-auto">
+      <table class="w-full text-left">
+        <thead>
+          <tr class="table-head">
+            <th>Event &amp; Status</th>
+            <th>Account (Receiver)</th>
+            <th>Sender &amp; Event Details</th>
+            <th>Date &amp; Time</th>
+            <th class="text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-line text-[13px]">
+          {% for row in wh_rows %}
+          <tr class="align-top hover:bg-subtle/40 transition-colors">
+            <td class="px-4 py-3.5 whitespace-nowrap">
+              <div class="flex items-center gap-2">
+                <span class="font-mono text-[12px] text-muted">#{{ row.id }}</span>
+                <span class="cred-chip {% if row.status == 'processed' %}cred-chip--success{% elif row.status == 'failed' %}cred-chip--danger{% else %}cred-chip--neutral{% endif %}">{{ row.status }}</span>
+              </div>
+              <div class="cred-caption mt-1 flex items-center gap-1.5">
+                <span class="uppercase">{{ row.provider }}</span>
+                {% if row.attempts > 1 %}<span>· {{ row.attempts }} tries</span>{% endif %}
+              </div>
+            </td>
+
+            <td class="px-4 py-3.5">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="cred-chip cred-chip--neutral">{{ row.platform|lower }}</span>
+                {% if row.account %}
+                <a href="/channels/accounts/{{ row.account.id }}" hx-boost="true" class="font-semibold text-ink hover:underline">
+                  {{ row.account.name }}
+                </a>
+                {% else %}
+                <span class="text-muted">Unmatched account</span>
+                {% endif %}
+              </div>
+              <div class="cred-caption font-mono mt-1">{{ row.receiver_id or '—' }}</div>
+            </td>
+
+            <td class="px-4 py-3.5 max-w-[360px]">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="cred-chip cred-chip--accent">{{ row.kind_label }}</span>
+                <span class="font-semibold text-ink truncate max-w-[200px]" title="{{ row.sender }}">{{ row.sender }}</span>
+                <span class="cred-caption">→ {{ row.account.name if row.account else (row.receiver_id or row.platform) }}</span>
+              </div>
+              <p class="text-[13px] text-ink mt-1 break-words line-clamp-2">{{ row.summary }}</p>
+              {% if row.error_message %}
+              <p class="text-[12px] text-bad mt-1 break-words">{{ row.error_message }}</p>
+              {% endif %}
+              <details class="mt-2">
+                <summary class="text-[12px] text-muted hover:text-ink cursor-pointer select-none inline-flex items-center gap-1">
+                  <i class="fa-solid fa-code text-[10px]"></i> Inspect payload
+                </summary>
+                <pre class="mt-2 max-h-64 max-w-[460px] overflow-auto rounded-xl bg-subtle/60 border border-line p-3 text-[11px] leading-[16px] font-mono whitespace-pre-wrap break-all">{{ row.payload_pretty }}</pre>
+              </details>
+            </td>
+
+            <td class="px-4 py-3.5 whitespace-nowrap tabular-nums">
+              <div class="text-ink font-medium">{{ row.created_at|dt('%d %b %Y') }}</div>
+              <div class="cred-caption">{{ row.created_at|dt('%H:%M:%S UTC') }}</div>
+            </td>
+
+            <td class="px-4 py-3.5 text-right whitespace-nowrap">
+              <button type="button" hx-post="/web/channels/webhooks/{{ row.id }}/replay" hx-target="#app-main" class="btn btn-ghost btn-sm">
+                <i class="fa-solid fa-rotate text-[11px]"></i> Replay
+              </button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if lp and lp.total_pages > 1 %}
+    {% set qs_base = '/channels?tab=webhooks&page_size=' ~ wf.page_size ~ ('&wh_provider=' ~ (wf.provider|urlencode) if wf.provider else '') ~ ('&wh_status=' ~ (wf.status|urlencode) if wf.status else '') ~ ('&wh_q=' ~ (wf.q|urlencode) if wf.q else '') %}
+    <div class="px-6 py-4 border-t border-line flex items-center justify-between gap-3 flex-wrap">
+      <span class="cred-caption">Page {{ lp.page }} of {{ lp.total_pages }}</span>
+      <div class="flex items-center gap-1.5 flex-wrap">
+        {% if lp.page > 1 %}
+        <a href="{{ qs_base }}&page={{ lp.page - 1 }}" hx-boost="true" class="btn btn-ghost btn-sm">← Prev</a>
+        {% endif %}
+        {% set p_start = [1, lp.page - 2]|max %}
+        {% set p_end = [lp.total_pages, lp.page + 2]|min %}
+        {% for pnum in range(p_start, p_end + 1) %}
+        <a href="{{ qs_base }}&page={{ pnum }}" hx-boost="true"
+           class="btn btn-sm {% if pnum == lp.page %}btn-primary{% else %}btn-ghost{% endif %}">{{ pnum }}</a>
+        {% endfor %}
+        {% if lp.page < lp.total_pages %}
+        <a href="{{ qs_base }}&page={{ lp.page + 1 }}" hx-boost="true" class="btn btn-ghost btn-sm">Next →</a>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
     {% else %}
-    <div class="py-8 text-center text-muted">No inbound webhook events captured yet.</div>
-    {% endfor %}
+    <div class="py-10 text-center text-[13px] text-muted">No inbound webhook events match your filters.</div>
+    {% endif %}
   </div>
-</div>
+</section>
 {% endif %}
 {% endblock %}

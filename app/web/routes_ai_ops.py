@@ -19,7 +19,13 @@ from app.modules.hello_guy_ai.services.voice_service import VOICE_CHOICES, langu
 from app.modules.webhooks_gateway.dependencies import WebhookGatewayDep
 from app.modules.workspace_ops.dependencies import AuditJobServiceDep, BriefServiceDep
 from app.shared.schemas import PageParams
-from app.web.deps import WebAdminDep, WebSessionDep, redirect_see_other, render_page
+from app.web.deps import (
+    WebAdminDep,
+    WebSessionDep,
+    external_base_url,
+    redirect_see_other,
+    render_page,
+)
 
 router = APIRouter()
 
@@ -438,6 +444,11 @@ async def _build_channels_page(
     *,
     tab: str = "overview",
     days: int = 30,
+    page: int = 1,
+    page_size: int = 15,
+    wh_provider: str = "",
+    wh_status: str = "",
+    wh_q: str = "",
     verify_result: dict[str, Any] | None = None,
     toast: str = "",
 ) -> Response:
@@ -445,9 +456,32 @@ async def _build_channels_page(
     account_stats = await channels.list_account_summaries()
     overview = await channels.get_overview_dashboard(days=days)
     approvals = await channels.list_pending_approvals()
-    logs_page = await webhooks.list_logs(params=PageParams(page=1, page_size=25))
+
+    clean_ps = page_size if page_size in (10, 15, 25, 50) else 15
+    clean_page = max(1, page)
+    logs_page = await webhooks.list_logs(
+        provider=wh_provider.strip() or None,
+        status=wh_status.strip() or None,
+        query=wh_q.strip() or None,
+        params=PageParams(page=clean_page, page_size=clean_ps),
+    )
+    accounts_lookup: dict[tuple[str, str], dict[str, Any]] = {}
+    for acc in accounts:
+        info = {
+            "id": acc.id,
+            "name": acc.name,
+            "platform": acc.platform,
+            "external_account_id": acc.external_account_id,
+        }
+        accounts_lookup[(acc.platform, acc.external_account_id)] = info
+        accounts_lookup[("", acc.external_account_id)] = info
+        accounts_lookup[(acc.platform, str(acc.id))] = info
+    logs_enriched = [
+        webhooks.describe_log(entry, accounts_lookup=accounts_lookup) for entry in logs_page.items
+    ]
+
     global_config = await channels.get_global_config()
-    base = str(request.base_url).rstrip("/")
+    base = external_base_url(request)
     return render_page(
         request,
         "channels.html",
@@ -462,6 +496,14 @@ async def _build_channels_page(
         overview=overview,
         approvals=approvals,
         logs=logs_page.items,
+        logs_enriched=logs_enriched,
+        logs_page=logs_page,
+        wh_filters={
+            "provider": wh_provider.strip(),
+            "status": wh_status.strip(),
+            "q": wh_q.strip(),
+            "page_size": clean_ps,
+        },
         global_config=global_config,
         meta_webhook_url=f"{base}/api/v1/webhooks/meta",
         telegram_webhook_base=f"{base}/api/v1/webhooks/telegram",
@@ -476,12 +518,17 @@ async def _build_account_detail_page(
     account_id: int,
     *,
     after: str = "",
+    before: str = "",
+    media_limit: int = 9,
+    media_open: bool = False,
     verify_result: dict[str, Any] | None = None,
     toast: str = "",
 ) -> Response:
-    detail = await channels.get_account_detail(account_id, after=after)
+    detail = await channels.get_account_detail(
+        account_id, after=after, before=before, media_limit=media_limit
+    )
     account = detail["account"]
-    base = str(request.base_url).rstrip("/")
+    base = external_base_url(request)
     tg_url = f"{base}/api/v1/webhooks/telegram/{account.external_account_id}"
     return render_page(
         request,
@@ -494,6 +541,7 @@ async def _build_account_detail_page(
         meta_webhook_url=f"{base}/api/v1/webhooks/meta",
         telegram_webhook_url=tg_url,
         verify_result=verify_result,
+        media_open=media_open or bool(after or before),
         **detail,
     )
 
@@ -506,9 +554,24 @@ async def channels_page(
     webhooks: WebhookGatewayDep,
     tab: str = "overview",
     days: int = 30,
+    page: int = 1,
+    page_size: int = 15,
+    wh_provider: str = "",
+    wh_status: str = "",
+    wh_q: str = "",
 ) -> Response:
     return await _build_channels_page(
-        request, session, channels, webhooks, tab=tab, days=days
+        request,
+        session,
+        channels,
+        webhooks,
+        tab=tab,
+        days=days,
+        page=page,
+        page_size=page_size,
+        wh_provider=wh_provider,
+        wh_status=wh_status,
+        wh_q=wh_q,
     )
 
 
@@ -519,6 +582,9 @@ async def channel_account_detail_page(
     session: WebSessionDep,
     channels: ChannelServiceDep,
     after: str = "",
+    before: str = "",
+    media_limit: int = 9,
+    media_open: bool = False,
     verified: str = "",
 ) -> Response:
     verify_result: dict[str, Any] | None = None
@@ -530,7 +596,15 @@ async def channel_account_detail_page(
             msg = acct.token_error or f"Verification finished with status: {verified}."
         verify_result = {"level": verified, "message": msg}
     return await _build_account_detail_page(
-        request, session, channels, account_id, after=after, verify_result=verify_result
+        request,
+        session,
+        channels,
+        account_id,
+        after=after,
+        before=before,
+        media_limit=media_limit,
+        media_open=media_open,
+        verify_result=verify_result,
     )
 
 
@@ -1011,6 +1085,6 @@ async def web_google_oauth_connect(
     _session: WebAdminDep,
     oauth: GoogleOAuthDep,
 ) -> Response:
-    callback_url = str(request.base_url).rstrip("/") + "/google/callback"
+    callback_url = external_base_url(request) + "/google/callback"
     auth_url = await oauth.build_auth_url(redirect_uri=callback_url)
     return RedirectResponse(url=auth_url, status_code=303)

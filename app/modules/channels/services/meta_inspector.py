@@ -75,6 +75,7 @@ class InstagramMediaPage(BaseModel):
 
     items: list[InstagramMediaItem] = Field(default_factory=list)
     next_cursor: str = ""
+    prev_cursor: str = ""
 
 
 class MetaChannelInspector:
@@ -383,22 +384,26 @@ class MetaChannelInspector:
         graph_version: str,
         *,
         after: str = "",
-        limit: int = 24,
+        before: str = "",
+        limit: int = 9,
     ) -> tuple[InstagramMediaPage, str]:
         """Fetch paginated Reels & Posts from the Instagram Business account."""
         if not access_token:
             return InstagramMediaPage(), "No access token saved for this account."
         if not account.external_account_id:
             return InstagramMediaPage(), "Instagram Account ID is empty."
+        safe_limit = limit if limit in (6, 9, 12, 24) else 9
         params: dict[str, Any] = {
             "fields": (
                 "id,caption,media_type,media_product_type,media_url,thumbnail_url,"
                 "permalink,timestamp,like_count,comments_count"
             ),
-            "limit": limit,
+            "limit": safe_limit,
         }
         if after:
             params["after"] = after
+        elif before:
+            params["before"] = before
 
         data, err, code = await self._graph_get(
             graph_version,
@@ -443,7 +448,12 @@ class MetaChannelInspector:
         paging = data.get("paging") if isinstance(data.get("paging"), dict) else {}
         cursors = paging.get("cursors") if isinstance(paging.get("cursors"), dict) else {}
         next_cursor = str(cursors.get("after") or "") if paging.get("next") else ""
-        return InstagramMediaPage(items=items, next_cursor=next_cursor), ""
+        prev_cursor = (
+            str(cursors.get("before") or "") if paging.get("previous") and (after or before) else ""
+        )
+        return InstagramMediaPage(
+            items=items, next_cursor=next_cursor, prev_cursor=prev_cursor
+        ), ""
 
     async def post_instagram_public_reply(
         self,

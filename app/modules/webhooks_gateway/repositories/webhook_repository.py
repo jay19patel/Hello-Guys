@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from sqlalchemy import func, select
+from sqlalchemy import Text, cast, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,6 +39,7 @@ class WebhookEventRepository(SQLAlchemyRepository[WebhookEventLog, int]):
         *,
         provider: str | None = None,
         status: str | None = None,
+        query: str | None = None,
         offset: int = 0,
         limit: int = 50,
     ) -> tuple[Sequence[WebhookEventLog], int]:
@@ -50,7 +51,21 @@ class WebhookEventRepository(SQLAlchemyRepository[WebhookEventLog, int]):
         if status:
             stmt = stmt.where(WebhookEventLog.status == status)
             count_stmt = count_stmt.where(WebhookEventLog.status == status)
-        stmt = stmt.order_by(WebhookEventLog.created_at.desc()).offset(offset).limit(limit)
+        if query and query.strip():
+            like = f"%{query.strip()}%"
+            cond = or_(
+                WebhookEventLog.account_ref.ilike(like),
+                WebhookEventLog.provider.ilike(like),
+                WebhookEventLog.error_message.ilike(like),
+                cast(WebhookEventLog.payload_json, Text).ilike(like),
+            )
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
+        stmt = (
+            stmt.order_by(WebhookEventLog.created_at.desc(), WebhookEventLog.id.desc())
+            .offset(offset)
+            .limit(limit)
+        )
         items = (await self._session.execute(stmt)).scalars().all()
         total = int((await self._session.execute(count_stmt)).scalar_one())
         return items, total
