@@ -12,27 +12,80 @@
 
   function applyDisplay(pref) {
     const d = pref || readDisplay();
-    const theme = d.theme || "light";
-    const density = d.density || "comfortable";
-    const dark =
-      theme === "dark" ||
-      (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
-    document.documentElement.classList.toggle("dark", dark);
-    document.documentElement.dataset.density = density;
+    const theme = d.theme === "light" ? "light" : "dark";
+    const expanded = Boolean(d.sidebarExpanded);
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    document.documentElement.classList.toggle("sidebar-expanded", expanded);
+    document.documentElement.dataset.density = "comfortable";
 
     document.querySelectorAll("[data-display-theme]").forEach((btn) => {
       const active = btn.getAttribute("data-display-theme") === theme;
-      btn.style.background = active ? "rgb(var(--surface))" : "transparent";
-      btn.style.color = active ? "rgb(var(--ink))" : "rgb(var(--muted))";
-      btn.style.fontWeight = active ? "600" : "500";
-    });
-    document.querySelectorAll("[data-display-density]").forEach((btn) => {
-      const active = btn.getAttribute("data-display-density") === density;
-      btn.style.background = active ? "rgb(var(--surface))" : "transparent";
-      btn.style.color = active ? "rgb(var(--ink))" : "rgb(var(--muted))";
+      btn.style.background = active ? "var(--surface-1)" : "transparent";
+      btn.style.color = active ? "var(--text-primary)" : "var(--text-muted)";
       btn.style.fontWeight = active ? "600" : "500";
     });
   }
+
+  window.toggleSidebarExpand = function () {
+    const next = !document.documentElement.classList.contains("sidebar-expanded");
+    hideSidebarTooltip();
+    window.setDisplayPref("sidebarExpanded", next);
+  };
+
+  function hideSidebarTooltip() {
+    const tip = document.getElementById("hg-sb-tooltip");
+    if (tip) {
+      tip.classList.remove("visible");
+      tip.style.transform = "";
+    }
+  }
+
+  function showSidebarTooltip(el, forceTip) {
+    if (!forceTip && window.innerWidth < 1024) return;
+    if (!forceTip && document.documentElement.classList.contains("sidebar-expanded")) return;
+    const text = el?.getAttribute(forceTip ? "data-tip" : "data-sb-tip");
+    const tip = document.getElementById("hg-sb-tooltip");
+    if (!text || !tip) return;
+    const rect = el.getBoundingClientRect();
+    tip.textContent = text;
+    if (el.closest("#app-sidebar")) {
+      tip.style.left = `${Math.round(rect.right + 10)}px`;
+      tip.style.top = `${Math.round(rect.top + rect.height / 2)}px`;
+      tip.style.transform = "translateY(-50%)";
+    } else {
+      tip.style.left = `${Math.round(rect.left + rect.width / 2)}px`;
+      tip.style.top = `${Math.round(rect.bottom + 8)}px`;
+      tip.style.transform = "translateX(-50%)";
+    }
+    tip.classList.add("visible");
+  }
+
+  document.addEventListener("mouseover", (e) => {
+    const tipTarget = e.target.closest("[data-tip]");
+    if (tipTarget) {
+      showSidebarTooltip(tipTarget, true);
+      return;
+    }
+    const sbTarget = e.target.closest("#app-sidebar [data-sb-tip]");
+    if (sbTarget) showSidebarTooltip(sbTarget, false);
+    else hideSidebarTooltip();
+  });
+  document.addEventListener("mouseout", (e) => {
+    const from = e.target.closest("[data-tip], #app-sidebar [data-sb-tip]");
+    if (from && !from.contains(e.relatedTarget)) hideSidebarTooltip();
+  });
+  document.addEventListener("focusin", (e) => {
+    const tipTarget = e.target.closest("[data-tip]");
+    if (tipTarget) {
+      showSidebarTooltip(tipTarget, true);
+      return;
+    }
+    const sbTarget = e.target.closest("#app-sidebar [data-sb-tip]");
+    if (sbTarget) showSidebarTooltip(sbTarget, false);
+  });
+  document.addEventListener("focusout", (e) => {
+    if (e.target.closest("[data-tip], #app-sidebar [data-sb-tip]")) hideSidebarTooltip();
+  });
 
   window.setDisplayPref = function (key, val) {
     const next = { ...readDisplay(), [key]: val };
@@ -40,6 +93,7 @@
       localStorage.setItem(DISPLAY_KEY, JSON.stringify(next));
     } catch (_) {}
     applyDisplay(next);
+    if (key === "theme") initCharts();
   };
 
   window.toggleHubTheme = function () {
@@ -109,7 +163,7 @@
                     <div class="text-[13px] font-semibold text-ink truncate">${escapeHtml(fu.title)}</div>
                     <div class="text-[11.5px] text-muted truncate mt-0.5">${escapeHtml(fu.priority)} · ${escapeHtml(fu.source || "manual")}</div>
                   </a>
-                  <button type="button" class="btn btn-primary btn-sm shrink-0" onclick="bellFollowupDone(${fu.id})"><i class="fa-solid fa-check text-[11px]"></i></button>
+                  <button type="button" class="btn btn-ghost btn-sm shrink-0" onclick="bellFollowupDone(${fu.id})" aria-label="Complete follow-up"><i class="fa-solid fa-check text-[11px]"></i></button>
                 </div>`,
               )
               .join("")
@@ -537,8 +591,10 @@
   window.filterSettingsTab = function (section, btn) {
     document.querySelectorAll("[data-settings-tab]").forEach((el) => {
       const active = el.getAttribute("data-settings-tab") === section;
-      el.classList.toggle("btn-primary", active);
-      el.classList.toggle("btn-ghost", !active);
+      el.classList.toggle("bg-subtle", active);
+      el.classList.toggle("text-ink", active);
+      el.classList.toggle("font-semibold", active);
+      el.classList.add("btn-ghost");
     });
     document.querySelectorAll(".settings-section").forEach((el) => {
       const sec = el.getAttribute("data-section");
@@ -645,7 +701,7 @@
         const anyRunning = opts.some((x) => x.running);
         statusEl.innerHTML = anyRunning
           ? '<span class="text-ok font-semibold">Local Whisper STT detected and running</span>'
-          : '<span class="text-warn font-semibold">Server stopped · host preset loaded (start ./start_mlx_stt.sh)</span>';
+          : '<span class="text-warn font-semibold">Server stopped · host preset loaded (start ./run-ai.sh)</span>';
         sel.innerHTML = opts
           .map((o, idx) => `<option value="${idx}">${escapeHtml(o.label)}</option>`)
           .join("");
@@ -824,7 +880,7 @@
         const anyRunning = opts.some((x) => x.running);
         statusEl.innerHTML = anyRunning
           ? '<span class="text-ok font-semibold">Local Whisper STT detected and running</span>'
-          : '<span class="text-warn font-semibold">Server stopped · host preset loaded (start ./start_mlx_stt.sh)</span>';
+          : '<span class="text-warn font-semibold">Server stopped · host preset loaded (start ./run-ai.sh)</span>';
         sel.innerHTML = opts
           .map((o, idx) => `<option value="${idx}">${escapeHtml(o.label)}</option>`)
           .join("");
@@ -903,22 +959,25 @@
     const rawLabels = canvas.dataset.labels ? JSON.parse(canvas.dataset.labels) : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     const rawValues = canvas.dataset.values ? JSON.parse(canvas.dataset.values) : [18, 26, 42, 31, 38, 22, 34];
     if (canvas._hgChart) canvas._hgChart.destroy();
+    const cs = getComputedStyle(document.documentElement);
     const isDark = document.documentElement.classList.contains("dark");
-    const gridColor = isDark ? "rgba(148,163,184,0.12)" : "rgba(24,24,27,0.06)";
+    const heroColor = isDark ? (cs.getPropertyValue("--text-hero").trim() || "#8FA6B3") : "#3B3F9E";
+    const mutedColor = cs.getPropertyValue("--text-muted").trim() || "#8C98AA";
+    const gridColor = isDark ? "rgba(255,255,255,0.05)" : "rgba(15,23,42,0.06)";
     canvas._hgChart = new window.Chart(canvas.getContext("2d"), {
       type: "line",
       data: {
-        labels: rawLabels,
+        labels: rawLabels.map((l) => String(l).toLowerCase()),
         datasets: [
           {
             data: rawValues,
-            borderColor: "#ec4899",
-            backgroundColor: "rgba(236,72,153,0.10)",
-            borderWidth: 2.2,
+            borderColor: heroColor,
+            backgroundColor: isDark ? "rgba(143,166,179,0.12)" : "rgba(59,63,158,0.10)",
+            borderWidth: 2,
             fill: true,
             stepped: "middle",
             pointRadius: 3,
-            pointBackgroundColor: "#ec4899",
+            pointBackgroundColor: heroColor,
           },
         ],
       },
@@ -927,8 +986,8 @@
         maintainAspectRatio: false,
         plugins: { legend: { display: false } },
         scales: {
-          x: { grid: { display: false }, ticks: { color: "#71717a", font: { size: 11 } } },
-          y: { beginAtZero: true, grid: { color: gridColor }, ticks: { color: "#71717a", font: { size: 10 } } },
+          x: { grid: { display: false }, ticks: { color: mutedColor, font: { size: 11 } } },
+          y: { beginAtZero: true, grid: { color: gridColor }, ticks: { color: mutedColor, font: { size: 10 } } },
         },
       },
     });
@@ -1372,11 +1431,11 @@
       const data = await resp.json();
       const comps = data.components || {};
       const badgeCls = {
-        online: "pill shrink-0 text-[10px] bg-ok/15 text-ok",
-        offline: "pill shrink-0 text-[10px] bg-bad/15 text-bad",
-        needs_config: "pill shrink-0 text-[10px] bg-warn/15 text-warn",
-        configured: "pill shrink-0 text-[10px] bg-accent-soft text-accent",
-        off: "pill shrink-0 text-[10px] bg-subtle text-muted",
+        online: "cred-chip shrink-0 cred-chip--success",
+        offline: "cred-chip shrink-0 cred-chip--danger",
+        needs_config: "cred-chip shrink-0 cred-chip--neutral",
+        configured: "cred-chip shrink-0 cred-chip--neutral",
+        off: "cred-chip shrink-0 cred-chip--neutral",
       };
       Object.entries(comps).forEach(([key, info]) => {
         const card = panel.querySelector(`[data-ai-comp="${key}"]`);
@@ -1386,7 +1445,7 @@
         if (pill) {
           const st = String(info.status || "configured");
           pill.className = badgeCls[st] || badgeCls.configured;
-          pill.textContent = st.replace(/_/g, " ").toUpperCase();
+          pill.textContent = st.replace(/_/g, " ").toLowerCase();
         }
         if (detail && info.detail) {
           detail.textContent = String(info.detail);
@@ -1405,9 +1464,31 @@
     } catch (_) {}
   }
 
+  function countUpOnce() {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    try {
+      if (sessionStorage.getItem("hg_cred_counted")) return;
+      sessionStorage.setItem("hg_cred_counted", "1");
+    } catch (_) {}
+    document.querySelectorAll("[data-countup]").forEach((el) => {
+      const target = Number(el.getAttribute("data-countup"));
+      if (!Number.isFinite(target) || target <= 0) return;
+      const start = performance.now();
+      const dur = 220;
+      const step = (now) => {
+        const p = Math.min(1, (now - start) / dur);
+        const eased = 1 - Math.pow(1 - p, 3);
+        el.textContent = String(Math.round(target * eased));
+        if (p < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
     applyDisplay();
     initCharts();
+    countUpOnce();
     startNotificationsSse();
     restoreSettingsTab();
     window.refreshHubAiStatus();

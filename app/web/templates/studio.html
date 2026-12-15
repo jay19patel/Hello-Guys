@@ -3,56 +3,56 @@
 <!-- Header -->
 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
   <div class="min-w-0">
-    <span class="caps">Creative Studio · Content Packs, Videos &amp; Posters</span>
-    <h1 class="text-[26px] font-bold tracking-tight text-ink">Creative Studio</h1>
-    <p class="text-[13.5px] text-muted mt-0.5">{{ 'Write a brief or approve researched ideas -> AI writes scripts -> HyperFrames & Remotion render packs, videos, and carousels.' if ai_enabled else 'Write your own scripts & upload images -> HyperFrames & Remotion render packs, videos, and carousels manually.' }}</p>
+    <div class="cred-meta mb-1.5">Creative Studio · Content Packs, Videos &amp; Posters</div>
+    <h1 class="cred-hero-title">Creative Studio</h1>
+    <p class="cred-body-copy text-muted mt-2">{{ 'Write a brief or approve researched ideas -> AI writes scripts -> HyperFrames & Remotion render packs, videos, and carousels.' if ai_enabled else 'Write your own scripts & upload images -> HyperFrames & Remotion render packs, videos, and carousels manually.' }}</p>
   </div>
-  <div class="inline-flex flex-wrap items-center gap-1 bg-subtle border border-line rounded-xl p-1 text-[12.5px] shrink-0">
+  <div class="inline-flex flex-wrap items-center gap-1 bg-surface rounded-2xl p-1.5 text-[12.5px] shrink-0 cred-lower" style="border: 1px solid var(--border-dark);">
     {% for k, lbl in [('everything','Everything'), ('ideas','Ideas (' ~ (ideas|length) ~ ')'), ('review','Assets (' ~ (assets|length) ~ ')'), ('skills','Skills (' ~ (skills|length) ~ ')')] %}
-    <a href="/studio?tab={{ k }}" hx-boost="true" class="px-3 py-1.5 rounded-lg transition-colors {% if tab == k %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
+    <a href="/studio?tab={{ k }}" hx-boost="true" class="px-3.5 min-h-[40px] inline-flex items-center rounded-xl transition-colors {% if tab == k %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
     {% endfor %}
   </div>
 </div>
 
-<!-- In Production Strip -->
+<!-- In Production Strip (Dark Card) -->
 {% if production %}
-<div class="card p-4 border-accent/30 bg-accent/[0.03] space-y-2.5">
-  <div class="flex items-center justify-between gap-2">
-    <span class="caps text-accent"><i class="fa-solid fa-clapperboard mr-1"></i> In Production ({{ production|length }})</span>
+<div class="card p-5 space-y-3">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <span class="caps text-[color:var(--text-hero)]"><i class="fa-solid fa-clapperboard mr-1"></i> In Production ({{ production|length }})</span>
     {% if production_stalled %}
-    <span class="pill bg-warn/15 text-warn">Worker queue paused — click Requeue on an asset if stuck</span>
+    <span class="cred-chip cred-chip--danger">Worker queue paused — click Requeue on an asset if stuck</span>
     {% endif %}
   </div>
-  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
     {% for p in production %}
-    <a href="/studio/{{ p.id }}" hx-boost="true" class="rounded-xl border border-line bg-surface px-3.5 py-2.5 flex items-center justify-between gap-2 hover:border-accent transition-colors min-w-0">
+    <a href="/studio/{{ p.id }}" hx-boost="true" class="card-raised px-4 py-3 flex items-center justify-between gap-2 hover:bg-subtle transition-colors min-w-0">
       <div class="min-w-0 flex-1">
-        <div class="text-[13px] font-semibold text-ink truncate">{{ p.title }}</div>
-        <div class="text-[11px] text-muted truncate">{{ p.kind|upper }} · {{ p.stage }}</div>
+        <div class="text-[13.5px] font-semibold text-ink truncate cred-proper">{{ p.title }}</div>
+        <div class="cred-caption truncate">{{ p.kind|lower }} · {{ p.stage }}</div>
       </div>
-      <span class="pill shrink-0 {% if p.status == 'done' %}bg-ok/15 text-ok{% elif p.status == 'failed' %}bg-bad/15 text-bad{% else %}bg-accent-soft text-accent{% endif %}">{{ p.status }}</span>
+      <span class="cred-chip shrink-0 {% if p.status == 'done' %}cred-chip--success{% elif p.status == 'failed' %}cred-chip--danger{% else %}cred-chip--neutral{% endif %}">{{ p.status }}</span>
     </a>
     {% endfor %}
   </div>
 </div>
 {% endif %}
 
-<!-- Row 1: Studio Brief & Producer + Content Idea Composer -->
-<div class="grid grid-cols-1 lg:grid-cols-12 gap-5" x-data="{ kind: 'pack' }">
-  <div class="lg:col-span-7 card p-5 min-w-0">
-    <div class="flex items-center justify-between mb-3">
+<!-- Row 1: White Focus Card (Studio Brief & Producer) + Dark Card (Capture Idea) -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4" x-data="{ kind: 'pack' }">
+  <div class="lg:col-span-7 cred-hero-card p-6 sm:p-7 min-w-0 space-y-4">
+    <div class="flex items-start justify-between gap-3">
       <div>
-        <span class="caps">Make New Asset</span>
-        <h2 class="text-[16px] font-semibold text-ink">Studio Brief &amp; Producer</h2>
+        <div class="cred-meta">Make New Asset</div>
+        <h2 class="cred-card-title text-[color:var(--text-dark)]">Studio Brief &amp; Producer</h2>
       </div>
       {% if ai_enabled %}
-      <a href="/studio/ideas" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-wand-magic-sparkles text-accent"></i> Research Ideas</a>
+      <a href="/studio/ideas" hx-boost="true" class="btn btn-ghost btn-sm shrink-0"><i class="fa-solid fa-wand-magic-sparkles"></i> Research Ideas</a>
       {% endif %}
     </div>
-    <form hx-post="/web/studio/assets/create" hx-target="#app-main" class="space-y-3.5">
+    <form hx-post="/web/studio/assets/create" hx-target="#app-main" class="space-y-4">
       <div>
-        <label class="caps block mb-1">Asset Title</label>
-        <input type="text" name="title" required placeholder="e.g. Why WhatsApp AI Bots Close 3x More Leads" class="hg-input" />
+        <label class="caps block mb-1.5">Asset Title</label>
+        <input type="text" name="title" required placeholder="e.g. Why WhatsApp AI Bots Close 3x More Leads" class="hg-input cred-proper" />
       </div>
       <div>
         <label class="caps block mb-1.5">What to Make</label>
@@ -60,22 +60,22 @@
           {% for val, lbl in kinds %}
           <label class="cursor-pointer">
             <input type="radio" name="kind" value="{{ val }}" x-model="kind" class="peer sr-only" />
-            <div class="text-center py-2 px-2 rounded-lg border border-line bg-subtle/50 text-[12px] font-medium text-muted peer-checked:bg-accent-soft peer-checked:text-accent peer-checked:border-accent truncate">{{ lbl }}</div>
+            <div class="text-center min-h-[44px] flex items-center justify-center px-3 rounded-xl text-[12.5px] font-medium truncate transition-colors cred-lower" style="background: var(--surface-ghost-light); color: var(--text-dark-2);" :class="kind === '{{ val }}' ? 'ring-2 ring-[color:var(--accent)] font-semibold !text-[color:var(--text-dark)]' : ''">{{ lbl }}</div>
           </label>
           {% endfor %}
         </div>
       </div>
 
       <!-- Content Pack Parts + Theme -->
-      <div x-show="kind === 'pack'" class="rounded-xl border border-line bg-subtle/40 p-3 space-y-2.5">
-        <div class="flex flex-wrap items-center gap-4 text-[12.5px]">
-          <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" name="make_long" value="1" checked /> Long video (16:9)</label>
-          <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" name="make_short" value="1" checked /> Short (9:16)</label>
-          <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" name="make_images" value="1" checked /> Carousel PNGs</label>
+      <div x-show="kind === 'pack'" class="rounded-2xl p-4 space-y-3" style="background: var(--surface-ghost-light);">
+        <div class="flex flex-wrap items-center gap-4 text-[13px] text-[color:var(--text-dark)]">
+          <label class="inline-flex items-center gap-2 cursor-pointer min-h-[36px]"><input type="checkbox" name="make_long" value="1" checked /> Long video (16:9)</label>
+          <label class="inline-flex items-center gap-2 cursor-pointer min-h-[36px]"><input type="checkbox" name="make_short" value="1" checked /> Short (9:16)</label>
+          <label class="inline-flex items-center gap-2 cursor-pointer min-h-[36px]"><input type="checkbox" name="make_images" value="1" checked /> Carousel PNGs</label>
         </div>
         <div>
           <label class="caps block mb-1">Look &amp; Theme</label>
-          <select name="theme" class="hg-select text-[12.5px]">
+          <select name="theme" class="hg-select text-[13px]">
             {% for val, lbl in themes %}<option value="{{ val }}">{{ lbl }}</option>{% endfor %}
           </select>
         </div>
@@ -85,13 +85,13 @@
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div x-show="kind !== 'pack'">
           <label class="caps block mb-1">Size / Format</label>
-          <select name="fmt" class="hg-select text-[12.5px]">
+          <select name="fmt" class="hg-select text-[13px]">
             {% for val, lbl in formats %}<option value="{{ val }}">{{ lbl }}</option>{% endfor %}
           </select>
         </div>
         <div>
           <label class="caps block mb-1">Voiceover</label>
-          <select name="voice" class="hg-select text-[12.5px]">
+          <select name="voice" class="hg-select text-[13px]">
             <option value="">Auto ({{ voices.auto }})</option>
             {% for grp_label, opts in voices.groups %}
             <optgroup label="{{ grp_label }}">
@@ -102,7 +102,7 @@
         </div>
         <div x-show="kind === 'video' || kind === 'product'">
           <label class="caps block mb-1">Video Renderer</label>
-          <select name="renderer" class="hg-select text-[12.5px]">
+          <select name="renderer" class="hg-select text-[13px]">
             {% for val, lbl in renderers %}<option value="{{ val }}">{{ lbl }}</option>{% endfor %}
           </select>
         </div>
@@ -110,38 +110,40 @@
 
       <div>
         <label class="caps block mb-1">Brief / Script Prompt</label>
-        <textarea name="brief" rows="2" placeholder="What it is about, who it is for, key points, and call to action…" class="hg-textarea"></textarea>
+        <textarea name="brief" rows="2" placeholder="What it is about, who it is for, key points, and call to action…" class="hg-textarea cred-proper"></textarea>
       </div>
-      <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
         {% if ai_enabled %}
-        <label class="inline-flex items-center gap-2 text-[12px] text-muted cursor-pointer">
+        <label class="inline-flex items-center gap-2 text-[12.5px] text-[color:var(--text-dark-2)] cursor-pointer min-h-[44px]">
           <input type="checkbox" name="auto_script" value="1" checked /> Generate full AI script in background
         </label>
         {% else %}
-        <span class="text-[12px] text-muted">Manual mode · edit script after creating draft</span>
+        <span class="cred-caption">Manual mode · edit script after creating draft</span>
         {% endif %}
-        <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-clapperboard"></i> Create Asset</button>
+        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-clapperboard"></i> Create Asset</button>
       </div>
     </form>
   </div>
 
-  <div class="lg:col-span-5 card p-5 min-w-0 flex flex-col justify-between">
-    <div>
-      <span class="caps">Ideation</span>
-      <h2 class="text-[16px] font-semibold text-ink mb-3">Capture Content Idea</h2>
+  <div class="lg:col-span-5 card p-6 min-w-0 flex flex-col justify-between gap-4">
+    <div class="space-y-4">
+      <div>
+        <div class="cred-meta">Ideation</div>
+        <h2 class="cred-card-title text-[color:var(--text-hero)]">Capture Content Idea</h2>
+      </div>
       <form hx-post="/web/studio/ideas" hx-target="#app-main" class="space-y-3">
         <div>
           <label class="caps block mb-1">Topic / Hook</label>
-          <input type="text" name="title" required placeholder="e.g. 5 ways AI agents close leads faster" class="hg-input" />
+          <input type="text" name="title" required placeholder="e.g. 5 ways AI agents close leads faster" class="hg-input cred-proper" />
         </div>
         <div>
           <label class="caps block mb-1">Angle / Target Audience</label>
-          <textarea name="angle" rows="3" placeholder="Founders &amp; Growth Leads…" class="hg-textarea"></textarea>
+          <textarea name="angle" rows="3" placeholder="Founders &amp; Growth Leads…" class="hg-textarea cred-proper"></textarea>
         </div>
-        <button type="submit" class="btn btn-primary btn-sm w-full justify-center"><i class="fa-solid fa-lightbulb"></i> Save Idea</button>
+        <button type="submit" class="btn btn-ghost w-full justify-center"><i class="fa-solid fa-lightbulb"></i> Save Idea</button>
       </form>
     </div>
-    <div class="pt-3 mt-3 border-t border-line flex flex-wrap gap-2">
+    <div class="pt-2 flex flex-wrap gap-2">
       <a href="/studio/voices" hx-boost="true" class="btn btn-ghost btn-sm flex-1 justify-center"><i class="fa-solid fa-microphone-lines"></i> My Voices</a>
       <a href="/studio/music" hx-boost="true" class="btn btn-ghost btn-sm flex-1 justify-center"><i class="fa-solid fa-music"></i> Music</a>
     </div>
@@ -150,40 +152,40 @@
 
 <!-- Filter Bar -->
 <div class="flex flex-wrap items-center justify-between gap-3">
-  <div class="flex flex-wrap items-center gap-1.5 text-[12px]">
-    <a href="/studio{% if review_filter %}?review={{ review_filter }}{% endif %}" hx-boost="true" class="px-3 py-1 rounded-full border {% if not kind_filter %}border-accent bg-accent-soft text-accent font-semibold{% else %}border-line bg-surface text-muted hover:text-ink{% endif %}">All ({{ total_count }})</a>
+  <div class="flex flex-wrap items-center gap-2 text-[12.5px] cred-lower">
+    <a href="/studio{% if review_filter %}?review={{ review_filter }}{% endif %}" hx-boost="true" class="px-3.5 min-h-[40px] inline-flex items-center rounded-xl transition-colors {% if not kind_filter %}bg-subtle text-ink font-semibold{% else %}bg-surface text-muted hover:text-ink{% endif %}">All ({{ total_count }})</a>
     {% for k, lbl, cnt in kind_counts %}
-    <a href="/studio?kind={{ k }}{% if review_filter %}&amp;review={{ review_filter }}{% endif %}" hx-boost="true" class="px-3 py-1 rounded-full border {% if kind_filter == k %}border-accent bg-accent-soft text-accent font-semibold{% else %}border-line bg-surface text-muted hover:text-ink{% endif %}">{{ lbl }} ({{ cnt }})</a>
+    <a href="/studio?kind={{ k }}{% if review_filter %}&amp;review={{ review_filter }}{% endif %}" hx-boost="true" class="px-3.5 min-h-[40px] inline-flex items-center rounded-xl transition-colors {% if kind_filter == k %}bg-subtle text-ink font-semibold{% else %}bg-surface text-muted hover:text-ink{% endif %}">{{ lbl }} ({{ cnt }})</a>
     {% endfor %}
   </div>
   <form hx-get="/studio" hx-target="#app-main" class="flex items-center gap-2">
-    <input type="search" name="q" value="{{ q }}" placeholder="Search assets…" class="hg-input py-1.5 text-[12.5px] w-48" />
+    <input type="search" name="q" value="{{ q }}" placeholder="Search assets…" class="hg-input w-48 cred-proper" />
     <button type="submit" class="btn btn-ghost btn-sm">Filter</button>
   </form>
 </div>
 
 <!-- Row 2: Ideas Queue + Assets Gallery / Review Queue -->
-<div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
   {% if tab in ('everything', 'ideas') %}
-  <div class="{% if tab == 'ideas' %}lg:col-span-12{% else %}lg:col-span-5{% endif %} card p-5 min-w-0">
-    <div class="flex items-center justify-between mb-3">
-      <h2 class="text-[15.5px] font-semibold text-ink">Content Ideas ({{ ideas|length }})</h2>
-      <a href="/studio/ideas" hx-boost="true" class="text-[12px] text-accent font-semibold hover:underline">Open Ideas Hub -></a>
+  <div class="{% if tab == 'ideas' %}lg:col-span-12{% else %}lg:col-span-5{% endif %} card p-6 min-w-0 space-y-4">
+    <div class="flex items-center justify-between gap-2">
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Content Ideas ({{ ideas|length }})</h2>
+      <a href="/studio/ideas" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Ideas Hub →</a>
     </div>
-    <div class="divide-y divide-line">
+    <div class="cred-list">
       {% for idea in ideas[:10] %}
-      <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
+      <div class="cred-list-row flex-col sm:flex-row sm:items-center items-stretch">
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-2 min-w-0">
-            <span class="text-[13.5px] font-semibold text-ink truncate">{{ idea.title }}</span>
-            <span class="pill bg-subtle text-muted shrink-0">{{ idea.status or 'pending' }}</span>
+            <span class="text-[14px] font-semibold text-ink truncate cred-proper">{{ idea.title }}</span>
+            <span class="cred-chip cred-chip--neutral shrink-0">{{ (idea.status or 'pending')|lower }}</span>
           </div>
-          {% if idea.angle %}<p class="text-[12px] text-muted mt-0.5 line-clamp-2 break-words">{{ idea.angle }}</p>{% endif %}
+          {% if idea.angle %}<p class="text-[12px] text-muted mt-1 line-clamp-2 break-words cred-proper">{{ idea.angle }}</p>{% endif %}
         </div>
         {% if idea.asset_id %}
         <a href="/studio/{{ idea.asset_id }}" hx-boost="true" class="btn btn-ghost btn-sm shrink-0">Open Asset -></a>
         {% else %}
-        <form hx-post="/web/studio/ideas/{{ idea.id }}/approve" hx-target="#app-main" class="flex items-center gap-1.5 shrink-0">
+        <form hx-post="/web/studio/ideas/{{ idea.id }}/approve" hx-target="#app-main" class="shrink-0">
           <input type="hidden" name="kind" value="{{ idea.kind or 'video' }}" />
           <input type="hidden" name="fmt" value="{{ idea.format or 'story' }}" />
           <input type="hidden" name="auto_script" value="1" />
@@ -192,55 +194,53 @@
         {% endif %}
       </div>
       {% else %}
-      <div class="py-6 text-center text-[13px] text-muted">No content ideas yet. Click "Research Ideas" to fetch trends.</div>
+      <div class="py-6 text-center text-[13px] text-muted cred-lower">No content ideas yet. Click "Research Ideas" to fetch trends.</div>
       {% endfor %}
     </div>
   </div>
   {% endif %}
 
   {% if tab in ('everything', 'review') %}
-  <div class="{% if tab == 'review' %}lg:col-span-12{% else %}lg:col-span-7{% endif %} card p-5 min-w-0">
-    <div class="flex items-center justify-between mb-3">
-      <h2 class="text-[15.5px] font-semibold text-ink">Assets Review Queue ({{ assets|length }})</h2>
-    </div>
-    <div class="divide-y divide-line">
+  <div class="{% if tab == 'review' %}lg:col-span-12{% else %}lg:col-span-7{% endif %} card p-6 min-w-0 space-y-4">
+    <h2 class="cred-card-title text-[color:var(--text-hero)]">Assets Review Queue ({{ assets|length }})</h2>
+    <div class="cred-list">
       {% for asset in assets %}
-      <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
+      <div class="cred-list-row flex-col sm:flex-row sm:items-center items-stretch">
         <a href="/studio/{{ asset.id }}" hx-boost="true" class="min-w-0 flex-1 group">
           <div class="flex flex-wrap items-center gap-2 min-w-0">
-            <span class="text-[13.5px] font-semibold text-ink group-hover:text-accent truncate">{{ asset.title }}</span>
-            <span class="pill bg-accent-soft text-accent shrink-0">{{ (asset.kind or 'video')|upper }}</span>
-            <span class="pill shrink-0 {% if asset.status == 'done' %}bg-ok/15 text-ok{% elif asset.status == 'failed' or asset.review == 'rework' %}bg-bad/15 text-bad{% else %}bg-warn/15 text-warn{% endif %}">{{ asset.status or 'draft' }}</span>
-            {% if asset.duration %}<span class="text-[11px] font-mono text-muted">{{ asset.duration|round(1) }}s</span>{% endif %}
+            <span class="text-[14px] font-semibold text-ink group-hover:text-[color:var(--text-hero)] truncate cred-proper">{{ asset.title }}</span>
+            <span class="cred-chip cred-chip--neutral shrink-0">{{ (asset.kind or 'video')|lower }}</span>
+            <span class="cred-chip shrink-0 {% if asset.status == 'done' %}cred-chip--success{% elif asset.status == 'failed' or asset.review == 'rework' %}cred-chip--danger{% else %}cred-chip--neutral{% endif %}">{{ (asset.status or 'draft')|lower }}</span>
+            {% if asset.duration %}<span class="cred-caption font-mono">{{ asset.duration|round(1) }}s</span>{% endif %}
           </div>
           {% if asset.brief or (asset.script_json and asset.script_json.get('hook')) %}
-          <p class="text-[12px] text-muted mt-1 line-clamp-2 break-words">{{ asset.brief or asset.script_json.get('hook') }}</p>
+          <p class="text-[12px] text-muted mt-1 line-clamp-2 break-words cred-proper">{{ asset.brief or asset.script_json.get('hook') }}</p>
           {% endif %}
         </a>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <a href="/studio/{{ asset.id }}" hx-boost="true" class="btn btn-ghost btn-sm">Open Studio</a>
-          <button type="button" hx-post="/web/studio/assets/{{ asset.id }}/review?decision=approved" hx-target="#app-main" class="btn btn-primary btn-sm">Approve</button>
-          <button type="button" hx-post="/web/studio/assets/{{ asset.id }}/review?decision=rework" hx-target="#app-main" class="btn btn-ghost btn-sm">Revise</button>
+        <div class="flex items-center gap-2 shrink-0">
+          <a href="/studio/{{ asset.id }}" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Open Studio</a>
+          <button type="button" hx-post="/web/studio/assets/{{ asset.id }}/review?decision=approved" hx-target="#app-main" class="btn btn-ghost btn-sm px-3.5">Approve</button>
+          <button type="button" hx-post="/web/studio/assets/{{ asset.id }}/review?decision=rework" hx-target="#app-main" class="btn btn-ghost btn-sm px-3.5">Revise</button>
         </div>
       </div>
       {% else %}
-      <div class="py-6 text-center text-[13px] text-muted">No creative assets created yet.</div>
+      <div class="py-6 text-center text-[13px] text-muted cred-lower">No creative assets created yet.</div>
       {% endfor %}
     </div>
   </div>
   {% endif %}
 
   {% if tab == 'skills' %}
-  <div class="lg:col-span-12 card p-5 min-w-0">
-    <div class="flex items-center justify-between mb-3">
-      <h2 class="text-[15.5px] font-semibold text-ink">Creative Prompt Skills ({{ skills|length }})</h2>
-      <a href="/studio/skills" hx-boost="true" class="btn btn-primary btn-sm">Edit Playbooks -></a>
+  <div class="lg:col-span-12 card p-6 min-w-0 space-y-4">
+    <div class="flex items-center justify-between">
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Creative Prompt Skills ({{ skills|length }})</h2>
+      <a href="/studio/skills" hx-boost="true" class="btn btn-ghost btn-sm">Edit Playbooks -></a>
     </div>
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
       {% for sk in skills %}
-      <div class="rounded-xl border border-line bg-subtle/40 p-3.5 min-w-0">
-        <div class="text-[13.5px] font-semibold text-ink truncate">{{ sk.label }}</div>
-        <div class="text-[12px] text-muted mt-1 line-clamp-4 break-words">{{ sk.content[:240] }}</div>
+      <div class="card-raised p-4 min-w-0">
+        <div class="text-[14px] font-semibold text-ink truncate cred-proper">{{ sk.label }}</div>
+        <div class="text-[12px] text-muted mt-1.5 line-clamp-4 break-words cred-proper">{{ sk.content[:240] }}</div>
       </div>
       {% endfor %}
     </div>

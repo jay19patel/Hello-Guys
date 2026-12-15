@@ -1,0 +1,160 @@
+/* Hello-Guys Cohesive Light & Dark Workspace Tokens (Comfortable Spacing Only) */
+
+:root {
+  color-scheme: light;
+
+  /* Light Theme Tokens */
+  --bg: #F4F5F8;
+  --surface-1: #FFFFFF;
+  --surface-2: #F1F4F9;
+  --surface-2-hover: #E7ECF4;
+  --surface-light: #FFFFFF;
+  --surface-focus-bg: #FFFFFF;
+  --surface-ghost: #EDF0F6;
+  --surface-ghost-light: #EDF0F6;
+  --surface-ghost-hover: #E2E7F0;
+
+  --text-hero: #1E293B;
+  --text-primary: #0F172A;
+  --text-muted: #64748B;
+  --text-dark: #0F172A;
+  --text-dark-2: #475569;
+
+  --accent: #3B3F9E;
+  --accent-press: #31358A;
+  --on-accent: #FFFFFF;
+
+  --danger: #DC2626;
+  --danger-ink: #B91C1C;
+  --danger-tint: #FEE2E2;
+
+  --success: #059669;
+  --success-ink: #047857;
+  --success-tint: #D1FAE5;
+
+  --warning-icon: #E11D48;
+
+  /* Desaturated Category Tile Tints */
+  --tile-green: #247A66;
+  --tile-teal: #2F6F7F;
+  --tile-plum: #4A3341;
+  --tile-indigo: #4F5D95;
+  --tile-slate: #2A3142;
+
+  /* Spotlight Card Gradient */
+  --card-emerald-from: #396B5D;
+  --card-emerald-to: #22473D;
+
+  /* Borders & Subtle Surfaces */
+  --border-dark: rgba(15, 23, 42, 0.08);
+  --border-dark-hover: rgba(15, 23, 42, 0.16);
+  --border-light: rgba(59, 63, 158, 0.14);
+  --table-head-bg: rgba(241, 244, 249, 0.85);
+
+  /* Typography */
+  --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --text-hero-size: clamp(1.625rem, 2.2vw, 1.95rem);
+  --text-card-title: 1.0625rem;
+  --text-value-lg: 1.5rem;
+  --text-value-md: 1.125rem;
+  --text-body: 0.875rem;
+  --text-caption: 0.75rem;
+  --leading-hero: 1.15;
+  --leading-body: 1.5;
+
+  /* Concentric Radius Scale */
+  --radius-card: 18px;
+  --radius-tile: 14px;
+  --radius-row: 12px;
+  --radius-btn: 10px;
+  --radius-btn-sm: 9px;
+  --radius-chip: 9999px;
+  --radius-pill: 9999px;
+
+  --shadow-card: 0 2px 10px -4px rgba(15, 23, 42, 0.06);
+  --shadow-light-card: 0 12px 30px -14px rgba(15, 23, 42, 0.12);
+  --shadow-bank-card: 0 14px 28px -12px rgba(15, 23, 42, 0.22);
+  --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+
+  --topo-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='240' viewBox='0 0 480 240' fill='none'%3E%3Cpath d='M0 60 C 120 20, 360 100, 480 60' stroke='black' stroke-opacity='0.025' stroke-width='1'/%3E%3Cpath d='M0 120 C 140 80, 340 160, 480 120' stroke='black' stroke-opacity='0.02' stroke-width='1'/%3E%3Cpath d='M0 180 C 120 140, 360 220, 480 180' stroke='black' stroke-opacity='0.025' stroke-width='1'/%3E%3C/svg%3E");
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 160ms;
+  --dur-enter: 220ms;
+
+  /* Comfortable Spacing Only */
+  --cell-y: 12px;
+  --section-gap: 18px;
+
+  /* Tailwind Alpha Channels (Light) */
+  --tw-bg: 244 245 248;
+  --tw-surface: 255 255 255;
+  --tw-subtle: 241 244 249;
+  --tw-line: 226 232 240;
+  --tw-ink: 15 23 42;
+  --tw-muted: 100 116 139;
+  --tw-accent: 59 63 158;
+  --tw-on-accent: 255 255 255;
+  --tw-ok: 5 150 105;
+  --tw-warn: 217 119 6;
+  --tw-bad: 220 38 38;
+  --tw-wa: 36 122 102;
+  --tw-ig: 74 51 65;
+}
+
+:root.dark {
+  color-scheme: dark;
+
+  --bg: #0E1017;
+  --surface-1: #161A24;
+  --surface-2: #1E2433;
+  --surface-2-hover: #232A3C;
+  --surface-light: #1F2638;
+  --surface-focus-bg: linear-gradient(165deg, #242C42 0%, #1F2638 100%);
+  --surface-ghost: #1B212B;
+  --surface-ghost-light: #273045;
+  --surface-ghost-hover: #313C56;
+
+  --text-hero: #DCE6F0;
+  --text-primary: #E6ECF2;
+  --text-muted: #8E9BB0;
+  --text-dark: #F1F5F9;
+  --text-dark-2: #94A3B8;
+
+  --danger: #E5484D;
+  --danger-ink: #FCA5A5;
+  --danger-tint: rgba(229, 72, 77, 0.16);
+
+  --success: #1F9D6B;
+  --success-ink: #6EE7B7;
+  --success-tint: rgba(31, 157, 107, 0.16);
+
+  --warning-icon: #F28B82;
+
+  --border-dark: rgba(255, 255, 255, 0.06);
+  --border-dark-hover: rgba(255, 255, 255, 0.12);
+  --border-light: rgba(143, 166, 179, 0.16);
+  --table-head-bg: rgba(30, 36, 51, 0.55);
+
+  --shadow-card: none;
+  --shadow-light-card: 0 18px 38px -16px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --shadow-bank-card: 0 16px 32px -14px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+
+  --topo-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='240' viewBox='0 0 480 240' fill='none'%3E%3Cpath d='M0 60 C 120 20, 360 100, 480 60' stroke='white' stroke-opacity='0.024' stroke-width='1'/%3E%3Cpath d='M0 120 C 140 80, 340 160, 480 120' stroke='white' stroke-opacity='0.02' stroke-width='1'/%3E%3Cpath d='M0 180 C 120 140, 360 220, 480 180' stroke='white' stroke-opacity='0.024' stroke-width='1'/%3E%3C/svg%3E");
+
+  /* Tailwind Alpha Channels (Dark) */
+  --tw-bg: 14 16 23;
+  --tw-surface: 22 26 36;
+  --tw-subtle: 30 36 51;
+  --tw-line: 36 42 58;
+  --tw-ink: 230 236 242;
+  --tw-muted: 142 155 176;
+  --tw-accent: 59 63 158;
+  --tw-on-accent: 255 255 255;
+  --tw-ok: 31 157 107;
+  --tw-warn: 242 139 130;
+  --tw-bad: 229 72 77;
+  --tw-wa: 36 122 102;
+  --tw-ig: 74 51 65;
+}

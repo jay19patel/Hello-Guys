@@ -107,8 +107,9 @@ if [ "$MODE" = "docker" ]; then
   AI_DOCKER_STARTED=1
   docker compose -f docker-compose.ai.yml rm -f >/dev/null 2>&1 || true
   echo "▶ Starting Local AI Docker stack (livekit, livekit-agent)…"
-  echo "ℹ Turn AI ON in the Hub (http://127.0.0.1:8000) to activate LiveKit & Agents."
-  docker compose -f docker-compose.ai.yml up --build --remove-orphans
+  echo "ℹ Turn AI ON in the Hub (http://127.0.0.1:8081) to activate LiveKit & Agents."
+  docker compose -f docker-compose.ai.yml build || echo "⚠ Build failed (offline / registry timeout?) — using existing images…"
+  docker compose -f docker-compose.ai.yml up --remove-orphans
   exit 0
 fi
 

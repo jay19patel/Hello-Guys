@@ -212,7 +212,7 @@ async def _probe_stt(client: httpx.AsyncClient) -> list[LocalDiscoveredSTT]:
     if default_v1 not in seen_bases:
         found.append(
             LocalDiscoveredSTT(
-                label=f"MLX Whisper Preset ({default_v1} · Offline — run ./start_mlx_stt.sh)",
+                label=f"MLX Whisper Preset ({default_v1} · Offline — run ./run-ai.sh)",
                 engine="mlx-whisper",
                 base_url=default_v1,
                 model="whisper-1",

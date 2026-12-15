@@ -12,7 +12,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 PY="$ROOT/.venv/bin/python"
-PORT="${PORT:-8000}"
+PORT="${PORT:-8081}"
 MODE="docker"
 if [ "${1:-}" = "--local" ]; then
   MODE="local"
@@ -88,7 +88,8 @@ if [ "$MODE" = "docker" ]; then
   echo "▶ Starting Core Docker Compose stack (redis, app, worker — no LiveKit/local AI)…"
   echo "ℹ AI is OFF by default. For local Voice/LiveKit/STT, run ./run-ai.sh separately."
   echo "✓ Open http://127.0.0.1:$PORT  (Ctrl+C to stop)"
-  docker compose up --build --remove-orphans
+  docker compose build || echo "⚠ Build failed (offline / registry timeout?) — using existing images…"
+  docker compose up --remove-orphans
   exit 0
 fi
 
@@ -102,7 +103,7 @@ export APP_ENV="${APP_ENV:-local}"
 export DATABASE_URL="${FASTAPI_DATABASE_URL:-sqlite+aiosqlite:///./data/app.db}"
 export REDIS_URL="${REDIS_URL:-redis://localhost:6379/0}"
 export MEDIA_ROOT="${FASTAPI_MEDIA_ROOT:-./media}"
-export CORS_ORIGINS="${CORS_ORIGINS:-[\"http://localhost:8000\",\"http://127.0.0.1:8000\",\"http://localhost:3000\",\"http://127.0.0.1:3000\"]}"
+export CORS_ORIGINS="${CORS_ORIGINS:-[\"http://localhost:8081\",\"http://127.0.0.1:8081\",\"http://localhost:3000\",\"http://127.0.0.1:3000\"]}"
 RAW_FERNET="$(grep -E '^FIELD_ENCRYPTION_KEY=' .env 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"' || true)"
 if [ "$RAW_FERNET" = "replace-with-fernet-key" ]; then
   export FIELD_ENCRYPTION_KEY=""

@@ -1,31 +1,31 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="flex items-end justify-between gap-4">
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
   <div>
-    <span class="caps">Creative Studio · Copywriting Playbooks</span>
-    <h1 class="text-[26px] font-bold tracking-tight text-ink">Studio Skills</h1>
-    <p class="text-[13.5px] text-muted mt-0.5">Markdown playbooks the LLM follows when scripting Content Packs, Videos, SaaS Explainers, and Poster Carousels.</p>
+    <div class="cred-meta mb-1.5">Creative Studio · Copywriting Playbooks</div>
+    <h1 class="cred-hero-title">Studio Skills</h1>
+    <p class="cred-body-copy text-muted mt-2">Markdown playbooks the LLM follows when scripting Content Packs, Videos, SaaS Explainers, and Poster Carousels.</p>
   </div>
-  <a href="/studio" hx-boost="true" class="btn btn-ghost btn-sm">Back to Studio</a>
+  <a href="/studio" hx-boost="true" class="btn btn-ghost btn-sm shrink-0">Back to Studio</a>
 </div>
 
-<div class="space-y-5">
+<div class="space-y-4">
   {% for sk in skills %}
-  <div id="{{ sk.kind }}" class="card p-5 space-y-3">
+  <div id="{{ sk.kind }}" class="{{ 'cred-hero-card' if loop.first else 'card' }} p-6 space-y-3">
     <div class="flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2">
-        <h2 class="text-[16px] font-semibold text-ink">{{ sk.label }}</h2>
-        <span class="pill {% if sk.edited %}bg-accent-soft text-accent{% else %}bg-subtle text-muted{% endif %}">{{ 'Customized' if sk.edited else 'Built-in' }}</span>
+      <div class="flex items-center gap-2.5">
+        <h2 class="cred-card-title {{ 'text-[color:var(--text-dark)]' if loop.first else 'text-[color:var(--text-hero)]' }}">{{ sk.label }}</h2>
+        <span class="cred-chip {% if sk.edited %}cred-chip--success{% else %}cred-chip--neutral{% endif %}">{{ 'Customized' if sk.edited else 'Built-in' }}</span>
       </div>
     </div>
     <form hx-post="/web/studio/skills" hx-target="#app-main" class="space-y-3">
       <input type="hidden" name="kind" value="{{ sk.kind }}" />
-      <textarea name="content" rows="10" class="hg-textarea font-mono text-[12px]">{{ sk.content }}</textarea>
+      <textarea name="content" rows="10" class="hg-textarea font-mono text-[12.5px] cred-proper">{{ sk.content }}</textarea>
       <div class="flex items-center justify-end gap-2">
         {% if sk.edited %}
         <button type="submit" name="action" value="reset" class="btn btn-ghost btn-sm">Reset to Built-in</button>
         {% endif %}
-        <button type="submit" name="action" value="save" class="btn btn-primary btn-sm">Save Skill</button>
+        <button type="submit" name="action" value="save" class="btn {{ 'btn-primary' if loop.first else 'btn-ghost' }} btn-sm">Save Skill</button>
       </div>
     </form>
   </div>

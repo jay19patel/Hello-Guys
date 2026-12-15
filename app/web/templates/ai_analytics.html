@@ -1,239 +1,210 @@
 {% extends "base.html" %}
 {% block content %}
-<!-- Header & Period Pills -->
+<!-- Header & Period Switcher -->
 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
   <div class="min-w-0">
-    <span class="caps">AI Telemetry · Runtime &amp; Live Agents</span>
-    <h1 class="text-[26px] font-bold tracking-tight text-ink">AI Analytics</h1>
-    <p class="text-[13.5px] text-muted mt-0.5">Live running agent monitor, LiteLLM token usage, memory store, and agent execution history.</p>
+    <div class="cred-meta mb-1.5">AI Telemetry · Runtime &amp; Live Agents</div>
+    <h1 class="cred-hero-title">AI Analytics</h1>
+    <p class="cred-body-copy text-muted mt-2">Live running agent monitor, LiteLLM token usage, memory store, and agent execution history.</p>
   </div>
-  <div class="flex flex-wrap items-center gap-2 shrink-0">
-    <div class="inline-flex items-center gap-1 bg-subtle border border-line rounded-xl p-1 text-[12px]">
-      {% for p, lbl in [('7d','7 Days'), ('30d','30 Days'), ('90d','90 Days'), ('all','All Time')] %}
-      <a href="/ai/analytics?period={{ p }}&agent_id={{ filter_agent_id|urlencode }}&status={{ filter_status|urlencode }}&q={{ filter_q|urlencode }}&page_size={{ dash.runs_meta.page_size }}" hx-boost="true" class="px-2.5 py-1 rounded-lg transition-colors {% if period == p %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
-      {% endfor %}
-    </div>
-    <a href="/ai/meeting" hx-boost="true" class="btn btn-primary btn-sm"><i class="fa-solid fa-comments"></i> Open AI Room</a>
+  <div class="inline-flex items-center gap-1 bg-surface rounded-2xl p-1.5 text-[12.5px] shrink-0 cred-lower" style="border: 1px solid var(--border-dark);">
+    {% for p, lbl in [('7d','7 Days'), ('30d','30 Days'), ('90d','90 Days'), ('all','All Time')] %}
+    <a href="/ai/analytics?period={{ p }}&agent_id={{ filter_agent_id|urlencode }}&status={{ filter_status|urlencode }}&q={{ filter_q|urlencode }}&page_size={{ dash.runs_meta.page_size }}" hx-boost="true" class="px-3 min-h-[40px] inline-flex items-center rounded-xl transition-colors {% if period == p %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
+    {% endfor %}
   </div>
 </div>
 
-<!-- System Health Strip -->
-<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-  <div class="card p-4 flex items-center justify-between gap-3 min-w-0">
+<!-- White Hero Focus Card: Aggregate 2x2 KPIs + One Primary CTA -->
+<div class="cred-hero-card p-6 sm:p-7 space-y-5">
+  <div class="flex items-start justify-between gap-3">
     <div class="min-w-0">
-      <div class="caps">Redis Cache / Queue</div>
-      <div class="text-[14px] font-semibold text-ink mt-1 truncate">{{ 'Connected' if dash.redis_ok else 'In-Memory Fallback' }}</div>
+      <div class="cred-meta">Runtime Summary · {{ period }}</div>
+      <h2 class="cred-card-title text-[color:var(--text-dark)] mt-0.5">Agent Telemetry</h2>
     </div>
-    <span class="pill shrink-0 {% if dash.redis_ok %}bg-ok/15 text-ok{% else %}bg-warn/15 text-warn{% endif %}">{{ 'ONLINE' if dash.redis_ok else 'LOCAL' }}</span>
+    <span class="cred-chip {% if dash.redis_ok %}cred-chip--success{% else %}cred-chip--neutral{% endif %} shrink-0">{{ 'Redis Online' if dash.redis_ok else 'Local Fallback' }}</span>
   </div>
-  <div class="card p-4 flex items-center justify-between gap-3 min-w-0">
-    <div class="min-w-0">
-      <div class="caps">Active Chat LLM (LiteLLM)</div>
-      <div class="text-[14px] font-semibold text-ink mt-1 truncate">{{ dash.chat_model.model_id if dash.chat_model else 'No model saved' }}</div>
+
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-5">
+    <div class="cred-value-pair">
+      <div class="cred-value text-[color:var(--text-dark)]" data-countup="{{ dash.total_runs or 0 }}">{{ dash.total_runs or 0 }}</div>
+      <div class="cred-caption">Total Agent Runs · {{ dash.total_threads or 0 }} Threads</div>
     </div>
-    {% if session.is_admin %}<a href="/settings" hx-boost="true" class="text-[12px] text-accent font-semibold hover:underline shrink-0">Configure →</a>{% endif %}
+    <div class="cred-value-pair">
+      <div class="cred-value text-[color:var(--text-dark)]">{{ '{:,}'.format(dash.total_tokens or 0) }}</div>
+      <div class="cred-caption">Total Tokens · {{ '{:,}'.format(dash.prompt_tokens or 0) }} In</div>
+    </div>
+    <div class="cred-value-pair">
+      <div class="cred-value text-[color:var(--text-dark)]" data-countup="{{ agents|length }}">{{ agents|length }}</div>
+      <div class="cred-caption">Registered Agents</div>
+    </div>
+    <div class="cred-value-pair">
+      <div class="cred-value text-[color:var(--text-dark)]" data-countup="{{ dash.doc_count or 0 }}">{{ dash.doc_count or 0 }}</div>
+      <div class="cred-caption">KB Docs · {{ dash.memory_count or 0 }} Memories</div>
+    </div>
   </div>
-  <div class="card p-4 flex items-center justify-between gap-3 min-w-0">
-    <div class="min-w-0">
-      <div class="caps">Knowledge &amp; Memory</div>
-      <div class="text-[14px] font-semibold text-ink mt-1 truncate">{{ dash.doc_count or 0 }} docs · {{ dash.memory_count or 0 }} memories</div>
+
+  <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+    <a href="/ai/meeting" hx-boost="true" class="btn btn-primary"><i class="fa-solid fa-comments"></i> Open AI Room</a>
+    <div class="flex items-center gap-2 text-[12px] text-[color:var(--text-dark-2)]">
+      <span class="cred-proper">{{ dash.chat_model.model_id if dash.chat_model else 'No model saved' }}</span>
+      {% if session.is_admin %}<a href="/settings" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Configure →</a>{% endif %}
     </div>
-    <span class="pill bg-accent-soft text-accent shrink-0">{{ dash.kb_count or 0 }} KB</span>
   </div>
 </div>
 
 <!-- Live Running Agents (Polls /api/v1/ai/console/live-runs every 4s) -->
-<div x-data='liveAgentsMonitor({{ dash.live_runs | tojson }})' class="card p-5">
-  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
-    <div class="flex items-center gap-2.5">
-      <span class="w-2.5 h-2.5 rounded-full" :class="runs.length ? 'bg-ok animate-pulse' : 'bg-muted/40'"></span>
+<div x-data='liveAgentsMonitor({{ dash.live_runs | tojson }})' class="card p-6 space-y-4">
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+    <div class="flex items-center gap-3">
+      <span class="cred-dot" :class="runs.length ? 'cred-dot--ok' : ''"></span>
       <div>
-        <h2 class="text-[16px] font-semibold text-ink">Live Running Agents (<span x-text="runs.length"></span>)</h2>
-        <p class="text-[12px] text-muted">Auto-syncs every 4s with active queued, running, and paused agent threads.</p>
+        <div class="cred-meta">4s live sync</div>
+        <h2 class="cred-card-title text-[color:var(--text-hero)]">Live Running Agents (<span x-text="runs.length"></span>)</h2>
       </div>
     </div>
-    <div class="flex items-center gap-2 text-[11.5px] text-muted">
-      <span>Updated <span x-text="lastSync"></span></span>
+    <div class="flex items-center gap-3 text-[12px] text-muted">
+      <span class="cred-lower">updated <span x-text="lastSync" class="cred-proper"></span></span>
       <button type="button" @click="refresh()" class="btn btn-ghost btn-sm"><i class="fa-solid fa-rotate text-[11px]"></i> Refresh</button>
     </div>
   </div>
 
   <template x-if="runs.length === 0">
-    <div class="rounded-xl border border-dashed border-line bg-subtle/30 p-6 text-center text-[13px] text-muted">
-      No agents are actively running at this moment. Start a conversation in <a href="/agents" hx-boost="true" class="text-accent underline">AI Chat Studio</a> or <a href="/ai/meeting" hx-boost="true" class="text-accent underline">Meeting with AI</a>.
+    <div class="card-raised p-6 text-center text-[13px] text-muted cred-lower">
+      No agents are actively running at this moment. Start a conversation in <a href="/agents" hx-boost="true" class="text-[color:var(--text-hero)] underline">AI Chat Studio</a> or <a href="/ai/meeting" hx-boost="true" class="text-[color:var(--text-hero)] underline">Meeting with AI</a>.
     </div>
   </template>
 
   <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3" x-show="runs.length > 0">
     <template x-for="r in runs" :key="r.id">
-      <a :href="'/ai/meeting?thread_id=' + encodeURIComponent(r.thread_id)" hx-boost="true" class="rounded-xl border border-accent/30 bg-accent/[0.04] p-3.5 hover:bg-accent/[0.08] transition-colors block min-w-0">
+      <a :href="'/ai/meeting?thread_id=' + encodeURIComponent(r.thread_id)" hx-boost="true" class="card-raised p-4 hover:bg-subtle/80 transition-colors block min-w-0 space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-[13.5px] font-semibold text-ink truncate" x-text="r.assistant_name"></span>
-          <span class="pill bg-ok/15 text-ok shrink-0 uppercase" x-text="r.status"></span>
+          <span class="text-[14px] font-semibold text-ink truncate cred-proper" x-text="r.assistant_name"></span>
+          <span class="cred-chip cred-chip--success shrink-0" x-text="r.status"></span>
         </div>
-        <div class="text-[12px] text-muted truncate mt-1" x-text="r.thread_title"></div>
-        <div class="text-[11px] font-mono text-muted mt-2">Tokens: <span x-text="r.total_tokens || 0"></span></div>
+        <div class="text-[12.5px] text-muted truncate cred-proper" x-text="r.thread_title"></div>
+        <div class="cred-caption tabular-nums">tokens: <span x-text="r.total_tokens || 0"></span></div>
       </a>
     </template>
   </div>
 </div>
 
-<!-- Aggregate KPI Strip -->
-<div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-  <div class="card p-4 min-w-0">
-    <div class="caps">Total Agent Runs</div>
-    <div class="text-[24px] font-bold tabular-nums text-ink mt-1">{{ dash.total_runs or 0 }}</div>
-    <div class="text-[11.5px] text-muted mt-0.5">{{ dash.total_threads or 0 }} total threads</div>
-  </div>
-  <div class="card p-4 min-w-0">
-    <div class="caps">Total Tokens</div>
-    <div class="text-[24px] font-bold tabular-nums text-ink mt-1">{{ '{:,}'.format(dash.total_tokens or 0) }}</div>
-    <div class="text-[11.5px] text-muted mt-0.5">{{ '{:,}'.format(dash.prompt_tokens or 0) }} in · {{ '{:,}'.format(dash.completion_tokens or 0) }} out</div>
-  </div>
-  <div class="card p-4 min-w-0">
-    <div class="caps">Registered Agents</div>
-    <div class="text-[24px] font-bold tabular-nums text-ink mt-1">{{ agents|length }}</div>
-    <div class="text-[11.5px] text-muted mt-0.5">Router + Domain specialists</div>
-  </div>
-  <div class="card p-4 min-w-0">
-    <div class="caps">Automation Triggers</div>
-    <div class="text-[24px] font-bold tabular-nums text-ink mt-1">{{ triggers|length }}</div>
-    <div class="text-[11.5px] text-muted mt-0.5">Event &amp; cron hooks</div>
-  </div>
-</div>
-
 <!-- Per-Agent Volume Breakdown -->
-<div class="card p-5">
-  <div class="flex items-center justify-between gap-2 mb-4">
-    <h2 class="text-[16px] font-semibold text-ink">Agent Utilization ({{ period }})</h2>
-    <a href="/ai/meeting" hx-boost="true" class="text-[12px] text-accent font-semibold hover:underline">Launch Meeting Room →</a>
+<div class="card p-6 space-y-4">
+  <div class="flex items-center justify-between gap-2">
+    <div>
+      <div class="cred-meta">utilization</div>
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Agent Utilization ({{ period }})</h2>
+    </div>
+    <a href="/ai/meeting" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Launch Meeting Room →</a>
   </div>
   <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
     {% for ag in agents %}
     {% set stat = dash.agent_totals.get(ag.agent_id, {'total': 0, 'tokens': 0}) %}
-    <a href="/ai/analytics?period={{ period }}&agent_id={{ ag.agent_id }}#executions" hx-boost="true" class="rounded-xl border p-3.5 min-w-0 block transition-colors {% if filter_agent_id == ag.agent_id %}border-accent bg-accent/[0.07] ring-1 ring-accent/25{% else %}border-line bg-subtle/40 hover:bg-subtle{% endif %}">
+    <a href="/ai/analytics?period={{ period }}&agent_id={{ ag.agent_id }}#executions" hx-boost="true" class="card-raised p-4 min-w-0 block transition-colors {% if filter_agent_id == ag.agent_id %}ring-2 ring-[color:var(--accent)]{% endif %}">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-[13.5px] font-semibold text-ink truncate flex items-center gap-2">
-          <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background: {{ ag.accent or '#6366f1' }}"></span>
-          {{ ag.name }}
-        </span>
-        <span class="pill bg-surface border border-line text-muted shrink-0">{{ stat.total }} runs</span>
+        <span class="text-[14px] font-semibold text-ink truncate cred-proper">{{ ag.name }}</span>
+        <span class="cred-chip cred-chip--neutral shrink-0">{{ stat.total }} runs</span>
       </div>
-      <div class="text-[11.5px] text-muted truncate mt-1">{{ ag.role }}</div>
-      <div class="text-[11.5px] font-mono text-muted mt-2">{{ '{:,}'.format(stat.tokens) }} tokens</div>
+      <div class="cred-caption truncate mt-1 cred-proper">{{ ag.role }}</div>
+      <div class="cred-value-pair mt-3">
+        <div class="text-[15px] font-bold tabular-nums text-ink">{{ '{:,}'.format(stat.tokens) }}</div>
+        <div class="cred-caption">tokens</div>
+      </div>
     </a>
     {% endfor %}
   </div>
 </div>
 
-<!-- Recent Agent Executions Table with Filters & Pagination -->
+<!-- Recent Agent Executions List with Filters & Pagination -->
 {% set meta = dash.runs_meta %}
 {% set qs_base = 'period=' ~ (period|urlencode) ~ '&agent_id=' ~ (filter_agent_id|urlencode) ~ '&status=' ~ (filter_status|urlencode) ~ '&q=' ~ (filter_q|urlencode) ~ '&page_size=' ~ meta.page_size %}
-<div id="executions" class="card overflow-hidden">
-  <div class="px-5 py-4 border-b border-line flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+<div id="executions" class="card p-6 space-y-5">
+  <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
     <div>
-      <h2 class="text-[16px] font-semibold text-ink">Recent Agent Executions</h2>
-      <p class="text-[12px] text-muted mt-0.5">
+      <div class="cred-meta">execution log</div>
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Recent Agent Executions</h2>
+      <p class="cred-caption mt-0.5">
         {% if meta.total %}Showing {{ meta.start_idx }}-{{ meta.end_idx }} of {{ meta.total }} matching runs{% else %}No runs match the current filters{% endif %}
       </p>
     </div>
     <form method="get" action="/ai/analytics" hx-get="/ai/analytics" hx-target="#app-main" hx-push-url="true" class="flex flex-wrap items-center gap-2">
       <input type="hidden" name="period" value="{{ period }}" />
-      <input type="text" name="q" value="{{ filter_q }}" placeholder="Search prompt, thread, error…" class="hg-input h-8 py-1 px-2.5 text-[12.5px] w-48" />
-      <select name="agent_id" onchange="this.form.requestSubmit()" class="hg-select h-8 py-1 px-2 text-[12.5px] w-44">
+      <input type="text" name="q" value="{{ filter_q }}" placeholder="Search prompt, thread, error…" class="hg-input w-48 cred-proper" />
+      <select name="agent_id" onchange="this.form.requestSubmit()" class="hg-select w-44">
         <option value="">All Agents</option>
         {% for ag in agents %}
         <option value="{{ ag.agent_id }}" {% if filter_agent_id == ag.agent_id %}selected{% endif %}>{{ ag.name }}</option>
         {% endfor %}
       </select>
-      <select name="status" onchange="this.form.requestSubmit()" class="hg-select h-8 py-1 px-2 text-[12.5px] w-36">
+      <select name="status" onchange="this.form.requestSubmit()" class="hg-select w-36">
         <option value="">All Statuses</option>
         {% for st in ['succeeded', 'running', 'queued', 'paused', 'failed', 'stopped'] %}
         <option value="{{ st }}" {% if filter_status == st %}selected{% endif %}>{{ st|title }}</option>
         {% endfor %}
       </select>
-      <select name="page_size" onchange="this.form.requestSubmit()" class="hg-select h-8 py-1 px-2 text-[12.5px] w-24">
+      <select name="page_size" onchange="this.form.requestSubmit()" class="hg-select w-28">
         {% for sz in [10, 15, 30, 50] %}
         <option value="{{ sz }}" {% if meta.page_size == sz %}selected{% endif %}>{{ sz }} / pg</option>
         {% endfor %}
       </select>
-      <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+      <button type="submit" class="btn btn-ghost btn-sm">Filter</button>
       {% if filter_agent_id or filter_status or filter_q %}
       <a href="/ai/analytics?period={{ period }}&page_size={{ meta.page_size }}" hx-boost="true" class="btn btn-ghost btn-sm">Reset</a>
       {% endif %}
     </form>
   </div>
-  <div class="overflow-x-auto">
-    <table class="w-full text-left border-collapse">
-      <thead class="table-head border-b border-line">
-        <tr>
-          <th class="px-4 py-3">Time</th>
-          <th class="px-4 py-3">Agent</th>
-          <th class="px-4 py-3">Conversation / Prompt</th>
-          <th class="px-4 py-3">Status</th>
-          <th class="px-4 py-3">Tokens</th>
-          <th class="px-4 py-3 text-right">Action</th>
-        </tr>
-      </thead>
-      <tbody class="divide-y divide-line text-[13px]">
-        {% for r in dash.recent_runs %}
-        <tr class="hover:bg-subtle/40 align-top">
-          <td class="px-4 py-3 whitespace-nowrap text-[12px] text-muted tabular-nums">{{ r.time_label or '—' }}</td>
-          <td class="px-4 py-3 whitespace-nowrap">
-            <div class="flex items-center gap-2 font-semibold text-ink">
-              <span class="w-2 h-2 rounded-full shrink-0" style="background: {{ r.accent }}"></span>
-              <span>{{ r.assistant_name }}</span>
-            </div>
-            <div class="text-[11px] font-mono text-muted pl-4">{{ r.agent_id }}{% if r.source and r.source != 'chat' %} · {{ r.source }}{% endif %}</div>
-          </td>
-          <td class="px-4 py-3 max-w-[240px]">
-            <div class="font-medium text-ink truncate" title="{{ r.display_title }}">{{ r.display_title }}</div>
-            {% if r.error_message %}
-            <div class="text-[11.5px] text-bad truncate mt-0.5" title="{{ r.error_message }}">{{ r.error_message }}</div>
-            {% elif r.last_preview %}
-            <div class="text-[11.5px] text-muted truncate mt-0.5">{{ r.last_preview }}</div>
-            {% endif %}
-          </td>
-          <td class="px-4 py-3 whitespace-nowrap">
-            {% set st = r.status|lower %}
-            <span class="pill {% if st in ('succeeded', 'completed') %}bg-ok/15 text-ok{% elif st == 'failed' %}bg-bad/15 text-bad{% elif st == 'stopped' %}bg-subtle text-muted{% else %}bg-warn/15 text-warn{% endif %}">{{ st|upper }}</span>
-          </td>
-          <td class="px-4 py-3 whitespace-nowrap">
-            <div class="font-mono text-[12.5px] font-semibold text-ink tabular-nums">{{ '{:,}'.format(r.total_tokens) }}</div>
-            <div class="text-[10.5px] font-mono text-muted tabular-nums">{{ r.prompt_tokens or 0 }} in · {{ r.completion_tokens or 0 }} out</div>
-          </td>
-          <td class="px-4 py-3 whitespace-nowrap text-right">
-            <a href="/ai/meeting?thread_id={{ r.thread_id }}" hx-boost="true" class="btn btn-ghost btn-sm">Inspect</a>
-          </td>
-        </tr>
-        {% else %}
-        <tr><td colspan="6" class="px-4 py-10 text-center text-muted">No agent runs match these filters in the selected time window.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
+
+  <div class="cred-list">
+    {% for r in dash.recent_runs %}
+    {% set st = r.status|lower %}
+    <div class="cred-list-row flex-col lg:flex-row lg:items-center items-stretch">
+      <div class="min-w-0 flex-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-[14px] font-semibold text-ink truncate cred-proper" title="{{ r.display_title }}">{{ r.display_title }}</span>
+          <span class="cred-chip {% if st in ('succeeded', 'completed') %}cred-chip--success{% elif st == 'failed' %}cred-chip--danger{% else %}cred-chip--neutral{% endif %}">{{ st }}</span>
+        </div>
+        {% if r.error_message %}
+        <div class="text-[12px] mt-1 truncate cred-proper" style="color: var(--warning-icon);" title="{{ r.error_message }}">{{ r.error_message }}</div>
+        {% elif r.last_preview %}
+        <div class="text-[12px] text-muted truncate mt-0.5 cred-proper">{{ r.last_preview }}</div>
+        {% endif %}
+        <div class="cred-caption mt-1 cred-proper">{{ r.assistant_name }} ({{ r.agent_id }}) · {{ r.time_label or '—' }}</div>
+      </div>
+
+      <div class="flex items-center justify-between sm:justify-end gap-4 shrink-0">
+        <div class="cred-value-pair sm:text-right">
+          <div class="text-[14px] font-bold tabular-nums text-ink">{{ '{:,}'.format(r.total_tokens) }}</div>
+          <div class="cred-caption">{{ r.prompt_tokens or 0 }} in · {{ r.completion_tokens or 0 }} out</div>
+        </div>
+        <a href="/ai/meeting?thread_id={{ r.thread_id }}" hx-boost="true" class="btn btn-ghost btn-sm px-4">Inspect</a>
+      </div>
+    </div>
+    {% else %}
+    <div class="py-10 text-center text-muted cred-lower">No agent runs match these filters in the selected time window.</div>
+    {% endfor %}
   </div>
 
   <!-- Pagination Footer -->
   {% if meta.total_pages > 1 or meta.total > 0 %}
-  <div class="px-5 py-3 border-t border-line bg-subtle/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[12.5px]">
-    <div class="text-muted">Page <strong class="text-ink">{{ meta.page }}</strong> of <strong class="text-ink">{{ meta.total_pages }}</strong> · {{ meta.total }} total runs</div>
+  <div class="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[12.5px]">
+    <div class="cred-caption">Page <strong class="text-ink">{{ meta.page }}</strong> of <strong class="text-ink">{{ meta.total_pages }}</strong> · {{ meta.total }} total runs</div>
     <div class="flex flex-wrap items-center gap-1.5">
       {% if meta.has_prev %}
-      <a href="/ai/analytics?{{ qs_base }}&page={{ meta.page - 1 }}#executions" hx-boost="true" class="btn btn-ghost btn-sm">← Previous</a>
+      <a href="/ai/analytics?{{ qs_base }}&page={{ meta.page - 1 }}#executions" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">← Previous</a>
       {% else %}
-      <span class="btn btn-ghost btn-sm opacity-40 pointer-events-none">← Previous</span>
+      <span class="btn btn-ghost btn-sm px-3.5 opacity-40 pointer-events-none">← Previous</span>
       {% endif %}
 
       {% set start_p = [1, meta.page - 2]|max %}
       {% set end_p = [meta.total_pages, meta.page + 2]|min %}
       {% for pno in range(start_p, end_p + 1) %}
-      <a href="/ai/analytics?{{ qs_base }}&page={{ pno }}#executions" hx-boost="true" class="btn btn-sm {% if pno == meta.page %}btn-primary{% else %}btn-ghost{% endif %}">{{ pno }}</a>
+      <a href="/ai/analytics?{{ qs_base }}&page={{ pno }}#executions" hx-boost="true" class="btn btn-sm px-3.5 {% if pno == meta.page %}bg-subtle text-ink font-semibold{% else %}btn-ghost{% endif %}">{{ pno }}</a>
       {% endfor %}
 
       {% if meta.has_next %}
-      <a href="/ai/analytics?{{ qs_base }}&page={{ meta.page + 1 }}#executions" hx-boost="true" class="btn btn-ghost btn-sm">Next →</a>
+      <a href="/ai/analytics?{{ qs_base }}&page={{ meta.page + 1 }}#executions" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Next →</a>
       {% else %}
-      <span class="btn btn-ghost btn-sm opacity-40 pointer-events-none">Next →</span>
+      <span class="btn btn-ghost btn-sm px-3.5 opacity-40 pointer-events-none">Next →</span>
       {% endif %}
     </div>
   </div>

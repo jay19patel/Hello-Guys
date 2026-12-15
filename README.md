@@ -6,7 +6,7 @@
 
 ## Platform Walkthrough Video (`16:9` Long + `9:16` Short + PDF Deck)
 
-> **Meta Proof:** The **`16:9` Long Explainer Video**, **`9:16` Short Reel**, AI voiceover, and **9-slide PDF presentation** below were **scripted, voiced, and rendered inside NJ Tech Studio's own Creative Studio** ([/studio/2](http://localhost:8000/studio/2)).
+> **Meta Proof:** The **`16:9` Long Explainer Video**, **`9:16` Short Reel**, AI voiceover, and **9-slide PDF presentation** below were **scripted, voiced, and rendered inside NJ Tech Studio's own Creative Studio** ([/studio/2](http://localhost:8081/studio/2)).
 
 ### Full Walkthrough Video (`16:9` Widescreen — 1:49)
 
@@ -147,7 +147,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-Open **`http://localhost:8000`** and create your Admin account on `/login`.
+Open **`http://localhost:8081`** and create your Admin account on `/login`.
 
 ### Seed Demo Data (Optional)
 ```bash

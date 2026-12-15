@@ -2,9 +2,9 @@
 {% block content %}
 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
   <div class="min-w-0">
-    <span class="caps">Workspace Configuration · Organized by Module</span>
-    <h1 class="text-[26px] font-bold tracking-tight text-ink">Settings</h1>
-    <p class="text-[13.5px] text-muted mt-0.5">
+    <div class="cred-meta mb-1.5">Workspace Configuration · Organized by Module</div>
+    <h1 class="cred-hero-title">Settings</h1>
+    <p class="cred-body-copy text-muted mt-2">
       {% if ai_enabled %}
       Manage AI models, team agents, live voice/LiveKit calling, Studio trend research, and Google Workspace in clear sections.
       {% else %}
@@ -14,23 +14,23 @@
   </div>
   {% if ai_enabled %}
   <div class="flex flex-wrap items-center gap-2 shrink-0">
-    <button type="button" onclick="detectLocalServices('all')" class="btn btn-ghost btn-sm"><i class="fa-solid fa-radar text-accent"></i> Scan Local System</button>
+    <button type="button" onclick="detectLocalServices('all')" class="btn btn-ghost btn-sm"><i class="fa-solid fa-radar"></i> Scan Local System</button>
     <a href="/ai/analytics" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-chart-line"></i> View AI Telemetry</a>
   </div>
   {% endif %}
 </div>
 
 <!-- MASTER AI SWITCH CARD -->
-<div class="card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 {% if not ai_enabled %}bg-subtle/40 border-dashed{% endif %}">
-  <div class="min-w-0 space-y-1">
+<div class="{{ 'card' if ai_enabled else 'cred-hero-card' }} p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+  <div class="min-w-0 space-y-1.5">
     <div class="flex flex-wrap items-center gap-2">
-      <span class="caps text-accent">Master Workspace Switch</span>
-      <span class="pill {% if ai_enabled %}bg-ok/15 text-ok{% else %}bg-surface border border-line text-muted{% endif %}">{{ ai_status.mode_label }}</span>
+      <span class="cred-meta">Master Workspace Switch</span>
+      <span class="cred-chip {% if ai_enabled %}cred-chip--success{% else %}cred-chip--neutral{% endif %}">{{ ai_status.mode_label }}</span>
     </div>
-    <h2 class="text-[17px] font-bold text-ink">AI, Voice (LiveKit), TTS/STT &amp; Agents</h2>
-    <p class="text-[12.5px] text-muted">{{ ai_status.summary }}</p>
+    <h2 class="cred-card-title {{ 'text-[color:var(--text-hero)]' if ai_enabled else 'text-[color:var(--text-dark)]' }}">AI, Voice (LiveKit), TTS/STT &amp; Agents</h2>
+    <p class="text-[13px] {{ 'text-muted' if ai_enabled else 'text-[color:var(--text-dark-2)]' }}">{{ ai_status.summary }}</p>
     {% if ai_enabled %}
-    <p class="text-[11.5px] text-muted">Tip: To switch from local services (<code>./run-ai.sh</code>) to online/cloud providers (OpenAI, Groq, LiveKit Cloud), just update the URL &amp; API key in Sections 1 &amp; 3.</p>
+    <p class="cred-caption">Tip: To switch from local services (<code>./run-ai.sh</code>) to online/cloud providers (OpenAI, Groq, LiveKit Cloud), update the URL &amp; API key in Sections 1 &amp; 3.</p>
     {% endif %}
   </div>
   <div class="shrink-0">
@@ -39,21 +39,21 @@
       <input type="hidden" name="enabled" value="{{ '0' if ai_enabled else '1' }}" />
       <input type="hidden" name="return_to" value="/settings" />
       {% if ai_enabled %}
-      <button type="submit" class="btn btn-ghost btn-sm text-bad border border-bad/30"><i class="fa-solid fa-power-off"></i> Turn AI OFF (Manual Mode)</button>
+      <button type="submit" class="btn btn-ghost btn-sm"><i class="fa-solid fa-power-off"></i> Turn AI OFF (Manual Mode)</button>
       {% else %}
-      <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-power-off"></i> Turn AI ON</button>
+      <button type="submit" class="btn btn-primary"><i class="fa-solid fa-power-off"></i> Turn AI ON</button>
       {% endif %}
     </form>
     {% else %}
-    <span class="pill bg-subtle border border-line text-muted">Locked by AI_MODE={{ ai_status.mode_locked }}</span>
+    <span class="cred-chip cred-chip--neutral cred-proper">Locked by AI_MODE={{ ai_status.mode_locked }}</span>
     {% endif %}
   </div>
 </div>
 
 {% if ai_enabled %}
 <!-- Section Filter Bar -->
-<div class="card p-2.5 flex flex-wrap items-center gap-2">
-  <button type="button" data-settings-tab="all" onclick="filterSettingsTab('all', this)" class="btn btn-primary btn-sm">All Sections</button>
+<div class="card p-3 flex flex-wrap items-center gap-2">
+  <button type="button" data-settings-tab="all" onclick="filterSettingsTab('all', this)" class="btn btn-ghost btn-sm bg-subtle text-ink font-semibold">All Sections</button>
   <button type="button" data-settings-tab="models" onclick="filterSettingsTab('models', this)" class="btn btn-ghost btn-sm"><i class="fa-solid fa-microchip"></i> 1. AI Models ({{ models|length }})</button>
   <button type="button" data-settings-tab="agents" onclick="filterSettingsTab('agents', this)" class="btn btn-ghost btn-sm"><i class="fa-solid fa-robot"></i> 2. Agent Profiles ({{ agents|length }})</button>
   <button type="button" data-settings-tab="voice" onclick="filterSettingsTab('voice', this)" class="btn btn-ghost btn-sm"><i class="fa-solid fa-phone-volume"></i> 3. Voice, STT &amp; Calling</button>
@@ -61,31 +61,29 @@
   <button type="button" data-settings-tab="google" onclick="filterSettingsTab('google', this)" class="btn btn-ghost btn-sm"><i class="fa-brands fa-google"></i> 5. Google Workspace</button>
 </div>
 
-<!-- SECTION 1: AI MODELS (Register + Registered Models with Test & Edit) -->
+<!-- SECTION 1: AI MODELS -->
 <section class="settings-section space-y-4" data-section="models">
-  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-line pb-2">
-    <div>
-      <span class="caps text-accent">Section 1 · Brain &amp; LLM Keys</span>
-      <h2 class="text-[19px] font-bold text-ink">AI Models (LiteLLM Registry)</h2>
-      <p class="text-[12.5px] text-muted">Used across AI Meeting Room, Studio scripts, research, and agent automations.</p>
-    </div>
+  <div class="pb-1">
+    <div class="cred-meta">Section 1 · Brain &amp; LLM Keys</div>
+    <h2 class="cred-card-title text-[color:var(--text-hero)]">AI Models (LiteLLM Registry)</h2>
+    <p class="cred-caption mt-0.5">Used across AI Meeting Room, Studio scripts, research, and agent automations.</p>
   </div>
 
-  <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-    <!-- Register New / Preset Model -->
-    <div class="lg:col-span-5 card p-5 min-w-0 space-y-4">
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+    <!-- Register New / Preset Model (White Focus Card with Single Primary Action) -->
+    <div class="lg:col-span-5 cred-hero-card p-6 sm:p-7 min-w-0 space-y-4">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <span class="caps">Add Provider</span>
-          <h3 class="text-[16px] font-semibold text-ink">AI Chat LLM Provider (LiteLLM)</h3>
+          <div class="cred-meta">Add Provider</div>
+          <h3 class="cred-card-title text-[color:var(--text-dark)]">AI Chat LLM Provider (LiteLLM)</h3>
         </div>
-        <button type="button" onclick="detectLocalServices('llm')" class="btn btn-ghost btn-sm shrink-0"><i class="fa-solid fa-laptop-code text-accent"></i> Use Local</button>
+        <button type="button" onclick="detectLocalServices('llm')" class="btn btn-ghost btn-sm shrink-0"><i class="fa-solid fa-laptop-code"></i> Use Local</button>
       </div>
 
-      <div id="local-llm-box" class="hidden rounded-xl border border-accent/25 bg-accent/5 p-3 space-y-2">
-        <div id="local-llm-status" class="text-[12px]"></div>
+      <div id="local-llm-box" class="hidden rounded-2xl p-3.5 space-y-2" style="background: var(--surface-ghost-light);">
+        <div id="local-llm-status" class="text-[12.5px]"></div>
         <div>
-          <label class="caps block mb-1 text-[10px]">Select Detected Local Model (Ollama / LM Studio)</label>
+          <label class="caps block mb-1 text-[11px]">Select Detected Local Model (Ollama / LM Studio)</label>
           <select id="local-llm-picker" onchange="applyLocalLLMSelection(this.value)" class="hg-select text-[12.5px]"></select>
         </div>
       </div>
@@ -118,80 +116,79 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="caps block mb-1">Profile Name</label>
-            <input type="text" name="name" value="openai" required class="hg-input" />
+            <input type="text" name="name" value="openai" required class="hg-input cred-proper" />
           </div>
           <div>
             <label class="caps block mb-1">Model ID</label>
-            <input type="text" name="model_id" value="gpt-4o-mini" required class="hg-input" />
+            <input type="text" name="model_id" value="gpt-4o-mini" required class="hg-input cred-proper" />
           </div>
         </div>
         <div>
           <label class="caps block mb-1">Base URL (Optional)</label>
-          <input type="text" name="api_base" placeholder="https://api.openai.com/v1" class="hg-input" />
+          <input type="text" name="api_base" placeholder="https://api.openai.com/v1" class="hg-input cred-proper" />
         </div>
         <div>
           <label class="caps block mb-1">API Key (Encrypted via Fernet)</label>
           <input type="password" name="api_key" placeholder="sk-… or gsk_…" class="hg-input" />
         </div>
-        <label class="inline-flex items-center gap-2 text-[12.5px] text-muted cursor-pointer">
-          <input type="checkbox" name="is_default_chat" value="1" checked class="rounded border-line text-accent" />
+        <label class="inline-flex items-center gap-2 text-[12.5px] text-[color:var(--text-dark-2)] cursor-pointer min-h-[40px]">
+          <input type="checkbox" name="is_default_chat" value="1" checked />
           <span>Set as default model for this kind</span>
         </label>
         <div class="flex flex-wrap items-center gap-2 pt-1">
-          <button type="submit" class="btn btn-primary btn-sm">Save LLM Model</button>
-          <button type="button" onclick="runInlineConnectionTest('llm')" class="btn btn-ghost btn-sm"><i class="fa-solid fa-plug-circle-check text-accent"></i> Test LLM Connection</button>
+          <button type="submit" class="btn btn-primary">Save LLM Model</button>
+          <button type="button" onclick="runInlineConnectionTest('llm')" class="btn btn-ghost btn-sm"><i class="fa-solid fa-plug-circle-check"></i> Test LLM Connection</button>
         </div>
         <div id="llm-test-result"></div>
       </form>
     </div>
 
-    <!-- Registered Models List with Edit + Test -->
-    <div class="lg:col-span-7 card p-5 min-w-0 space-y-3">
+    <!-- Registered Models List -->
+    <div class="lg:col-span-7 card p-6 min-w-0 space-y-4">
       <div class="flex items-center justify-between gap-2">
         <div>
-          <span class="caps">Saved Configurations</span>
-          <h3 class="text-[16px] font-semibold text-ink">Registered Models ({{ models|length }})</h3>
+          <div class="cred-meta">Saved Configurations</div>
+          <h3 class="cred-card-title text-[color:var(--text-hero)]">Registered Models ({{ models|length }})</h3>
         </div>
-        <span class="text-[12px] text-muted">Test connectivity or edit keys anytime</span>
+        <span class="cred-caption">Test connectivity or edit keys anytime</span>
       </div>
 
       <div class="space-y-3">
         {% for m in models %}
         {% set m_provider = (m.params_json or {}).get('provider', '') %}
-        <div class="rounded-xl border border-line bg-subtle/30 p-3.5 space-y-3 min-w-0">
+        <div class="card-raised p-4 space-y-3 min-w-0">
           <div class="flex flex-wrap items-start justify-between gap-2 min-w-0">
             <div class="min-w-0 flex-1 space-y-1">
               <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-                <span class="text-[14px] font-semibold text-ink truncate">{{ m.name }}</span>
-                <span class="pill bg-surface border border-line text-muted">{{ m.kind }}</span>
-                {% if m_provider %}<span class="pill bg-surface border border-line text-muted">{{ m_provider }}</span>{% endif %}
-                {% if m.is_default %}<span class="pill bg-ok/15 text-ok">DEFAULT</span>{% endif %}
-                {% if not m.is_active %}<span class="pill bg-bad/15 text-bad">INACTIVE</span>{% endif %}
-                {% if m.api_key_encrypted %}<span class="pill bg-accent/10 text-accent"><i class="fa-solid fa-key text-[10px]"></i> Key Saved</span>{% else %}<span class="pill bg-subtle text-muted">No Key</span>{% endif %}
+                <span class="text-[14.5px] font-semibold text-ink truncate cred-proper">{{ m.name }}</span>
+                <span class="cred-chip cred-chip--neutral">{{ m.kind }}</span>
+                {% if m_provider %}<span class="cred-chip cred-chip--neutral">{{ m_provider }}</span>{% endif %}
+                {% if m.is_default %}<span class="cred-chip cred-chip--success">default</span>{% endif %}
+                {% if not m.is_active %}<span class="cred-chip cred-chip--danger">inactive</span>{% endif %}
+                {% if m.api_key_encrypted %}<span class="cred-chip cred-chip--success"><i class="fa-solid fa-key text-[10px]"></i> key saved</span>{% else %}<span class="cred-chip cred-chip--neutral">no key</span>{% endif %}
               </div>
-              <div class="text-[12px] font-mono text-ink/80 truncate">{{ m.model_id }}</div>
-              <div class="text-[11.5px] text-muted truncate">Base URL: {{ m.api_base or 'Provider default' }}</div>
+              <div class="text-[12.5px] font-mono text-[color:var(--text-hero)] truncate cred-proper">{{ m.model_id }}</div>
+              <div class="cred-caption truncate cred-proper">Base URL: {{ m.api_base or 'Provider default' }}</div>
             </div>
 
             <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-              <button type="button" onclick="testSavedModel({{ m.id }})" class="btn btn-ghost btn-sm"><i class="fa-solid fa-plug-circle-check text-accent"></i> Test</button>
-              <button type="button" onclick="toggleModelEdit({{ m.id }})" class="btn btn-ghost btn-sm"><i class="fa-solid fa-pen"></i> Edit</button>
+              <button type="button" onclick="testSavedModel({{ m.id }})" class="btn btn-ghost btn-sm px-3"><i class="fa-solid fa-plug-circle-check"></i> Test</button>
+              <button type="button" onclick="toggleModelEdit({{ m.id }})" class="btn btn-ghost btn-sm px-3"><i class="fa-solid fa-pen"></i> Edit</button>
               {% if not m.is_default %}
-              <button type="button" hx-post="/web/settings/models/{{ m.id }}/default" hx-target="#app-main" class="btn btn-ghost btn-sm">Set Default</button>
+              <button type="button" hx-post="/web/settings/models/{{ m.id }}/default" hx-target="#app-main" class="btn btn-ghost btn-sm px-3">Set Default</button>
               {% endif %}
-              <button type="button" hx-delete="/web/settings/models/{{ m.id }}" hx-confirm="Delete model '{{ m.name }}'?" hx-target="#app-main" class="btn btn-ghost btn-sm text-bad">Delete</button>
+              <button type="button" hx-delete="/web/settings/models/{{ m.id }}" hx-confirm="Delete model '{{ m.name }}'?" hx-target="#app-main" class="btn btn-ghost btn-sm px-3">Delete</button>
             </div>
           </div>
 
           <div id="model-test-{{ m.id }}"></div>
 
-          <!-- Inline Edit Drawer for Saved Model -->
-          <div id="model-edit-{{ m.id }}" class="hidden pt-3 border-t border-line">
+          <div id="model-edit-{{ m.id }}" class="hidden pt-3">
             <form id="model-edit-form-{{ m.id }}" hx-post="/web/settings/models/{{ m.id }}/edit" hx-target="#app-main" class="space-y-3">
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
                   <label class="caps block mb-1">Profile Name</label>
-                  <input type="text" name="name" value="{{ m.name }}" required class="hg-input text-[12.5px]" />
+                  <input type="text" name="name" value="{{ m.name }}" required class="hg-input text-[12.5px] cred-proper" />
                 </div>
                 <div>
                   <label class="caps block mb-1">Provider</label>
@@ -213,11 +210,11 @@
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label class="caps block mb-1">Model ID</label>
-                  <input type="text" name="llm_model_id" value="{{ m.model_id }}" required class="hg-input text-[12.5px]" />
+                  <input type="text" name="llm_model_id" value="{{ m.model_id }}" required class="hg-input text-[12.5px] cred-proper" />
                 </div>
                 <div>
                   <label class="caps block mb-1">Base URL</label>
-                  <input type="text" name="api_base" value="{{ m.api_base }}" placeholder="Provider default" class="hg-input text-[12.5px]" />
+                  <input type="text" name="api_base" value="{{ m.api_base }}" placeholder="Provider default" class="hg-input text-[12.5px] cred-proper" />
                 </div>
               </div>
               <div>
@@ -226,27 +223,27 @@
               </div>
               <div class="flex flex-wrap items-center gap-4 text-[12px] text-muted">
                 <label class="inline-flex items-center gap-1.5 cursor-pointer">
-                  <input type="checkbox" name="is_default" value="1" {% if m.is_default %}checked{% endif %} class="rounded border-line text-accent" /> Default for {{ m.kind }}
+                  <input type="checkbox" name="is_default" value="1" {% if m.is_default %}checked{% endif %} /> Default for {{ m.kind }}
                 </label>
                 <label class="inline-flex items-center gap-1.5 cursor-pointer">
-                  <input type="checkbox" name="is_active" value="1" {% if m.is_active %}checked{% endif %} class="rounded border-line text-accent" /> Active
+                  <input type="checkbox" name="is_active" value="1" {% if m.is_active %}checked{% endif %} /> Active
                 </label>
                 {% if m.api_key_encrypted %}
-                <label class="inline-flex items-center gap-1.5 cursor-pointer text-bad">
-                  <input type="checkbox" name="clear_api_key" value="1" class="rounded border-line" /> Remove saved key
+                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" name="clear_api_key" value="1" /> Remove saved key
                 </label>
                 {% endif %}
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                <button type="submit" class="btn btn-primary btn-sm">Save Changes</button>
-                <button type="button" onclick="testEditedModel({{ m.id }})" class="btn btn-ghost btn-sm"><i class="fa-solid fa-plug-circle-check text-accent"></i> Test Edited Config</button>
+                <button type="submit" class="btn btn-ghost btn-sm">Save Changes</button>
+                <button type="button" onclick="testEditedModel({{ m.id }})" class="btn btn-ghost btn-sm"><i class="fa-solid fa-plug-circle-check"></i> Test Edited Config</button>
                 <button type="button" onclick="toggleModelEdit({{ m.id }})" class="btn btn-ghost btn-sm">Cancel</button>
               </div>
             </form>
           </div>
         </div>
         {% else %}
-        <p class="text-[12.5px] text-muted">No LLM profiles configured yet. Add one on the left.</p>
+        <p class="text-[13px] text-muted cred-lower">No LLM profiles configured yet. Add one on the left.</p>
         {% endfor %}
       </div>
     </div>
@@ -255,45 +252,42 @@
 
 <!-- SECTION 2: AGENT PROFILES -->
 <section class="settings-section space-y-4" data-section="agents">
-  <div class="border-b border-line pb-2">
-    <span class="caps text-accent">Section 2 · AI Specialists &amp; Routing</span>
-    <h2 class="text-[19px] font-bold text-ink">Per-Agent Voice, Meeting Role, Colour &amp; Model</h2>
-    <p class="text-[12.5px] text-muted">Customize each specialist's speaking voice, live-call inclusion, UI accent color, and dedicated LLM override.</p>
+  <div class="pb-1">
+    <div class="cred-meta">Section 2 · AI Specialists &amp; Routing</div>
+    <h2 class="cred-card-title text-[color:var(--text-hero)]">Per-Agent Voice, Meeting Role, Colour &amp; Model</h2>
+    <p class="cred-caption mt-0.5">Customize each specialist's speaking voice, live-call inclusion, UI accent color, and dedicated LLM override.</p>
   </div>
 
-  <div class="card p-5 space-y-3 min-w-0">
-    <div class="divide-y divide-line">
+  <div class="card p-6 space-y-3 min-w-0">
+    <div class="cred-list">
       {% for ag in agents %}
-      <form hx-post="/web/settings/agents/{{ ag.agent_id }}/profile" hx-target="#app-main" class="py-3 grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end min-w-0">
+      <form hx-post="/web/settings/agents/{{ ag.agent_id }}/profile" hx-target="#app-main" class="cred-list-row grid grid-cols-1 md:grid-cols-12 gap-3 items-end min-w-0">
         <div class="md:col-span-3 min-w-0">
-          <div class="text-[13px] font-semibold text-ink truncate flex items-center gap-2">
-            <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background: {{ ag.accent or '#6366f1' }}"></span>
-            {{ ag.name }}
-          </div>
-          <input type="text" name="role" value="{{ ag.role }}" placeholder="Meeting role" class="hg-input mt-1 py-1 text-[12px]" />
+          <div class="text-[13.5px] font-semibold text-ink truncate cred-proper">{{ ag.name }}</div>
+          <input type="text" name="role" value="{{ ag.role }}" placeholder="Meeting role" class="hg-input mt-1 text-[12.5px] cred-proper" />
         </div>
         <div class="md:col-span-3">
-          <label class="caps block mb-1 text-[10px]">Voice</label>
-          <select name="voice" class="hg-select py-1 px-2 text-[12px]">
+          <label class="caps block mb-1 text-[11px]">Voice</label>
+          <select name="voice" class="hg-select text-[12.5px]">
             <option value="">Language default</option>
             {% for code, lbl in voice_choices %}<option value="{{ code }}" {% if ag.voice == code %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
           </select>
         </div>
         <div class="md:col-span-3">
-          <label class="caps block mb-1 text-[10px]">Model</label>
-          <select name="llm_model_id" class="hg-select py-1 px-2 text-[12px]">
+          <label class="caps block mb-1 text-[11px]">Model</label>
+          <select name="llm_model_id" class="hg-select text-[12.5px]">
             <option value="">Workspace Default</option>
             {% for m in models %}<option value="{{ m.id }}" {% if ag.llm_model_id == m.id %}selected{% endif %}>{{ m.name }}</option>{% endfor %}
           </select>
         </div>
         <div class="md:col-span-2 flex items-center gap-2.5 pb-1">
-          <input type="color" name="accent" value="{{ ag.accent or '#6366f1' }}" class="h-8 w-10 rounded border border-line p-0.5 bg-surface" title="Badge color" />
+          <input type="color" name="accent" value="{{ ag.accent or '#3B3F9E' }}" class="h-10 w-10 rounded-xl p-0.5 bg-surface" title="Badge color" />
           <label class="inline-flex items-center gap-1.5 text-[12px] text-muted cursor-pointer">
             <input type="checkbox" name="in_meeting" value="1" {% if ag.in_meeting %}checked{% endif %} /> In calls
           </label>
         </div>
         <div class="md:col-span-1 flex justify-end">
-          <button type="submit" class="btn btn-ghost btn-sm">Save</button>
+          <button type="submit" class="btn btn-ghost btn-sm px-4">Save</button>
         </div>
       </form>
       {% endfor %}
@@ -303,71 +297,69 @@
 
 <!-- SECTION 3: VOICE, SPEECH-TO-TEXT & CALLING (LIVEKIT) -->
 <section class="settings-section space-y-4" data-section="voice">
-  <div class="border-b border-line pb-2">
-    <span class="caps text-accent">Section 3 · Real-Time Audio &amp; Calls</span>
-    <h2 class="text-[19px] font-bold text-ink">Voice, Whisper STT &amp; LiveKit Calling</h2>
-    <p class="text-[12.5px] text-muted">Controls default TTS voices (English/Hindi/Gujarati), speech recognition endpoint, and LiveKit WebRTC server settings.</p>
+  <div class="pb-1">
+    <div class="cred-meta">Section 3 · Real-Time Audio &amp; Calls</div>
+    <h2 class="cred-card-title text-[color:var(--text-hero)]">Voice, Whisper STT &amp; LiveKit Calling</h2>
+    <p class="cred-caption mt-0.5">Controls default TTS voices (English/Hindi/Gujarati), speech recognition endpoint, and LiveKit WebRTC server settings.</p>
   </div>
 
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
-    <!-- Language Voices -->
-    <div class="card p-5 space-y-3 min-w-0">
+    <div class="card p-6 space-y-3 min-w-0">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <span class="caps">Edge Neural Voices</span>
-          <h3 class="text-[15.5px] font-semibold text-ink">Language Voices (Calls &amp; Studio)</h3>
-          <p class="text-[11.5px] text-muted mt-0.5">Auto-detected from text script when an agent or video has no override.</p>
+          <div class="cred-meta">Edge Neural Voices</div>
+          <h3 class="text-[17px] font-semibold text-[color:var(--text-hero)]">Language Voices</h3>
+          <p class="cred-caption mt-0.5">Auto-detected from text script when an agent or video has no override.</p>
         </div>
-        <span id="local-chatterbox-status" class="pill bg-subtle text-muted shrink-0">Edge TTS</span>
+        <span id="local-chatterbox-status" class="cred-chip cred-chip--neutral shrink-0">Edge TTS</span>
       </div>
-      <form hx-post="/web/settings/voices" hx-target="#app-main" class="space-y-2.5">
+      <form hx-post="/web/settings/voices" hx-target="#app-main" class="space-y-3">
         <div>
           <label class="caps block mb-1">English</label>
-          <select name="tts_voice_en" class="hg-select text-[12px]">
+          <select name="tts_voice_en" class="hg-select text-[12.5px]">
             <option value="">Default ({{ effective_voices.en }})</option>
             {% for code, lbl in voice_choices %}<option value="{{ code }}" {% if ai_cfg.tts_voice_en == code %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
           </select>
         </div>
         <div>
           <label class="caps block mb-1">Hindi</label>
-          <select name="tts_voice_hi" class="hg-select text-[12px]">
+          <select name="tts_voice_hi" class="hg-select text-[12.5px]">
             <option value="">Default ({{ effective_voices.hi }})</option>
             {% for code, lbl in voice_choices %}<option value="{{ code }}" {% if ai_cfg.tts_voice_hi == code %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
           </select>
         </div>
         <div>
           <label class="caps block mb-1">Gujarati</label>
-          <select name="tts_voice_gu" class="hg-select text-[12px]">
+          <select name="tts_voice_gu" class="hg-select text-[12.5px]">
             <option value="">Default ({{ effective_voices.gu }})</option>
             {% for code, lbl in voice_choices %}<option value="{{ code }}" {% if ai_cfg.tts_voice_gu == code %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
           </select>
         </div>
-        <div class="flex justify-end pt-1"><button type="submit" class="btn btn-primary btn-sm">Save Voices</button></div>
+        <div class="flex justify-end pt-1"><button type="submit" class="btn btn-ghost btn-sm">Save Voices</button></div>
       </form>
     </div>
 
-    <!-- Whisper STT -->
-    <div class="card p-5 space-y-3 min-w-0">
+    <div class="card p-6 space-y-3 min-w-0">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <span class="caps">Speech-to-Text</span>
-          <h3 class="text-[15.5px] font-semibold text-ink">Whisper STT (Calls)</h3>
-          <p class="text-[11.5px] text-muted mt-0.5">Local MLX (<code>start_mlx_stt.sh</code> on :8090), Groq, or OpenAI.</p>
+          <div class="cred-meta">Speech-to-Text</div>
+          <h3 class="text-[17px] font-semibold text-[color:var(--text-hero)]">Whisper STT (Calls)</h3>
+          <p class="cred-caption mt-0.5">Local MLX (<code>./run-ai.sh</code> starts it on :8090), Groq, or OpenAI.</p>
         </div>
-        <button type="button" onclick="detectLocalServices('stt')" class="btn btn-ghost btn-sm shrink-0"><i class="fa-solid fa-microphone-lines text-accent"></i> Use Local</button>
+        <button type="button" onclick="detectLocalServices('stt')" class="btn btn-ghost btn-sm px-3 shrink-0"><i class="fa-solid fa-microphone-lines"></i> Use Local</button>
       </div>
-      <div id="local-stt-box" class="hidden rounded-xl border border-accent/25 bg-accent/5 p-3 space-y-2">
+      <div id="local-stt-box" class="hidden card-raised p-3 space-y-2">
         <div id="local-stt-status" class="text-[12px]"></div>
         <select id="local-stt-picker" onchange="applyLocalSTTSelection(this.value)" class="hg-select text-[12px]"></select>
       </div>
-      <form id="stt-config-form" hx-post="/web/settings/stt" hx-target="#app-main" class="space-y-2.5">
+      <form id="stt-config-form" hx-post="/web/settings/stt" hx-target="#app-main" class="space-y-3">
         <div>
           <label class="caps block mb-1">Base URL</label>
-          <input type="text" name="stt_base_url" value="{{ ai_cfg.stt_base_url }}" placeholder="{{ effective_stt.base_url }}" class="hg-input" />
+          <input type="text" name="stt_base_url" value="{{ ai_cfg.stt_base_url }}" placeholder="{{ effective_stt.base_url }}" class="hg-input cred-proper" />
         </div>
         <div>
           <label class="caps block mb-1">Model</label>
-          <input type="text" name="stt_model" value="{{ ai_cfg.stt_model }}" placeholder="{{ effective_stt.model }}" class="hg-input" />
+          <input type="text" name="stt_model" value="{{ ai_cfg.stt_model }}" placeholder="{{ effective_stt.model }}" class="hg-input cred-proper" />
         </div>
         <div>
           <label class="caps block mb-1">API Key</label>
@@ -376,36 +368,35 @@
         {% if ai_cfg.stt_api_key_encrypted %}
         <label class="inline-flex items-center gap-2 text-[12px] text-muted"><input type="checkbox" name="clear_stt_api_key" value="1" /> Remove saved key</label>
         {% endif %}
-        <div class="flex justify-end pt-1"><button type="submit" class="btn btn-primary btn-sm">Save STT</button></div>
+        <div class="flex justify-end pt-1"><button type="submit" class="btn btn-ghost btn-sm">Save STT</button></div>
       </form>
     </div>
 
-    <!-- LiveKit Calling -->
-    <div class="card p-5 space-y-3 min-w-0">
+    <div class="card p-6 space-y-3 min-w-0">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <span class="caps">WebRTC Voice</span>
-          <h3 class="text-[15.5px] font-semibold text-ink">Calling (LiveKit)</h3>
-          <p class="text-[11.5px] text-muted mt-0.5">Self-hosted Docker (<code>ws://livekit:7880</code>) or LiveKit Cloud.</p>
+          <div class="cred-meta">WebRTC Voice</div>
+          <h3 class="text-[17px] font-semibold text-[color:var(--text-hero)]">Calling (LiveKit)</h3>
+          <p class="cred-caption mt-0.5">Self-hosted Docker (<code>ws://livekit:7880</code>) or LiveKit Cloud.</p>
         </div>
-        <button type="button" onclick="detectLocalServices('webrtc')" class="btn btn-ghost btn-sm shrink-0"><i class="fa-solid fa-tower-broadcast text-accent"></i> Use Local</button>
+        <button type="button" onclick="detectLocalServices('webrtc')" class="btn btn-ghost btn-sm px-3 shrink-0"><i class="fa-solid fa-tower-broadcast"></i> Use Local</button>
       </div>
-      <div id="local-webrtc-box" class="hidden rounded-xl border border-accent/25 bg-accent/5 p-3 space-y-2">
+      <div id="local-webrtc-box" class="hidden card-raised p-3 space-y-2">
         <div id="local-webrtc-status" class="text-[12px]"></div>
         <select id="local-webrtc-picker" onchange="applyLocalWebRTCSelection(this.value)" class="hg-select text-[12px]"></select>
       </div>
-      <form id="calling-config-form" hx-post="/web/settings/calling" hx-target="#app-main" class="space-y-2.5">
+      <form id="calling-config-form" hx-post="/web/settings/calling" hx-target="#app-main" class="space-y-3">
         <div>
           <label class="caps block mb-1">Server URL (Worker)</label>
-          <input type="text" name="livekit_url" value="{{ ai_cfg.livekit_url }}" placeholder="{{ effective_livekit.url }}" class="hg-input" />
+          <input type="text" name="livekit_url" value="{{ ai_cfg.livekit_url }}" placeholder="{{ effective_livekit.url }}" class="hg-input cred-proper" />
         </div>
         <div>
           <label class="caps block mb-1">Public URL (Browser)</label>
-          <input type="text" name="livekit_public_url" value="{{ ai_cfg.livekit_public_url }}" placeholder="{{ effective_livekit.public_url }}" class="hg-input" />
+          <input type="text" name="livekit_public_url" value="{{ ai_cfg.livekit_public_url }}" placeholder="{{ effective_livekit.public_url }}" class="hg-input cred-proper" />
         </div>
         <div>
           <label class="caps block mb-1">API Key</label>
-          <input type="text" name="livekit_api_key" value="{{ ai_cfg.livekit_api_key }}" placeholder="{{ effective_livekit.api_key }}" class="hg-input" />
+          <input type="text" name="livekit_api_key" value="{{ ai_cfg.livekit_api_key }}" placeholder="{{ effective_livekit.api_key }}" class="hg-input cred-proper" />
         </div>
         <div>
           <label class="caps block mb-1">API Secret</label>
@@ -414,7 +405,7 @@
         {% if ai_cfg.livekit_api_secret_encrypted %}
         <label class="inline-flex items-center gap-2 text-[12px] text-muted"><input type="checkbox" name="clear_livekit_api_secret" value="1" /> Remove saved secret</label>
         {% endif %}
-        <div class="flex justify-end pt-1"><button type="submit" class="btn btn-primary btn-sm">Save LiveKit</button></div>
+        <div class="flex justify-end pt-1"><button type="submit" class="btn btn-ghost btn-sm">Save LiveKit</button></div>
       </form>
     </div>
   </div>
@@ -422,25 +413,25 @@
 {% endif %}
 
 <!-- SECTION 4 & 5: CREATIVE STUDIO RESEARCH & GOOGLE WORKSPACE -->
-<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
   {% if ai_enabled %}
   <section class="settings-section lg:col-span-6 space-y-3 min-w-0" data-section="research">
-    <div class="border-b border-line pb-2">
-      <span class="caps text-accent">Section 4 · Content Ideation</span>
-      <h2 class="text-[18px] font-bold text-ink">Creative Studio Research</h2>
-      <p class="text-[12px] text-muted">Daily 07:30 scan of Google News &amp; YouTube to feed <a href="/studio/ideas" hx-boost="true" class="text-accent underline">Content Ideas</a>.</p>
+    <div class="pb-1">
+      <div class="cred-meta">Section 4 · Content Ideation</div>
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Creative Studio Research</h2>
+      <p class="cred-caption">Daily 07:30 scan of Google News &amp; YouTube to feed <a href="/studio/ideas" hx-boost="true" class="text-[color:var(--text-hero)] underline">Content Ideas</a>.</p>
     </div>
 
-    <div class="card p-5 space-y-3 min-w-0">
+    <div class="card p-6 space-y-3 min-w-0">
       <div>
-        <span class="caps">Topics &amp; YouTube API</span>
-        <h3 class="text-[15.5px] font-semibold text-ink">Trend Topics &amp; YouTube Data API v3</h3>
-        <p class="text-[11.5px] text-muted mt-0.5">Leave topics blank to auto-derive from your CMS solutions &amp; CRM services.</p>
+        <div class="cred-meta">Topics &amp; YouTube API</div>
+        <h3 class="text-[17px] font-semibold text-[color:var(--text-hero)]">Trend Topics &amp; YouTube Data API v3</h3>
+        <p class="cred-caption mt-0.5">Leave topics blank to auto-derive from your CMS solutions &amp; CRM services.</p>
       </div>
       <form hx-post="/web/settings/research" hx-target="#app-main" class="space-y-3">
         <div>
           <label class="caps block mb-1">Topics (one per line, max 4)</label>
-          <textarea name="research_topics" rows="3" placeholder="AI chatbot for clinics&#10;WhatsApp automation for shops" class="hg-textarea">{{ ai_cfg.research_topics }}</textarea>
+          <textarea name="research_topics" rows="3" placeholder="AI chatbot for clinics&#10;WhatsApp automation for shops" class="hg-textarea cred-proper">{{ ai_cfg.research_topics }}</textarea>
         </div>
         <div>
           <label class="caps block mb-1">YouTube Data API v3 Key</label>
@@ -449,32 +440,32 @@
         {% if ai_cfg.youtube_api_key_encrypted %}
         <label class="inline-flex items-center gap-2 text-[12px] text-muted"><input type="checkbox" name="clear_youtube_api_key" value="1" /> Remove saved YouTube key</label>
         {% endif %}
-        <div class="flex justify-end"><button type="submit" class="btn btn-primary btn-sm">Save Research</button></div>
+        <div class="flex justify-end"><button type="submit" class="btn btn-ghost btn-sm">Save Research</button></div>
       </form>
     </div>
   </section>
   {% endif %}
 
   <section class="settings-section {{ 'lg:col-span-6' if ai_enabled else 'lg:col-span-12' }} space-y-3 min-w-0" data-section="google">
-    <div class="border-b border-line pb-2">
-      <span class="caps text-accent">Section 5 · External Workspace</span>
-      <h2 class="text-[18px] font-bold text-ink">Google Workspace Integration</h2>
-      <p class="text-[12px] text-muted">Used by AI agents for Calendar invites, Drive docs, and Sheets updates.</p>
+    <div class="pb-1">
+      <div class="cred-meta">Section 5 · External Workspace</div>
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Google Workspace Integration</h2>
+      <p class="cred-caption">Used by AI agents for Calendar invites, Drive docs, and Sheets updates.</p>
     </div>
 
-    <div class="card p-5 space-y-4 min-w-0">
+    <div class="card p-6 space-y-4 min-w-0">
       <div class="flex items-center justify-between gap-2">
         <div>
-          <span class="caps">OAuth2 Credentials</span>
-          <h3 class="text-[15.5px] font-semibold text-ink">Google OAuth2 Credentials</h3>
+          <div class="cred-meta">OAuth2 Credentials</div>
+          <h3 class="text-[17px] font-semibold text-[color:var(--text-hero)]">Google OAuth2 Credentials</h3>
         </div>
-        <span class="pill {% if gstatus.is_connected %}bg-ok/15 text-ok{% else %}bg-subtle text-muted{% endif %}">{{ 'Connected' if gstatus.is_connected else 'Not Connected' }}</span>
+        <span class="cred-chip {% if gstatus.is_connected %}cred-chip--success{% else %}cred-chip--neutral{% endif %}">{{ 'Connected' if gstatus.is_connected else 'Not Connected' }}</span>
       </div>
 
       <form hx-post="/web/settings/google/config" hx-target="#app-main" class="space-y-3">
         <div>
           <label class="caps block mb-1">Google Client ID</label>
-          <input type="text" name="client_id" required placeholder="xxxx.apps.googleusercontent.com" class="hg-input" />
+          <input type="text" name="client_id" required placeholder="xxxx.apps.googleusercontent.com" class="hg-input cred-proper" />
         </div>
         <div>
           <label class="caps block mb-1">Google Client Secret</label>
@@ -487,12 +478,12 @@
           </div>
           <div>
             <label class="caps block mb-1">Calendar ID</label>
-            <input type="text" name="calendar_id" value="{{ gstatus.calendar_id or 'primary' }}" class="hg-input" />
+            <input type="text" name="calendar_id" value="{{ gstatus.calendar_id or 'primary' }}" class="hg-input cred-proper" />
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2 pt-1">
-          <button type="submit" class="btn btn-primary btn-sm">Save Credentials</button>
-          <a href="/web/settings/google/connect" class="btn btn-ghost btn-sm"><i class="fa-brands fa-google text-accent"></i> Connect Google OAuth</a>
+          <button type="submit" class="btn btn-ghost btn-sm">Save Credentials</button>
+          <a href="/web/settings/google/connect" class="btn btn-ghost btn-sm"><i class="fa-brands fa-google"></i> Connect Google OAuth</a>
           <button type="button" onclick="runInlineConnectionTest('google')" class="btn btn-ghost btn-sm">Test Google Connection</button>
         </div>
         <div id="google-test-result"></div>

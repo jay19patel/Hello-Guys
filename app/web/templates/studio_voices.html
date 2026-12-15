@@ -1,58 +1,64 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="flex items-end justify-between gap-4">
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
   <div>
-    <span class="caps">Creative Studio · Chatterbox Voice Cloning</span>
-    <h1 class="text-[26px] font-bold tracking-tight text-ink">My Voices</h1>
-    <p class="text-[13.5px] text-muted mt-0.5">Upload a 10–30 second clean speech sample to clone your voice with Chatterbox (or use Edge TTS automatically when offline).</p>
+    <div class="cred-meta mb-1.5">Creative Studio · Chatterbox Voice Cloning</div>
+    <h1 class="cred-hero-title">My Voices</h1>
+    <p class="cred-body-copy text-muted mt-2">Upload a 10–30 second clean speech sample to clone your voice with Chatterbox (or use Edge TTS automatically when offline).</p>
   </div>
-  <a href="/studio" hx-boost="true" class="btn btn-ghost btn-sm">Back to Studio</a>
+  <a href="/studio" hx-boost="true" class="btn btn-ghost btn-sm shrink-0">Back to Studio</a>
 </div>
 
-<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-  <div class="lg:col-span-5 card p-5 space-y-3">
-    <h2 class="text-[16px] font-semibold text-ink">Add Voice Sample</h2>
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+  <div class="lg:col-span-5 cred-hero-card p-6 sm:p-7 space-y-4">
+    <div>
+      <div class="cred-meta">voice cloning</div>
+      <h2 class="cred-card-title text-[color:var(--text-dark)]">Add Voice Sample</h2>
+    </div>
     <form hx-post="/web/studio/voices" hx-target="#app-main" class="space-y-3">
       <div>
         <label class="caps block mb-1">Voice Name</label>
-        <input type="text" name="name" required placeholder="e.g. Jay (Founder)" class="hg-input" />
+        <input type="text" name="name" required placeholder="e.g. Jay (Founder)" class="hg-input cred-proper" />
       </div>
       <div>
         <label class="caps block mb-1">Audio Recording (10–30 s WAV/MP3/M4A/WEBM)</label>
-        <input type="file" name="file" accept="audio/*" required class="text-[12.5px] w-full" />
+        <input type="file" name="file" accept="audio/*" required class="text-[13px] w-full text-[color:var(--text-dark)]" />
       </div>
-      <label class="inline-flex items-center gap-2 text-[12.5px] text-muted"><input type="checkbox" name="is_default" value="1" checked /> Set as default Studio voice</label>
-      <button type="submit" class="btn btn-primary btn-sm w-full justify-center">Save Voice Sample</button>
+      <label class="inline-flex items-center gap-2 text-[13px] text-[color:var(--text-dark-2)] min-h-[40px]"><input type="checkbox" name="is_default" value="1" checked /> Set as default Studio voice</label>
+      <button type="submit" class="btn btn-primary w-full justify-center">Save Voice Sample</button>
     </form>
   </div>
 
-  <div class="lg:col-span-7 card p-5 space-y-3">
-    <h2 class="text-[16px] font-semibold text-ink">Saved Voices ({{ voices|length }})</h2>
-    <div class="divide-y divide-line">
+  <div class="lg:col-span-7 card p-6 space-y-4">
+    <div>
+      <div class="cred-meta">clones</div>
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Saved Voices ({{ voices|length }})</h2>
+    </div>
+    <div class="cred-list">
       {% for v in voices %}
-      <div class="py-3 flex flex-wrap items-center justify-between gap-3">
-        <div class="min-w-0">
+      <div class="cred-list-row flex-col sm:flex-row sm:items-center items-stretch">
+        <div class="min-w-0 flex-1">
           <div class="flex items-center gap-2">
-            <span class="text-[13.5px] font-semibold text-ink">{{ v.name }}</span>
-            {% if v.is_default %}<span class="pill bg-ok/15 text-ok">Default</span>{% endif %}
+            <span class="text-[14px] font-semibold text-ink cred-proper">{{ v.name }}</span>
+            {% if v.is_default %}<span class="cred-chip cred-chip--success">Default</span>{% endif %}
           </div>
           {% if v.sample_wav_path %}
-          <audio controls class="mt-1.5 h-8" src="/api/v1/studio/voices/{{ v.id }}/file"></audio>
+          <audio controls class="mt-2 h-8 w-full max-w-xs" src="/api/v1/studio/voices/{{ v.id }}/file"></audio>
           {% endif %}
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 shrink-0">
           {% if not v.is_default %}
           <form hx-post="/web/studio/voices/{{ v.id }}/default" hx-target="#app-main">
             <button type="submit" class="btn btn-ghost btn-sm">Set Default</button>
           </form>
           {% endif %}
           <form hx-post="/web/studio/voices/{{ v.id }}/delete" hx-target="#app-main">
-            <button type="submit" class="btn btn-ghost btn-sm text-bad">Delete</button>
+            <button type="submit" class="btn btn-ghost btn-sm">Delete</button>
           </form>
         </div>
       </div>
       {% else %}
-      <p class="py-6 text-center text-[13px] text-muted">No cloned voices yet. Edge neural voices are used automatically.</p>
+      <p class="py-6 text-center text-[13px] text-muted cred-lower">No cloned voices yet. Edge neural voices are used automatically.</p>
       {% endfor %}
     </div>
   </div>
