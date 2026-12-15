@@ -3,7 +3,7 @@
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
 from sse_starlette.sse import EventSourceResponse
 
 from app.core.dependencies import RealtimeHubDep, UnitOfWorkDep
@@ -29,10 +29,15 @@ from app.modules.hello_guy_ai.dependencies import (
     ChatServiceDep,
     MeetingServiceDep,
     SpeechAdapterDep,
+    require_ai_enabled,
 )
 from app.shared.schemas import AckResponse, Page, PageParams
 
-router = APIRouter(prefix="/ai", tags=["AI Chat & Agents"])
+router = APIRouter(
+    prefix="/ai",
+    tags=["AI Chat & Agents"],
+    dependencies=[Depends(require_ai_enabled)],
+)
 
 
 @router.get("/agents", response_model=list[AgentProfileRead], summary="List active AI agents")

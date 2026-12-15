@@ -1,6 +1,11 @@
 """Domain exceptions for hello_guy_ai."""
 
-from app.core.exceptions import ConflictError, NotFoundError, ValidationError
+from app.core.exceptions import (
+    ConflictError,
+    NotFoundError,
+    ServiceUnavailableError,
+    ValidationError,
+)
 
 
 class ThreadNotFoundError(NotFoundError):
@@ -43,3 +48,9 @@ class VoiceProcessingError(ValidationError):
     """Speech-to-text, text-to-speech, or LiveKit configuration/processing failed."""
 
     default_code = "ai.voice_processing_error"
+
+
+class AIDisabledError(ServiceUnavailableError):
+    """AI features are switched off (Manual Mode is active)."""
+
+    default_code = "ai.disabled"

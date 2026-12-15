@@ -462,6 +462,7 @@ class AIConsoleService:
     async def update_settings(
         self,
         *,
+        ai_enabled: bool | None = None,
         default_system_prompt: str | None = None,
         daily_token_limit: int | None = None,
         tts_voice_en: str | None = None,
@@ -481,6 +482,8 @@ class AIConsoleService:
         clear_youtube_api_key: bool = False,
     ) -> AIConfig:
         cfg = await self._ai_configs.get_singleton()
+        if ai_enabled is not None:
+            cfg.ai_enabled = bool(ai_enabled)
         if default_system_prompt is not None:
             cfg.default_system_prompt = default_system_prompt
         if daily_token_limit is not None:

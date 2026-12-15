@@ -5,11 +5,12 @@ from typing import Annotated
 from fastapi import APIRouter, Form, Request, Response
 from fastapi.responses import RedirectResponse
 
-from app.core.dependencies import CipherDep
+from app.core.dependencies import CipherDep, UnitOfWorkDep
 from app.modules.channels.dependencies import ChannelServiceDep
 from app.modules.conversations.router import ConversationsDep
 from app.modules.google_workspace.dependencies import GoogleOAuthDep
 from app.modules.hello_guy_ai.dependencies import AIConsoleDep, ChatServiceDep
+from app.modules.hello_guy_ai.services.ai_mode import build_hub_ai_status
 from app.modules.hello_guy_ai.services.meeting_service import (
     resolve_effective_livekit,
     resolve_effective_stt,
@@ -21,6 +22,20 @@ from app.shared.schemas import PageParams
 from app.web.deps import WebAdminDep, WebSessionDep, redirect_see_other, render_page
 
 router = APIRouter()
+
+
+@router.post("/web/hub/ai-toggle")
+async def web_toggle_ai_mode(
+    request: Request,
+    _session: WebAdminDep,
+    console: AIConsoleDep,
+    enabled: Annotated[str, Form()] = "",
+    return_to: Annotated[str, Form()] = "/",
+) -> Response:
+    next_state = enabled.strip().lower() in ("1", "true", "on", "yes")
+    await console.update_settings(ai_enabled=next_state)
+    safe_target = return_to if return_to.startswith("/") and not return_to.startswith("//") else "/"
+    return redirect_see_other(safe_target, request=request)
 
 
 @router.get("/ai/analytics")
@@ -36,6 +51,8 @@ async def ai_analytics_page(
     page: int = 1,
     page_size: int = 15,
 ) -> Response:
+    if not session.ai_enabled:
+        return redirect_see_other("/", request=request)
     agents = await chat.list_available_agents()
     dash = await console.get_dashboard_details(
         period=period,
@@ -72,6 +89,8 @@ async def ai_meeting_page(
     agent: str = "",
     thread_id: str | None = None,
 ) -> Response:
+    if not session.ai_enabled:
+        return redirect_see_other("/", request=request)
     all_agents = await chat.list_available_agents()
     agents = [a for a in all_agents if a.in_meeting and a.agent_id != "website_assistant"]
     if not agents:
@@ -160,6 +179,8 @@ async def agents_page(
     chat: ChatServiceDep,
     console: AIConsoleDep,
 ) -> Response:
+    if not session.ai_enabled:
+        return redirect_see_other("/", request=request)
     agents = await chat.list_available_agents()
     models = await console.list_llm_models() if session.is_admin else []
     dash = await console.get_dashboard_details(
@@ -188,6 +209,8 @@ async def web_create_agent_thread(
     chat: ChatServiceDep,
     agent_id: Annotated[str, Form()] = "general_assistant",
 ) -> Response:
+    if not session.ai_enabled:
+        return redirect_see_other("/", request=request)
     created = await chat.create_thread(
         agent_id=agent_id, title=f"Chat with {agent_id}", actor=session.principal
     )
@@ -201,6 +224,8 @@ async def web_reset_agent_thread(
     session: WebSessionDep,
     chat: ChatServiceDep,
 ) -> Response:
+    if not session.ai_enabled:
+        return redirect_see_other("/", request=request)
     await chat.reset_thread_runs(thread_id=thread_id, actor=session.principal)
     return redirect_see_other(f"/ai/meeting?thread_id={thread_id}", request=request)
 
@@ -212,6 +237,8 @@ async def web_delete_agent_thread(
     session: WebSessionDep,
     chat: ChatServiceDep,
 ) -> Response:
+    if not session.ai_enabled:
+        return redirect_see_other("/", request=request)
     await chat.delete_thread(thread_id=thread_id, actor=session.principal)
     return redirect_see_other("/ai/meeting", request=request)
 
@@ -481,15 +508,22 @@ async def web_replay_webhook(
 async def settings_page(
     request: Request,
     session: WebAdminDep,
+    uow: UnitOfWorkDep,
     console: AIConsoleDep,
     chat: ChatServiceDep,
     oauth: GoogleOAuthDep,
     cipher: CipherDep,
 ) -> Response:
-    models = await console.list_llm_models()
-    agents = await chat.list_available_agents()
     acct = await oauth.get_status()
     ai_cfg = await console.get_settings()
+    ai_status = await build_hub_ai_status(
+        uow.session,
+        cipher=cipher,
+        redis_client=getattr(request.app.state, "redis", None),
+        probe_services=False,
+    )
+    models = await console.list_llm_models() if session.ai_enabled else []
+    agents = await chat.list_available_agents() if session.ai_enabled else []
     return render_page(
         request,
         "settings.html",
@@ -500,6 +534,7 @@ async def settings_page(
         models=models,
         agents=agents,
         ai_cfg=ai_cfg,
+        ai_status=ai_status,
         voice_choices=VOICE_CHOICES,
         effective_voices=language_voices(ai_cfg),
         effective_stt=resolve_effective_stt(ai_cfg, cipher),
@@ -525,6 +560,8 @@ async def web_save_llm_model(
     api_key: Annotated[str, Form()] = "",
     is_default_chat: Annotated[str, Form()] = "",
 ) -> Response:
+    if not _session.ai_enabled:
+        return redirect_see_other("/settings", request=request)
     await console.register_llm_model(
         name=name,
         kind=kind if kind in ("chat", "embedding", "image") else "chat",
@@ -546,6 +583,8 @@ async def web_save_voices(
     tts_voice_hi: Annotated[str, Form()] = "",
     tts_voice_gu: Annotated[str, Form()] = "",
 ) -> Response:
+    if not _session.ai_enabled:
+        return redirect_see_other("/settings", request=request)
     await console.update_settings(
         tts_voice_en=tts_voice_en,
         tts_voice_hi=tts_voice_hi,
@@ -564,6 +603,8 @@ async def web_save_stt(
     stt_api_key: Annotated[str, Form()] = "",
     clear_stt_api_key: Annotated[str, Form()] = "",
 ) -> Response:
+    if not _session.ai_enabled:
+        return redirect_see_other("/settings", request=request)
     await console.update_settings(
         stt_base_url=stt_base_url,
         stt_model=stt_model,
@@ -584,6 +625,8 @@ async def web_save_calling(
     livekit_api_secret: Annotated[str, Form()] = "",
     clear_livekit_api_secret: Annotated[str, Form()] = "",
 ) -> Response:
+    if not _session.ai_enabled:
+        return redirect_see_other("/settings", request=request)
     await console.update_settings(
         livekit_url=livekit_url,
         livekit_public_url=livekit_public_url,
@@ -603,6 +646,8 @@ async def web_save_research(
     youtube_api_key: Annotated[str, Form()] = "",
     clear_youtube_api_key: Annotated[str, Form()] = "",
 ) -> Response:
+    if not _session.ai_enabled:
+        return redirect_see_other("/settings", request=request)
     await console.update_settings(
         research_topics=research_topics,
         youtube_api_key=youtube_api_key,
@@ -627,6 +672,8 @@ async def web_edit_llm_model(
     is_default: Annotated[str, Form()] = "",
     is_active: Annotated[str, Form()] = "",
 ) -> Response:
+    if not _session.ai_enabled:
+        return redirect_see_other("/settings", request=request)
     await console.update_llm_model(
         model_id,
         name=name or None,
@@ -649,6 +696,8 @@ async def web_set_default_model(
     _session: WebAdminDep,
     console: AIConsoleDep,
 ) -> Response:
+    if not _session.ai_enabled:
+        return redirect_see_other("/settings", request=request)
     await console.set_default_llm_model(model_id)
     return redirect_see_other("/settings", request=request)
 
@@ -660,6 +709,8 @@ async def web_delete_model(
     _session: WebAdminDep,
     console: AIConsoleDep,
 ) -> Response:
+    if not _session.ai_enabled:
+        return redirect_see_other("/settings", request=request)
     await console.delete_llm_model(model_id)
     return redirect_see_other("/settings", request=request)
 
@@ -672,6 +723,8 @@ async def web_assign_agent_model(
     console: AIConsoleDep,
     llm_model_id: Annotated[str, Form()] = "",
 ) -> Response:
+    if not _session.ai_enabled:
+        return redirect_see_other("/settings", request=request)
     parsed_id = int(llm_model_id) if llm_model_id.strip() else None
     await console.assign_agent_model(agent_id=agent_id, llm_model_id=parsed_id)
     return redirect_see_other("/settings", request=request)
@@ -689,6 +742,8 @@ async def web_update_agent_profile(
     llm_model_id: Annotated[str, Form()] = "",
     in_meeting: Annotated[str, Form()] = "",
 ) -> Response:
+    if not _session.ai_enabled:
+        return redirect_see_other("/settings", request=request)
     parsed_id = int(llm_model_id) if llm_model_id.strip() else None
     await console.update_agent_meeting_settings(
         agent_id,

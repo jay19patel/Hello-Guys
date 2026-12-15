@@ -92,6 +92,10 @@ async def run_sync_cms_knowledge(session: AsyncSession) -> str:
         SiteSettingsRepository,
     )
     from app.modules.cms.services.knowledge_sync import CmsKnowledgeSyncService
+    from app.modules.hello_guy_ai.services.ai_mode import is_ai_enabled
+
+    if not await is_ai_enabled(session):
+        return "Skipped CMS knowledge sync (AI mode is OFF)."
 
     syncer = CmsKnowledgeSyncService(
         uow=_BoundSessionUoW(session),
@@ -159,6 +163,10 @@ async def run_studio_research(
     from app.core.security import CipherService
     from app.modules.creative_studio.pipeline import run_research_pipeline
     from app.modules.hello_guy_ai.engine.llm_gateway import LiteLLMGateway
+    from app.modules.hello_guy_ai.services.ai_mode import is_ai_enabled
+
+    if not await is_ai_enabled(session):
+        return "Skipped Creative Studio trend research (AI mode is OFF)."
 
     settings = get_settings()
     cipher = CipherService(settings.field_encryption_key)

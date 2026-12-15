@@ -234,6 +234,7 @@ class TriggerRead(BaseModel):
 class AIConfigUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    ai_enabled: bool | None = None
     default_system_prompt: str | None = None
     daily_token_limit_per_user: int | None = Field(default=None, ge=100)
     tts_voice_en: str | None = None
@@ -257,6 +258,7 @@ class AIConfigRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    ai_enabled: bool = False
     default_system_prompt: str
     daily_token_limit_per_user: int
     retention_days: int

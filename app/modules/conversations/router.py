@@ -13,6 +13,7 @@ from app.modules.conversations.services import ConversationsService
 from app.modules.hello_guy_ai.api.schemas import MessageRead, ThreadRead
 from app.modules.hello_guy_ai.dependencies import ChatServiceDep
 from app.modules.hello_guy_ai.models.ai_models import Thread
+from app.modules.hello_guy_ai.services.ai_mode import is_ai_enabled
 
 router = APIRouter(tags=["Conversations & Inbox"])
 _public_chat_limiter = RateLimiter(scope="public_widget_chat", max_requests=40, window_seconds=3600)
@@ -93,11 +94,15 @@ async def start_public_thread(
     chat: ChatServiceDep,
 ) -> ThreadRead:
     await _public_chat_limiter.enforce(request, cache)
-    await chat.ensure_default_agents()
+    ai_on = await is_ai_enabled(uow.session)
+    if ai_on:
+        await chat.ensure_default_agents()
     thread = Thread(
         agent_id="website_assistant",
         title=payload.title[:200],
         source="public_widget",
+        human_mode=not ai_on,
+        needs_human=not ai_on,
     )
     uow.session.add(thread)
     await uow.commit()
@@ -131,7 +136,8 @@ async def public_send_message(
     thread = await conv.get_website_thread(thread_id)  # 404 for unknown / non-widget threads
 
     settings = await SiteSettingsRepository(uow.session).get_singleton()
-    if thread.human_mode or not settings.chat_ai_replies:
+    ai_on = await is_ai_enabled(uow.session)
+    if not ai_on or thread.human_mode or not settings.chat_ai_replies:
         await conv.queue_visitor_message(thread, payload.content)
         return {"ok": True, "mode": "human_queue", "reply": None}
     # chat.send_message stores the visitor's message itself; adding it here too duplicated it.

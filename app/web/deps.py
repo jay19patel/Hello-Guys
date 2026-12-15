@@ -18,6 +18,7 @@ from app.modules.auth_identity.dependencies import (
     get_current_principal,
 )
 from app.modules.auth_identity.models.user import User
+from app.modules.hello_guy_ai.services.ai_mode import is_ai_enabled
 from app.modules.workspace_ops.dependencies import FollowUpServiceDep, NotificationServiceDep
 from app.shared.schemas import PageParams
 
@@ -87,6 +88,7 @@ class WebSession:
     is_admin: bool
     is_staff: bool
     initials: str
+    ai_enabled: bool = False
     refreshed_tokens: tuple[str, str] | None = None
 
 
@@ -182,6 +184,8 @@ async def get_web_session(
         params=PageParams(page=1, page_size=1),
     )
 
+    ai_enabled = await is_ai_enabled(uow.session)
+
     return WebSession(
         principal=principal,
         user=user,
@@ -190,6 +194,7 @@ async def get_web_session(
         is_admin=principal.role.value == "Admin",
         is_staff=principal.role.value in ("Admin", "Agent"),
         initials=_initials(user.full_name, user.username),
+        ai_enabled=ai_enabled,
         refreshed_tokens=refreshed_tokens,
     )
 
@@ -226,6 +231,7 @@ def render_page(
         "active_module": active_module,
         "page_title": page_title,
         "greeting": get_time_greeting(),
+        "ai_enabled": session.ai_enabled if session is not None else False,
         **context,
     }
     response = templates.TemplateResponse(request, template_name, ctx)

@@ -9,6 +9,7 @@ from app.core.dependencies import (
     CipherDep,
     HttpClientDep,
     RealtimeHubDep,
+    SettingsDep,
     UnitOfWorkDep,
 )
 from app.modules.crm.dependencies import (
@@ -38,6 +39,7 @@ from app.modules.hello_guy_ai.repositories.ai_repository import (
     ThreadRepository,
     TriggerRepository,
 )
+from app.modules.hello_guy_ai.services.ai_mode import ensure_ai_enabled
 from app.modules.hello_guy_ai.services.chat_service import ChatService
 from app.modules.hello_guy_ai.services.console_service import AIConsoleService
 from app.modules.hello_guy_ai.services.meeting_service import (
@@ -173,6 +175,12 @@ def get_meeting_service(
     )
 
 
+async def require_ai_enabled(uow: UnitOfWorkDep, settings: SettingsDep) -> None:
+    """FastAPI dependency blocking AI routes when AI master switch is OFF."""
+    await ensure_ai_enabled(uow.session, settings=settings)
+
+
+AIEnabledDep = Annotated[None, Depends(require_ai_enabled)]
 ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
 AIConsoleDep = Annotated[AIConsoleService, Depends(get_ai_console_service)]
 MeetingServiceDep = Annotated[MeetingService, Depends(get_meeting_service)]

@@ -265,9 +265,11 @@ async def web_create_idea(
 @router.post("/web/studio/ideas/research")
 async def web_research_ideas(
     request: Request,
-    _session: WebSessionDep,
+    session: WebSessionDep,
     studio: StudioDep,
 ) -> Response:
+    if not session.ai_enabled:
+        return redirect_see_other("/studio/ideas", request=request)
     await studio.trigger_research(origin="manual", request=request)
     return redirect_see_other("/studio/ideas", request=request)
 
@@ -441,9 +443,11 @@ async def web_save_asset_script(
 async def web_rewrite_asset(
     request: Request,
     asset_id: int,
-    _session: WebSessionDep,
+    session: WebSessionDep,
     studio: StudioDep,
 ) -> Response:
+    if not session.ai_enabled:
+        return redirect_see_other(f"/studio/{asset_id}", request=request)
     await studio.queue_script(asset_id, request=request)
     return redirect_see_other(f"/studio/{asset_id}", request=request)
 
@@ -474,7 +478,7 @@ async def web_requeue_asset(
 async def web_review_asset(
     request: Request,
     asset_id: int,
-    _session: WebSessionDep,
+    session: WebSessionDep,
     studio: StudioDep,
     decision: str = "",
     feedback: Annotated[str, Form()] = "",
@@ -486,7 +490,7 @@ async def web_review_asset(
         asset_id=asset_id,
         decision=chosen,
         feedback=feedback,
-        requeue_rework=bool(requeue_rework),
+        requeue_rework=bool(requeue_rework) and session.ai_enabled,
         request=request,
     )
     return redirect_see_other(return_to, request=request)

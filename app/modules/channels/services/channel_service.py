@@ -33,6 +33,7 @@ from app.modules.channels.repositories.channel_repository import (
     ChannelMessageRepository,
     PendingAIReplyRepository,
 )
+from app.modules.hello_guy_ai.services.ai_mode import is_ai_enabled
 from app.modules.webhooks_gateway.providers.adapters import NormalizedWebhookEvent
 from app.shared.mixins import utc_now
 
@@ -200,7 +201,12 @@ class ChannelService(BaseService):
         )
 
         # Media, reactions and locations get no AI reply (nothing to answer), as in Django.
-        if account.ai_auto_reply and msg.message_type == "text" and msg.text.strip():
+        if (
+            account.ai_auto_reply
+            and msg.message_type == "text"
+            and msg.text.strip()
+            and await is_ai_enabled(self._uow.session)
+        ):
             draft = (
                 f"Thanks for reaching out on {account.platform}! "
                 f"Our team received: '{msg.text[:120]}'"

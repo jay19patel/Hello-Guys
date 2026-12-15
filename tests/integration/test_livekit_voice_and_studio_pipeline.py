@@ -29,7 +29,9 @@ async def _bootstrap_admin(client: httpx.AsyncClient) -> dict[str, str]:
     login = await client.post(
         "/api/v1/auth/login", json={"username": "studioadmin", "password": PW}
     )
-    return {"Authorization": f"Bearer {login.json()['access_token']}"}
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    await client.patch("/api/v1/ai/console/settings", headers=headers, json={"ai_enabled": True})
+    return headers
 
 
 def _tiny_png_bytes() -> bytes:

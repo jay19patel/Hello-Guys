@@ -110,6 +110,15 @@ async def test_ssr_login_bootstrap_all_pages_and_htmx_mutations(
     assert studio_post.status_code == 200
     assert studio_post.headers["hx-redirect"] == "/studio"
 
+    # Enable AI mode from the Hub switch so AI & LiveKit SSR routes are active below.
+    toggle_resp = await client.post(
+        "/web/hub/ai-toggle",
+        data={"enabled": "1", "return_to": "/"},
+        headers={"HX-Request": "true"},
+    )
+    assert toggle_resp.status_code == 200
+    assert toggle_resp.headers["hx-redirect"] == "/"
+
     # 5. Verify Hub Portal, Core My Day/Overview, and all Module SSR pages render with DB data.
     pages = [
         ("/", "Hello Guy AI"),

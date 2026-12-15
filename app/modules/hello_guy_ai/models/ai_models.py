@@ -27,6 +27,7 @@ class AIConfig(SingletonMixin, TimestampMixin, Base):
 
     __tablename__ = "ai_configs"
 
+    ai_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     default_system_prompt: Mapped[str] = mapped_column(Text, default="", nullable=False)
     daily_token_limit_per_user: Mapped[int] = mapped_column(
         Integer, default=200_000, nullable=False

@@ -21,7 +21,9 @@ async def _login(client: httpx.AsyncClient, username: str) -> dict[str, str]:
 
 async def _admin(client: httpx.AsyncClient) -> dict[str, str]:
     await client.post("/api/v1/auth/register", json={"username": "boss", "password": PW})
-    return await _login(client, "boss")
+    headers = await _login(client, "boss")
+    await client.patch("/api/v1/ai/console/settings", headers=headers, json={"ai_enabled": True})
+    return headers
 
 
 async def _user(
@@ -168,8 +170,8 @@ async def test_ai_daily_quota_and_human_mode(client: httpx.AsyncClient, test_app
     admin = await _admin(client)
     thread = (await client.post("/api/v1/ai/threads", headers=admin, json={})).json()
 
+    await _exec(test_app, update(AIConfig).values(daily_token_limit_per_user=100))
     async with test_app.state.session_factory() as session:
-        session.add(AIConfig(id=1, daily_token_limit_per_user=100))
         session.add(
             Run(
                 thread_id=thread["id"],

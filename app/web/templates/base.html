@@ -121,7 +121,11 @@
           <div class="grid grid-cols-2 gap-1.5 text-[12px] font-medium">
             <a href="/" hx-boost="true" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line bg-subtle text-ink"><i class="fa-solid fa-shapes text-accent"></i> Hub</a>
             <a href="/core/today" hx-boost="true" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line bg-subtle text-ink"><i class="fa-solid fa-cubes text-accent"></i> Core</a>
+            {% if ai_enabled %}
             <a href="/ai/meeting" hx-boost="true" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line bg-subtle text-ink"><i class="fa-solid fa-wand-magic-sparkles text-accent"></i> AI Chat</a>
+            {% else %}
+            <a href="/inbox" hx-boost="true" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line bg-subtle text-ink"><i class="fa-solid fa-inbox text-accent"></i> Inbox</a>
+            {% endif %}
             <a href="/crm" hx-boost="true" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line bg-subtle text-ink"><i class="fa-solid fa-address-book text-ok"></i> CRM</a>
             <a href="/pms" hx-boost="true" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line bg-subtle text-ink"><i class="fa-solid fa-diagram-project text-warn"></i> Projects</a>
             <a href="/cms" hx-boost="true" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-line bg-subtle text-ink"><i class="fa-solid fa-layer-group text-accent"></i> CMS</a>
@@ -170,7 +174,9 @@
         {% elif active_module == 'channels' %}
           <div class="caps px-3 pt-1 pb-1">Omnichannel Inbox</div>
           <a href="/inbox" hx-boost="true" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if active_nav == 'inbox' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}"><i class="fa-solid fa-inbox w-4 text-center shrink-0"></i> Inbox (all channels)</a>
+          {% if ai_enabled %}
           <a href="/channels?tab=approvals" hx-boost="true" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if active_nav == 'channels_approvals' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}"><i class="fa-solid fa-wand-magic-sparkles w-4 text-center shrink-0"></i> AI Approvals</a>
+          {% endif %}
           <a href="/channels?tab=accounts" hx-boost="true" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if active_nav == 'channels_accounts' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}"><i class="fa-solid fa-plug w-4 text-center shrink-0"></i> Channel Accounts</a>
           <div class="caps px-3 pt-4 pb-1">Activity</div>
           <a href="/channels?tab=webhooks" hx-boost="true" class="flex items-center gap-3 h-9 px-3 rounded-lg transition-colors {% if active_nav == 'channels_webhooks' %}bg-accent/10 text-accent font-semibold{% else %}text-muted hover:bg-subtle hover:text-ink{% endif %}"><i class="fa-solid fa-satellite-dish w-4 text-center shrink-0"></i> Webhook Logs</a>
@@ -196,8 +202,10 @@
 
         {% elif active_module == 'settings' %}
           <div class="caps px-3 pt-1 pb-1">System</div>
-          <a href="/settings" hx-boost="true" class="flex items-center gap-3 h-9 px-3 rounded-lg bg-accent/10 text-accent font-semibold"><i class="fa-solid fa-microchip w-4 text-center shrink-0"></i> LLM &amp; Google OAuth</a>
+          <a href="/settings" hx-boost="true" class="flex items-center gap-3 h-9 px-3 rounded-lg bg-accent/10 text-accent font-semibold"><i class="fa-solid fa-microchip w-4 text-center shrink-0"></i> {{ 'LLM & Google OAuth' if ai_enabled else 'Workspace & Google OAuth' }}</a>
+          {% if ai_enabled %}
           <a href="/ai/analytics" hx-boost="true" class="flex items-center gap-3 h-9 px-3 rounded-lg text-muted hover:bg-subtle hover:text-ink"><i class="fa-solid fa-chart-line w-4 text-center shrink-0"></i> AI Analytics</a>
+          {% endif %}
 
         {% else %}
           <!-- Core Sidebar -->
@@ -280,7 +288,9 @@
             <a href="/" hx-boost="true" class="px-2.5 py-1 rounded-lg transition-colors {% if is_hub %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}" title="Workspace Hub"><i class="fa-solid fa-shapes text-[11.5px]"></i> Hub</a>
             <a href="/core/today" hx-boost="true" class="px-2.5 py-1 rounded-lg transition-colors {% if active_module == 'core' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Core</a>
             <a href="/google" hx-boost="true" class="px-2.5 py-1 rounded-lg transition-colors {% if active_module == 'google' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Google</a>
+            {% if ai_enabled %}
             <a href="/ai/meeting" hx-boost="true" class="px-2.5 py-1 rounded-lg transition-colors {% if active_module == 'ai' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">AI</a>
+            {% endif %}
             <a href="/channels" hx-boost="true" class="px-2.5 py-1 rounded-lg transition-colors {% if active_module == 'channels' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Channels</a>
             <a href="/cms" hx-boost="true" class="px-2.5 py-1 rounded-lg transition-colors {% if active_module == 'cms' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">CMS</a>
             <a href="/studio" hx-boost="true" class="px-2.5 py-1 rounded-lg transition-colors {% if active_module == 'studio' %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">Creative Studio</a>
@@ -290,6 +300,7 @@
         </div>
 
         <div class="flex items-center gap-2 shrink-0">
+          {% if ai_enabled %}
           <!-- Global LiveKit Meeting Controls -->
           <button id="hg-live-start" type="button" class="btn btn-ghost btn-sm px-2.5 gap-1.5 text-ink" title="Start persistent LiveKit AI voice meeting">
             <i class="fa-solid fa-headset text-accent text-[12px]"></i>
@@ -301,6 +312,9 @@
             <button id="hg-live-pill-mic" type="button" class="p-1 rounded hover:bg-surface" title="Mute mic"><i class="fa-solid fa-microphone text-[11px]"></i></button>
             <button id="hg-live-pill-end" type="button" class="p-1 rounded text-bad hover:bg-surface" title="End live meeting"><i class="fa-solid fa-phone-slash text-[11px]"></i></button>
           </div>
+          {% else %}
+          <a href="/" hx-boost="true" class="hidden md:inline-flex pill bg-subtle border border-line text-muted text-[11px] hover:text-ink" title="AI &amp; Voice flows are OFF">Manual Mode</a>
+          {% endif %}
 
           <button type="button" onclick="openSearchModal()" class="btn btn-ghost btn-sm px-2.5 gap-2 text-muted hover:text-ink bg-subtle/50">
             <i class="fa-solid fa-magnifying-glass text-[12px]"></i>
@@ -345,7 +359,9 @@
               <a href="/crm?tab=opportunities" hx-boost="true" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-filter w-4 text-ok"></i> New Opportunity</a>
               <a href="/crm?tab=meetings" hx-boost="true" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-calendar-plus w-4 text-accent"></i> Schedule Meeting</a>
               <a href="/pms" hx-boost="true" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-diagram-project w-4 text-accent"></i> New Project</a>
+              {% if ai_enabled %}
               <a href="/ai/meeting" hx-boost="true" class="flex items-center gap-2.5 px-3.5 py-2 hover:bg-subtle text-ink"><i class="fa-solid fa-wand-magic-sparkles w-4 text-accent"></i> New AI Chat</a>
+              {% endif %}
             </div>
           </div>
 
@@ -393,8 +409,12 @@
   </div>
 
   <div id="toast-stack" class="fixed right-4 bottom-4 z-[80] flex flex-col gap-2 max-w-sm"></div>
+  {% if ai_enabled %}
   <script src="https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js"></script>
   <script src="/static/live-meeting.js"></script>
+  {% else %}
+  <script>try { sessionStorage.removeItem('hg_live_meeting_v1'); } catch (_) {}</script>
+  {% endif %}
   <script src="/static/app.js"></script>
 </body>
 </html>

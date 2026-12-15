@@ -89,7 +89,12 @@
       <tbody class="divide-y divide-line text-[13px]">
         {% for s in schedulers %}
         <tr class="hover:bg-subtle/40">
-          <td class="px-4 py-3 font-semibold text-ink">{{ s.name }}</td>
+          <td class="px-4 py-3 font-semibold text-ink">
+            {{ s.name }}
+            {% if s.enabled is defined and not s.enabled %}
+            <span class="pill bg-subtle border border-line text-muted text-[10px] ml-1.5">PAUSED (AI OFF)</span>
+            {% endif %}
+          </td>
           <td class="px-4 py-3 font-mono text-[12px] text-muted">{{ s.cron or s.schedule or 'interval' }}</td>
           <td class="px-4 py-3 text-muted">{{ s.task or s.description or 'worker' }}</td>
         </tr>

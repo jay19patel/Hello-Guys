@@ -47,6 +47,7 @@ from app.modules.hello_guy_ai.repositories.ai_repository import (
     AIConfigRepository,
     LLMModelRepository,
 )
+from app.modules.hello_guy_ai.services.ai_mode import is_ai_enabled
 from app.modules.hello_guy_ai.services.llm_helpers import (
     complete_json_async,
     generate_image_bytes,
@@ -163,6 +164,8 @@ async def run_research_pipeline(
     origin: str = "daily",
 ) -> str:
     """Gather Google News & YouTube trends and persist new ContentIdeas."""
+    if not await is_ai_enabled(session):
+        return "Skipped (AI mode disabled)"
     cfg = await AIConfigRepository(session).get_singleton()
     models = LLMModelRepository(session)
 
@@ -203,6 +206,11 @@ async def run_script_pipeline(
     asset = await session.get(CreativeAsset, asset_id)
     if asset is None:
         return None
+    if not await is_ai_enabled(session):
+        asset.status = "draft"
+        asset.queued_for = ""
+        await session.commit()
+        return asset
     asset.status = "scripting"
     asset.queued_for = ""
     await session.commit()
@@ -289,6 +297,7 @@ async def run_render_pipeline(
     voices = list((await session.execute(select(StudioVoice))).scalars().all())
     tracks = list((await session.execute(select(MusicTrack))).scalars().all())
     ai_cfg = await AIConfigRepository(session).get_singleton()
+    ai_on = await is_ai_enabled(session)
     models = LLMModelRepository(session)
 
     voices_by_id = {v.id: v for v in voices}
@@ -318,7 +327,7 @@ async def run_render_pipeline(
             ai_bg: bytes | None = None
             has_photo = any(img.slot == "photo" for img in images)
             prompt = str((asset.script_json or {}).get("image_prompt") or "")
-            if not has_photo and prompt:
+            if ai_on and not has_photo and prompt:
                 w, h = CreativeAsset.SIZES.get(asset.format, (1080, 1350))
                 size_str = "1024x1792" if h > w else "1792x1024" if w > h else "1024x1024"
                 ai_bg = await generate_image_bytes(
@@ -348,7 +357,7 @@ async def run_render_pipeline(
                 ai_config=ai_cfg,
                 tracks_by_id=tracks_by_id,
                 default_track=default_track,
-                complete_json_fn=_sync_complete_json,
+                complete_json_fn=_sync_complete_json if ai_on else None,
             )
             outputs = {"long": (data, ext)}
             meta = updated_script

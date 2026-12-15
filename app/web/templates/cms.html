@@ -2,13 +2,15 @@
 {% block content %}
 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
   <div class="min-w-0">
-    <span class="caps">Website CMS &amp; AI Knowledge Sync</span>
-    <h1 class="text-[26px] font-bold tracking-tight text-ink">CMS &amp; Knowledge</h1>
-    <p class="text-[13.5px] text-muted mt-0.5">Manage solutions, FAQs, editorial posts, and sync published content to AI RAG.</p>
+    <span class="caps">{{ 'Website CMS & AI Knowledge Sync' if ai_enabled else 'Website CMS' }}</span>
+    <h1 class="text-[26px] font-bold tracking-tight text-ink">{{ 'CMS & Knowledge' if ai_enabled else 'Website CMS' }}</h1>
+    <p class="text-[13.5px] text-muted mt-0.5">{{ 'Manage solutions, FAQs, editorial posts, and sync published content to AI RAG.' if ai_enabled else 'Manage solutions, FAQs, editorial posts, and brand settings.' }}</p>
   </div>
+  {% if ai_enabled %}
   <div class="flex flex-wrap items-center gap-2 shrink-0">
     <button type="button" hx-post="/web/cms/sync-knowledge" hx-target="#app-main" class="btn btn-primary btn-sm"><i class="fa-solid fa-arrows-rotate"></i> Sync Knowledge Base</button>
   </div>
+  {% endif %}
 </div>
 
 <!-- Tab Navigation -->

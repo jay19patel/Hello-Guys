@@ -4,7 +4,7 @@
   <div class="min-w-0">
     <span class="caps">Omnichannel Support · Live Visitor &amp; Social Chats</span>
     <h1 class="text-[26px] font-bold tracking-tight text-ink">Unified Inbox</h1>
-    <p class="text-[13.5px] text-muted mt-0.5">Handle website widget visitors, WhatsApp/Instagram contacts, and AI-to-human handoffs.</p>
+    <p class="text-[13.5px] text-muted mt-0.5">{{ 'Handle website widget visitors, WhatsApp/Instagram contacts, and AI-to-human handoffs.' if ai_enabled else 'Handle website widget visitors and WhatsApp/Instagram contacts manually.' }}</p>
   </div>
   <a href="/channels" hx-boost="true" class="btn btn-ghost btn-sm shrink-0">Channel Settings →</a>
 </div>
@@ -40,7 +40,7 @@
         <div class="text-[14.5px] font-semibold text-ink truncate">{{ selected.display_name or selected.title or selected.id }}</div>
         <div class="text-[11.5px] text-muted truncate">{{ selected.platform or 'Web Chat' }}</div>
       </div>
-      {% if not sel_is_contact %}
+      {% if not sel_is_contact and ai_enabled %}
       <div class="flex items-center gap-2 shrink-0">
         <button type="button" hx-post="/web/inbox/handoff/{{ sel_id }}?action=take" hx-target="#app-main" class="btn btn-ghost btn-sm">Take Over</button>
         <button type="button" hx-post="/web/inbox/handoff/{{ sel_id }}?action=release" hx-target="#app-main" class="btn btn-ghost btn-sm">Release to AI</button>

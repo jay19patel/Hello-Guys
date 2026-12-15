@@ -5,7 +5,7 @@
   <div class="min-w-0">
     <span class="caps">Creative Studio · Content Packs, Videos &amp; Posters</span>
     <h1 class="text-[26px] font-bold tracking-tight text-ink">Creative Studio</h1>
-    <p class="text-[13.5px] text-muted mt-0.5">Write a brief or approve researched ideas -> AI writes scripts -> HyperFrames &amp; Remotion render packs, videos, and carousels.</p>
+    <p class="text-[13.5px] text-muted mt-0.5">{{ 'Write a brief or approve researched ideas -> AI writes scripts -> HyperFrames & Remotion render packs, videos, and carousels.' if ai_enabled else 'Write your own scripts & upload images -> HyperFrames & Remotion render packs, videos, and carousels manually.' }}</p>
   </div>
   <div class="inline-flex flex-wrap items-center gap-1 bg-subtle border border-line rounded-xl p-1 text-[12.5px] shrink-0">
     {% for k, lbl in [('everything','Everything'), ('ideas','Ideas (' ~ (ideas|length) ~ ')'), ('review','Assets (' ~ (assets|length) ~ ')'), ('skills','Skills (' ~ (skills|length) ~ ')')] %}
@@ -45,7 +45,9 @@
         <span class="caps">Make New Asset</span>
         <h2 class="text-[16px] font-semibold text-ink">Studio Brief &amp; Producer</h2>
       </div>
+      {% if ai_enabled %}
       <a href="/studio/ideas" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-wand-magic-sparkles text-accent"></i> Research Ideas</a>
+      {% endif %}
     </div>
     <form hx-post="/web/studio/assets/create" hx-target="#app-main" class="space-y-3.5">
       <div>
@@ -111,9 +113,13 @@
         <textarea name="brief" rows="2" placeholder="What it is about, who it is for, key points, and call to action…" class="hg-textarea"></textarea>
       </div>
       <div class="flex flex-wrap items-center justify-between gap-2">
+        {% if ai_enabled %}
         <label class="inline-flex items-center gap-2 text-[12px] text-muted cursor-pointer">
           <input type="checkbox" name="auto_script" value="1" checked /> Generate full AI script in background
         </label>
+        {% else %}
+        <span class="text-[12px] text-muted">Manual mode · edit script after creating draft</span>
+        {% endif %}
         <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-clapperboard"></i> Create Asset</button>
       </div>
     </form>

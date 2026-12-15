@@ -4,10 +4,11 @@
   <div class="min-w-0">
     <span class="caps">Channels · WhatsApp, Instagram &amp; Webhooks</span>
     <h1 class="text-[26px] font-bold tracking-tight text-ink">Channels &amp; Webhooks</h1>
-    <p class="text-[13.5px] text-muted mt-0.5">Connect external messaging gateways, review AI reply drafts, and replay inbound webhooks.</p>
+    <p class="text-[13.5px] text-muted mt-0.5">{{ 'Connect external messaging gateways, review AI reply drafts, and replay inbound webhooks.' if ai_enabled else 'Connect external messaging gateways and replay inbound webhooks (Manual Mode).' }}</p>
   </div>
   <div class="inline-flex items-center gap-1 bg-subtle border border-line rounded-xl p-1 text-[12.5px] shrink-0">
-    {% for k, lbl in [('accounts','Accounts (' ~ (accounts|length) ~ ')'), ('approvals','Approvals (' ~ (approvals|length) ~ ')'), ('webhooks','Webhook Logs (' ~ (logs|length) ~ ')')] %}
+    {% set ch_tabs = [('accounts','Accounts (' ~ (accounts|length) ~ ')'), ('approvals','Approvals (' ~ (approvals|length) ~ ')'), ('webhooks','Webhook Logs (' ~ (logs|length) ~ ')')] if ai_enabled else [('accounts','Accounts (' ~ (accounts|length) ~ ')'), ('webhooks','Webhook Logs (' ~ (logs|length) ~ ')')] %}
+    {% for k, lbl in ch_tabs %}
     <a href="/channels?tab={{ k }}" hx-boost="true" class="px-3 py-1.5 rounded-lg transition-colors {% if tab == k %}bg-surface text-ink shadow-soft font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
     {% endfor %}
   </div>

@@ -13,9 +13,11 @@
     {% if asset.error %}<p class="text-[12.5px] text-bad mt-1">{{ asset.error }}</p>{% endif %}
   </div>
   <div class="flex flex-wrap items-center gap-2 shrink-0">
+    {% if ai_enabled %}
     <form hx-post="/web/studio/assets/{{ asset.id }}/rewrite" hx-target="#app-main">
       <button type="submit" {% if asset.busy %}disabled{% endif %} class="btn btn-ghost btn-sm"><i class="fa-solid fa-wand-magic-sparkles"></i> Rewrite Script</button>
     </form>
+    {% endif %}
     <form hx-post="/web/studio/assets/{{ asset.id }}/render" hx-target="#app-main">
       <button type="submit" {% if asset.busy %}disabled{% endif %} class="btn btn-primary btn-sm"><i class="fa-solid fa-play"></i> Render Now</button>
     </form>
@@ -87,7 +89,7 @@
     </form>
     <form hx-post="/web/studio/assets/{{ asset.id }}/review?decision=rework" hx-target="#app-main" class="flex items-center gap-2">
       <input type="hidden" name="return_to" value="/studio/{{ asset.id }}" />
-      <input type="hidden" name="requeue_rework" value="1" />
+      {% if ai_enabled %}<input type="hidden" name="requeue_rework" value="1" />{% endif %}
       <input type="text" name="feedback" required placeholder="Notes for rework…" class="hg-input py-1 text-[12.5px] w-56" />
       <button type="submit" class="btn btn-ghost btn-sm">Request Rework</button>
     </form>

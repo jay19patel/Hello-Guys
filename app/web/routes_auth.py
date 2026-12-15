@@ -9,7 +9,7 @@ from fastapi import APIRouter, Form, Request, Response
 from fastapi.responses import RedirectResponse
 
 from app.core.cache import safe_bump_namespace_version
-from app.core.dependencies import CacheDep
+from app.core.dependencies import CacheDep, CipherDep, UnitOfWorkDep
 from app.core.exceptions import AppError
 from app.core.permissions import UserRole
 from app.modules.auth_identity.api.schemas import UserCreate
@@ -20,6 +20,7 @@ from app.modules.crm.dependencies import (
     MeetingServiceDep,
 )
 from app.modules.google_workspace.dependencies import GoogleOAuthDep
+from app.modules.hello_guy_ai.services.ai_mode import build_hub_ai_status
 from app.modules.workspace_ops.dependencies import (
     AuditJobServiceDep,
     BriefServiceDep,
@@ -207,13 +208,15 @@ async def logout_submit(request: Request, auth: AuthServiceDep) -> Response:
 async def hub_portal_page(
     request: Request,
     session: WebSessionDep,
+    uow: UnitOfWorkDep,
+    cipher: CipherDep,
     portal_svc: PortalServiceDep,
     crm_analytics: CrmAnalyticsDep,
     customers_svc: CustomerServiceDep,
     meetings_svc: MeetingServiceDep,
     google_oauth: GoogleOAuthDep,
 ) -> Response:
-    """Workspace Hub (Launchpad + Glowing AI Orb + Upcoming Schedule + Recent Customers)."""
+    """Workspace Hub (Launchpad + AI Mode Switch/Status + Upcoming Schedule + Recent Customers)."""
     modules = await portal_svc.get_overview(session.principal)
     wm = modules.get("workspace_metrics", {})
     crm_stats = enrich_crm_summary(await crm_analytics.get_summary())
@@ -222,12 +225,20 @@ async def hub_portal_page(
         query="", params=PageParams(page=1, page_size=4)
     )
     upcoming_meets = await meetings_svc.list_meetings(params=PageParams(page=1, page_size=4))
+    ai_status = await build_hub_ai_status(
+        uow.session,
+        cipher=cipher,
+        redis_client=getattr(request.app.state, "redis", None),
+        probe_services=False,
+    )
 
     attention = {
         "overdue_followups": int(wm.get("overdue_followups", 0) or 0),
         "today_followups": int(wm.get("due_today_followups", 0) or 0),
         "waiting_chats": int(wm.get("waiting_chats", 0) or 0),
-        "pending_approvals": int(wm.get("pending_ai_replies", 0) or 0),
+        "pending_approvals": (
+            int(wm.get("pending_ai_replies", 0) or 0) if session.ai_enabled else 0
+        ),
         "meetings_today": int(wm.get("meetings_today", 0) or 0),
     }
 
@@ -239,6 +250,7 @@ async def hub_portal_page(
         active_module="hub",
         page_title="Apps",
         attention=attention,
+        ai_status=ai_status,
         google_connected=bool(g_acct.refresh_token_encrypted),
         crm_count=int(crm_stats.get("total_opportunities", 0) or 0),
         recent_customers=recent_cust.items,

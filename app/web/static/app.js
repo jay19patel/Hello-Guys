@@ -1361,6 +1361,40 @@
     };
   };
 
+  window.refreshHubAiStatus = async function () {
+    const panel = document.getElementById("hub-ai-status-panel");
+    if (!panel) return;
+    try {
+      const resp = await fetch("/api/v1/ai/console/system-status?probe=true", {
+        credentials: "same-origin",
+      });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const comps = data.components || {};
+      const badgeCls = {
+        online: "pill shrink-0 text-[10px] bg-ok/15 text-ok",
+        offline: "pill shrink-0 text-[10px] bg-bad/15 text-bad",
+        needs_config: "pill shrink-0 text-[10px] bg-warn/15 text-warn",
+        configured: "pill shrink-0 text-[10px] bg-accent-soft text-accent",
+        off: "pill shrink-0 text-[10px] bg-subtle text-muted",
+      };
+      Object.entries(comps).forEach(([key, info]) => {
+        const card = panel.querySelector(`[data-ai-comp="${key}"]`);
+        if (!card || !info) return;
+        const pill = card.querySelector("[data-comp-pill]");
+        const detail = card.querySelector("[data-comp-detail]");
+        if (pill) {
+          const st = String(info.status || "configured");
+          pill.className = badgeCls[st] || badgeCls.configured;
+          pill.textContent = st.replace(/_/g, " ").toUpperCase();
+        }
+        if (detail && info.detail) {
+          detail.textContent = String(info.detail);
+        }
+      });
+    } catch (_) {}
+  };
+
   function restoreSettingsTab() {
     if (!document.querySelector("[data-settings-tab]")) return;
     try {
@@ -1376,6 +1410,10 @@
     initCharts();
     startNotificationsSse();
     restoreSettingsTab();
+    window.refreshHubAiStatus();
   });
-  document.addEventListener("htmx:afterSwap", restoreSettingsTab);
+  document.addEventListener("htmx:afterSwap", () => {
+    restoreSettingsTab();
+    window.refreshHubAiStatus();
+  });
 })();

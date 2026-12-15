@@ -16,6 +16,7 @@ async def _setup_admin_and_google(client: httpx.AsyncClient) -> dict[str, str]:
         json={"username": "aiadmin", "password": "StrongPassword!123"},
     )
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    await client.patch("/api/v1/ai/console/settings", headers=headers, json={"ai_enabled": True})
 
     await client.put(
         "/api/v1/google/config",

@@ -77,6 +77,7 @@ async def test_webhooks_gateway_channels_approvals_inbox_and_studio(
     client: httpx.AsyncClient,
 ) -> None:
     headers = await _admin_headers(client)
+    await client.patch("/api/v1/ai/console/settings", headers=headers, json={"ai_enabled": True})
 
     # 1. Configure channel global secret & WhatsApp account with AI approval queue enabled.
     await client.put(

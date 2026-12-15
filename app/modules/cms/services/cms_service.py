@@ -35,6 +35,7 @@ from app.modules.cms.repositories.cms_repository import (
     SiteSettingsRepository,
 )
 from app.modules.cms.services.knowledge_sync import KnowledgeSyncPort
+from app.modules.hello_guy_ai.services.ai_mode import ensure_ai_enabled, is_ai_enabled
 from app.shared.schemas import Page, PageParams
 from app.shared.text_utils import salted_ip_hash, slugify
 
@@ -238,7 +239,8 @@ class CmsStudioService(BaseService):
 
     async def _after_mutation(self) -> None:
         await self._cache.bump_namespace_version(PublicCmsService.CACHE_NS)
-        await self._kb_sync.sync_company_knowledge()
+        if await is_ai_enabled(self._uow.session):
+            await self._kb_sync.sync_company_knowledge()
 
     async def update_site_settings(self, updates: dict[str, object]) -> SiteSettings:
         settings = await self._site.get_singleton()
@@ -308,6 +310,7 @@ class CmsStudioService(BaseService):
         self._uow.session.add(proj)
         await self._uow.commit()
         await self._after_mutation()
+        await self._uow.session.refresh(proj, attribute_names=["sections"])
         return proj
 
     async def add_project_section(
@@ -397,4 +400,5 @@ class CmsStudioService(BaseService):
         return list(items)
 
     async def sync_knowledge_now(self) -> int:
+        await ensure_ai_enabled(self._uow.session)
         return await self._kb_sync.sync_company_knowledge()

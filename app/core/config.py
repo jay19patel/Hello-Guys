@@ -49,6 +49,7 @@ class AppSettings(BaseSettings):
     max_upload_bytes: int = Field(default=25 * 1024 * 1024, ge=1024)
 
     # Voice, STT & LiveKit Calling (overridden by AIConfig in DB)
+    ai_mode: Literal["auto", "on", "off"] = "auto"
     livekit_url: str = "ws://livekit:7880"
     livekit_public_url: str = "ws://127.0.0.1:7880"
     livekit_api_key: str = "devkey"

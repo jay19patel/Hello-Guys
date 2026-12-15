@@ -74,6 +74,7 @@ from app.modules.hello_guy_ai.repositories.ai_repository import (
     RunRepository,
     ThreadRepository,
 )
+from app.modules.hello_guy_ai.services.ai_mode import resolve_ai_enabled
 from app.modules.hello_guy_ai.services.chat_service import ChatService
 from app.modules.hello_guy_ai.services.meeting_service import (
     MeetingService,
@@ -563,6 +564,9 @@ async def entrypoint(ctx: JobContext) -> None:
 
         async with AsyncSession(engine, expire_on_commit=False) as db_session:
             cfg = await AIConfigRepository(db_session).get_singleton()
+            if not resolve_ai_enabled(cfg, settings):
+                logger.info("livekit_ai_disabled", room=ctx.room.name)
+                return
             stt_cfg = resolve_effective_stt(cfg, cipher, settings)
             voices = language_voices(cfg, settings)
 

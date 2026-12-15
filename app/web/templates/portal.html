@@ -3,15 +3,92 @@
 <!-- Top Header -->
 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
   <div class="min-w-0">
+    {% if ai_enabled %}
     <span class="pill bg-accent-soft text-accent mb-2"><i class="fa-solid fa-sparkles text-[10px]"></i> Hello Guy AI Workspace</span>
+    {% else %}
+    <span class="pill bg-subtle border border-line text-muted mb-2"><i class="fa-solid fa-hand text-[10px]"></i> Hello Guy Workspace · Manual Mode</span>
+    {% endif %}
     <h1 class="text-[26px] sm:text-[30px] font-bold tracking-tight text-ink">Good to see you, {{ session.user.full_name or session.user.username }}</h1>
-    <p class="text-[13.5px] text-muted mt-1">Unified SaaS Launchpad across Core Ops, CRM, Projects, CMS, Multi-Agent AI Chat, and Creative Studio.</p>
+    <p class="text-[13.5px] text-muted mt-1">
+      {% if ai_enabled %}
+      Unified SaaS Launchpad across Core Ops, CRM, Projects, CMS, Multi-Agent AI Chat, and Creative Studio.
+      {% else %}
+      Unified Manual SaaS Launchpad across Core Ops, CRM, Projects, CMS, Unified Inbox, Channels, and Google Workspace.
+      {% endif %}
+    </p>
   </div>
   <div class="flex flex-wrap items-center gap-2 shrink-0">
+    {% if session.is_admin %}
+      {% if not ai_status.mode_locked %}
+      <form method="post" action="/web/hub/ai-toggle" hx-post="/web/hub/ai-toggle" hx-target="#app-main" class="m-0">
+        <input type="hidden" name="enabled" value="{{ '0' if ai_enabled else '1' }}" />
+        <input type="hidden" name="return_to" value="/" />
+        {% if ai_enabled %}
+        <button type="submit" class="btn btn-ghost btn-sm text-bad border border-bad/30" title="Switch OFF all AI, Voice, LiveKit, and automated AI flows"><i class="fa-solid fa-power-off"></i> Turn AI OFF (Manual)</button>
+        {% else %}
+        <button type="submit" class="btn btn-primary btn-sm" title="Enable AI Agents, LiveKit Voice, TTS/STT, and AI flows"><i class="fa-solid fa-power-off"></i> Turn AI ON</button>
+        {% endif %}
+      </form>
+      {% else %}
+      <span class="pill bg-subtle border border-line text-muted">AI_MODE={{ ai_status.mode_locked|upper }}</span>
+      {% endif %}
+    {% else %}
+      <span class="pill {% if ai_enabled %}bg-ok/15 text-ok{% else %}bg-subtle border border-line text-muted{% endif %}">{{ ai_status.mode_label }}</span>
+    {% endif %}
+
+    {% if ai_enabled %}
     <a href="/ai/analytics" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-chart-line text-accent"></i> AI Telemetry</a>
     <a href="/ai/meeting" hx-boost="true" class="btn btn-primary btn-sm"><i class="fa-solid fa-comments"></i> Open AI Chat</a>
+    {% else %}
+    <a href="/inbox" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-inbox text-accent"></i> Unified Inbox</a>
+    {% if session.is_admin %}<a href="/settings" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-sliders"></i> Settings</a>{% endif %}
+    {% endif %}
   </div>
 </div>
+
+<!-- Hub AI & Voice Status Panel -->
+{% if ai_enabled %}
+<div id="hub-ai-status-panel" class="card p-4 space-y-3" data-ai-status-probe="1">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-2 min-w-0">
+      <span class="w-2.5 h-2.5 rounded-full bg-ok animate-pulse shrink-0"></span>
+      <span class="caps text-ink">AI &amp; Voice Systems Status</span>
+      <span class="pill bg-ok/15 text-ok text-[10.5px]">AI ON</span>
+    </div>
+    <button type="button" onclick="refreshHubAiStatus()" class="btn btn-ghost btn-sm text-[12px]"><i class="fa-solid fa-arrows-rotate text-accent"></i> Refresh Live Status</button>
+  </div>
+  <div id="hub-ai-status-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+    {% for key in ['ai', 'voice', 'tts', 'stt', 'agents'] %}
+    {% set comp = ai_status.components[key] %}
+    <div class="rounded-xl border border-line bg-subtle/40 p-3 min-w-0" data-ai-comp="{{ key }}">
+      <div class="flex items-center justify-between gap-1.5">
+        <span class="text-[12px] font-semibold text-ink truncate">{{ comp.label }}</span>
+        <span data-comp-pill class="pill shrink-0 text-[10px] {% if comp.status == 'online' %}bg-ok/15 text-ok{% elif comp.status == 'offline' %}bg-bad/15 text-bad{% elif comp.status == 'needs_config' %}bg-warn/15 text-warn{% else %}bg-accent-soft text-accent{% endif %}">{{ comp.status|replace('_', ' ')|upper }}</span>
+      </div>
+      <div data-comp-detail class="text-[11.5px] text-muted mt-1 break-words">{{ comp.detail }}</div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% else %}
+<div class="card p-4 bg-subtle/40 border-dashed space-y-2.5">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-2 min-w-0">
+      <span class="w-2.5 h-2.5 rounded-full bg-muted shrink-0"></span>
+      <span class="text-[13.5px] font-semibold text-ink">AI, Agents &amp; related flows are OFF</span>
+      <span class="pill bg-surface border border-line text-muted text-[10.5px]">Manual Mode</span>
+    </div>
+    <span class="text-[11.5px] text-muted">No API keys, LiveKit, or local models required</span>
+  </div>
+  <p class="text-[12px] text-muted">{{ ai_status.summary }}</p>
+  <div class="flex flex-wrap gap-2">
+    {% for key in ['ai', 'voice', 'tts', 'stt', 'agents'] %}
+    {% set comp = ai_status.components[key] %}
+    <span class="pill bg-surface border border-line text-muted text-[11px]"><i class="fa-solid fa-circle-minus text-[9px] mr-1 opacity-60"></i>{{ comp.label }}: OFF</span>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
 
 <!-- Needs Attention Strip -->
 {% if attention.overdue_followups or attention.today_followups or attention.waiting_chats or attention.meetings_today %}
@@ -27,8 +104,9 @@
 </div>
 {% endif %}
 
-<!-- Hero Bento Row: AI Orb Assistant + Spotlight Upcoming + Onboarding Clients -->
+<!-- Hero Bento Row: Assistant / Manual Hub + Spotlight Upcoming + Onboarding Clients -->
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+  {% if ai_enabled %}
   <!-- Glowing AI Assistant Orb Card -->
   <div class="lg:col-span-5 card p-6 flex flex-col justify-between gap-5 relative overflow-hidden">
     <div class="flex flex-col items-center text-center pt-2">
@@ -48,6 +126,27 @@
     </form>
     <div id="inline-ai-reply" class="hidden rounded-xl border border-line bg-subtle/60 p-3.5 text-[13px]"></div>
   </div>
+  {% else %}
+  <!-- Manual Workspace Command Card (AI OFF) -->
+  <div class="lg:col-span-5 card p-6 flex flex-col justify-between gap-5 relative overflow-hidden">
+    <div class="space-y-2 pt-1">
+      <div class="w-11 h-11 rounded-2xl bg-accent-soft text-accent grid place-items-center text-lg"><i class="fa-solid fa-cubes"></i></div>
+      <div class="text-[19px] font-bold tracking-tight text-ink">Welcome back, {{ (session.user.full_name or session.user.username).split(' ')[0] }}</div>
+      <p class="text-[13px] text-muted leading-relaxed">Running in <strong>100% Manual Mode</strong>. Manage leads, follow-ups, projects, website content, and customer inbox directly.</p>
+      <div class="grid grid-cols-2 gap-2 pt-2">
+        <a href="/core/today" hx-boost="true" class="btn btn-ghost btn-sm justify-start"><i class="fa-solid fa-sun text-warn"></i> My Day</a>
+        <a href="/inbox" hx-boost="true" class="btn btn-ghost btn-sm justify-start"><i class="fa-solid fa-inbox text-accent"></i> Unified Inbox</a>
+        <a href="/crm?tab=customers" hx-boost="true" class="btn btn-ghost btn-sm justify-start"><i class="fa-regular fa-user text-ok"></i> Customers</a>
+        <a href="/follow-ups" hx-boost="true" class="btn btn-ghost btn-sm justify-start"><i class="fa-regular fa-square-check text-accent"></i> Follow-ups</a>
+      </div>
+    </div>
+
+    <button type="button" onclick="openSearchModal()" class="bg-subtle/70 border border-line hover:border-accent/50 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors">
+      <span class="flex items-center gap-2 text-[13px] text-muted"><i class="fa-solid fa-magnifying-glass"></i> Search customers, deals, tasks, CMS…</span>
+      <kbd class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface border border-line text-muted">⌘K</kbd>
+    </button>
+  </div>
+  {% endif %}
 
   <!-- Spotlight: Future Events & Meetings -->
   <div class="lg:col-span-4 card p-5 flex flex-col gap-4 min-w-0">
@@ -140,6 +239,7 @@
         <div class="text-[12px] text-muted mt-0.5 line-clamp-2">Kanban milestones, delivery Gantt chart, health tracking.</div>
       </div>
     </a>
+    {% if ai_enabled %}
     <a href="/agents" hx-boost="true" class="card lift p-4 flex items-start gap-3.5 min-w-0">
       <div class="w-10 h-10 rounded-xl bg-violet-500/15 text-violet-600 grid place-items-center shrink-0"><i class="fa-solid fa-robot"></i></div>
       <div class="min-w-0">
@@ -147,18 +247,19 @@
         <div class="text-[12px] text-muted mt-0.5 line-clamp-2">Default multi-agent chat, live runs telemetry, optional voice mode.</div>
       </div>
     </a>
+    {% endif %}
     <a href="/studio" hx-boost="true" class="card lift p-4 flex items-start gap-3.5 min-w-0">
       <div class="w-10 h-10 rounded-xl bg-fuchsia-500/15 text-fuchsia-600 grid place-items-center shrink-0"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
       <div class="min-w-0">
         <div class="text-[14px] font-semibold text-ink truncate">Creative Studio</div>
-        <div class="text-[12px] text-muted mt-0.5 line-clamp-2">Content ideas, scripts, video/image/PDF assets &amp; approvals.</div>
+        <div class="text-[12px] text-muted mt-0.5 line-clamp-2">{{ 'Content ideas, scripts, video/image/PDF assets & approvals.' if ai_enabled else 'Manual scripts, content packs, carousels & media assets.' }}</div>
       </div>
     </a>
     <a href="/cms" hx-boost="true" class="card lift p-4 flex items-start gap-3.5 min-w-0">
       <div class="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-600 grid place-items-center shrink-0"><i class="fa-solid fa-globe"></i></div>
       <div class="min-w-0">
         <div class="text-[14px] font-semibold text-ink truncate">Website CMS</div>
-        <div class="text-[12px] text-muted mt-0.5 line-clamp-2">Solutions, FAQs, case studies, posts &amp; AI knowledge sync.</div>
+        <div class="text-[12px] text-muted mt-0.5 line-clamp-2">{{ 'Solutions, FAQs, case studies, posts & AI knowledge sync.' if ai_enabled else 'Solutions, FAQs, case studies & editorial blog posts.' }}</div>
       </div>
     </a>
     <a href="/channels" hx-boost="true" class="card lift p-4 flex items-start gap-3.5 min-w-0">

@@ -54,6 +54,7 @@ from app.modules.creative_studio.render import (
 from app.modules.creative_studio.research import resolve_research_topics
 from app.modules.creative_studio.script import builtin_skill, clean_script, normalized
 from app.modules.hello_guy_ai.models.ai_models import AIConfig
+from app.modules.hello_guy_ai.services.ai_mode import ensure_ai_enabled, is_ai_enabled
 from app.modules.hello_guy_ai.services.voice_service import VOICE_CHOICES
 
 KIND_LABELS: dict[str, str] = {
@@ -184,6 +185,8 @@ class CreativeStudioService:
         idea.status = "approved"
         idea.reviewed_by_id = actor_id
         idea.reviewed_at = datetime.now(UTC)
+        if queue_script_job and not await is_ai_enabled(self._session):
+            queue_script_job = False
 
         asset = CreativeAsset(
             title=chosen_title,
@@ -220,6 +223,7 @@ class CreativeStudioService:
         self, *, origin: str = "manual", request: Request | None = None
     ) -> str:
         """Enqueue trend research on arq or run in background."""
+        await ensure_ai_enabled(self._session)
         if await enqueue_studio_job("studio_research_task", origin):
             return "queued"
         if request is not None and hasattr(request.app.state, "session_factory"):
@@ -265,6 +269,8 @@ class CreativeStudioService:
         resolved_brief = brief.strip() or (
             str((script or {}).get("hook") or "").strip() if script else ""
         )
+        if auto_script and not await is_ai_enabled(self._session):
+            auto_script = False
         asset = CreativeAsset(
             title=title.strip()[:220],
             brief=resolved_brief,
@@ -421,6 +427,7 @@ class CreativeStudioService:
         return asset
 
     async def dispatch_script(self, asset_id: int, *, request: Request | None = None) -> None:
+        await ensure_ai_enabled(self._session)
         if await enqueue_studio_job("studio_script_task", asset_id):
             return
         if request is not None and hasattr(request.app.state, "session_factory"):

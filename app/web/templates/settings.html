@@ -4,14 +4,53 @@
   <div class="min-w-0">
     <span class="caps">Workspace Configuration · Organized by Module</span>
     <h1 class="text-[26px] font-bold tracking-tight text-ink">Settings</h1>
-    <p class="text-[13.5px] text-muted mt-0.5">Manage AI models, team agents, live voice/LiveKit calling, Studio trend research, and Google Workspace in clear sections.</p>
+    <p class="text-[13.5px] text-muted mt-0.5">
+      {% if ai_enabled %}
+      Manage AI models, team agents, live voice/LiveKit calling, Studio trend research, and Google Workspace in clear sections.
+      {% else %}
+      AI Mode is OFF (Manual Mode). Manage Google Workspace or turn AI Mode ON below to configure local or online/cloud AI URLs.
+      {% endif %}
+    </p>
   </div>
+  {% if ai_enabled %}
   <div class="flex flex-wrap items-center gap-2 shrink-0">
     <button type="button" onclick="detectLocalServices('all')" class="btn btn-ghost btn-sm"><i class="fa-solid fa-radar text-accent"></i> Scan Local System</button>
     <a href="/ai/analytics" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-chart-line"></i> View AI Telemetry</a>
   </div>
+  {% endif %}
 </div>
 
+<!-- MASTER AI SWITCH CARD -->
+<div class="card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 {% if not ai_enabled %}bg-subtle/40 border-dashed{% endif %}">
+  <div class="min-w-0 space-y-1">
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="caps text-accent">Master Workspace Switch</span>
+      <span class="pill {% if ai_enabled %}bg-ok/15 text-ok{% else %}bg-surface border border-line text-muted{% endif %}">{{ ai_status.mode_label }}</span>
+    </div>
+    <h2 class="text-[17px] font-bold text-ink">AI, Voice (LiveKit), TTS/STT &amp; Agents</h2>
+    <p class="text-[12.5px] text-muted">{{ ai_status.summary }}</p>
+    {% if ai_enabled %}
+    <p class="text-[11.5px] text-muted">Tip: To switch from local services (<code>./run-ai.sh</code>) to online/cloud providers (OpenAI, Groq, LiveKit Cloud), just update the URL &amp; API key in Sections 1 &amp; 3.</p>
+    {% endif %}
+  </div>
+  <div class="shrink-0">
+    {% if not ai_status.mode_locked %}
+    <form method="post" action="/web/hub/ai-toggle" hx-post="/web/hub/ai-toggle" hx-target="#app-main" class="m-0">
+      <input type="hidden" name="enabled" value="{{ '0' if ai_enabled else '1' }}" />
+      <input type="hidden" name="return_to" value="/settings" />
+      {% if ai_enabled %}
+      <button type="submit" class="btn btn-ghost btn-sm text-bad border border-bad/30"><i class="fa-solid fa-power-off"></i> Turn AI OFF (Manual Mode)</button>
+      {% else %}
+      <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-power-off"></i> Turn AI ON</button>
+      {% endif %}
+    </form>
+    {% else %}
+    <span class="pill bg-subtle border border-line text-muted">Locked by AI_MODE={{ ai_status.mode_locked }}</span>
+    {% endif %}
+  </div>
+</div>
+
+{% if ai_enabled %}
 <!-- Section Filter Bar -->
 <div class="card p-2.5 flex flex-wrap items-center gap-2">
   <button type="button" data-settings-tab="all" onclick="filterSettingsTab('all', this)" class="btn btn-primary btn-sm">All Sections</button>
@@ -380,9 +419,11 @@
     </div>
   </div>
 </section>
+{% endif %}
 
 <!-- SECTION 4 & 5: CREATIVE STUDIO RESEARCH & GOOGLE WORKSPACE -->
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+  {% if ai_enabled %}
   <section class="settings-section lg:col-span-6 space-y-3 min-w-0" data-section="research">
     <div class="border-b border-line pb-2">
       <span class="caps text-accent">Section 4 · Content Ideation</span>
@@ -412,8 +453,9 @@
       </form>
     </div>
   </section>
+  {% endif %}
 
-  <section class="settings-section lg:col-span-6 space-y-3 min-w-0" data-section="google">
+  <section class="settings-section {{ 'lg:col-span-6' if ai_enabled else 'lg:col-span-12' }} space-y-3 min-w-0" data-section="google">
     <div class="border-b border-line pb-2">
       <span class="caps text-accent">Section 5 · External Workspace</span>
       <h2 class="text-[18px] font-bold text-ink">Google Workspace Integration</h2>

@@ -15,7 +15,9 @@ async def _admin_headers(client: httpx.AsyncClient) -> dict[str, str]:
         "/api/v1/auth/login",
         json={"username": "cmsadmin", "password": "StrongPassword!123"},
     )
-    return {"Authorization": f"Bearer {login.json()['access_token']}"}
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    await client.patch("/api/v1/ai/console/settings", headers=headers, json={"ai_enabled": True})
+    return headers
 
 
 @respx.mock

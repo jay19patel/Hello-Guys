@@ -473,9 +473,11 @@ async def web_save_cms_settings(
 @router.post("/web/cms/sync-knowledge")
 async def web_sync_cms_kb(
     request: Request,
-    _session: WebSessionDep,
+    session: WebSessionDep,
     studio: CmsStudioDep,
 ) -> Response:
+    if not session.ai_enabled:
+        return redirect_see_other("/cms?tab=solutions", request=request)
     await studio.sync_knowledge_now()
     return redirect_see_other("/cms?tab=solutions", request=request)
 

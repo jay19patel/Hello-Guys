@@ -141,13 +141,18 @@ class AuditJobService(BaseService):
         }
 
     async def list_schedulers(self) -> list[dict[str, Any]]:
+        from app.modules.hello_guy_ai.services.ai_mode import is_ai_enabled
+
+        ai_on = await is_ai_enabled(self._uow.session)
         latest_map = await self._jobs.latest_by_job_name()
         rows: list[dict[str, Any]] = []
         for entry in _SCHEDULER_CATALOG:
             last = latest_map.get(entry["key"])
+            is_ai_job = entry["key"] in ("sync_cms_knowledge", "studio_research_task")
             rows.append(
                 {
                     **entry,
+                    "enabled": ai_on if is_ai_job else True,
                     "last_status": last.status if last else None,
                     "last_run_at": last.started_at if last else None,
                     "last_duration_ms": last.duration_ms if last else None,
