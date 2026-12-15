@@ -1,5 +1,7 @@
 """Omnichannel messaging, Auto-DM comment matching, and AI auto-reply approval service."""
 
+from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import uuid4
 
 import structlog
@@ -33,6 +35,16 @@ from app.modules.channels.repositories.channel_repository import (
     ChannelMessageRepository,
     PendingAIReplyRepository,
 )
+from app.modules.channels.services.meta_inspector import (
+    InstagramMediaPage,
+    InstagramProfileData,
+    MetaChannelInspector,
+    TokenVerifyResult,
+)
+from app.modules.channels.services.overview_service import (
+    assemble_overview_payload,
+    normalize_days,
+)
 from app.modules.hello_guy_ai.services.ai_mode import is_ai_enabled
 from app.modules.webhooks_gateway.providers.adapters import NormalizedWebhookEvent
 from app.shared.mixins import utc_now
@@ -42,6 +54,18 @@ _log = structlog.get_logger(__name__)
 _STATUS_RANK = {"sent": 1, "delivered": 2, "read": 3, "failed": 3}
 # Platform text limits: Instagram/Messenger 1000 chars, WhatsApp and Telegram 4096.
 _MAX_TEXT = {"whatsapp": 4096, "telegram": 4096}
+_STALE_TOKEN_AGE = timedelta(hours=12)
+
+
+def _normalize_platform(platform: str) -> str:
+    clean = platform.lower().strip()
+    return "facebook" if clean == "messenger" else clean
+
+
+def _parse_keywords(raw: list[str] | str) -> list[str]:
+    if isinstance(raw, list):
+        return [str(k).strip() for k in raw if str(k).strip()]
+    return [part.strip() for part in str(raw or "").split(",") if part.strip()]
 
 
 class ChannelService(BaseService):
@@ -60,6 +84,7 @@ class ChannelService(BaseService):
         senders: dict[str, ChannelSender],
         cipher: CipherService,
         realtime: RealtimeHub,
+        inspector: MetaChannelInspector | None = None,
     ) -> None:
         self._uow = uow
         self._configs = configs
@@ -71,6 +96,7 @@ class ChannelService(BaseService):
         self._senders = senders
         self._cipher = cipher
         self._realtime = realtime
+        self._inspector = inspector
 
     async def get_global_config(self) -> ChannelGlobalConfig:
         cfg = await self._configs.get_singleton()
@@ -111,7 +137,7 @@ class ChannelService(BaseService):
         agent_id: str = "website_assistant",
     ) -> ChannelAccount:
         acct = ChannelAccount(
-            platform=platform.lower().strip(),
+            platform=_normalize_platform(platform),
             name=name.strip(),
             external_account_id=external_account_id.strip(),
             access_token_encrypted=(
@@ -272,7 +298,13 @@ class ChannelService(BaseService):
         # One Auto-DM per user per post, however many times they comment.
         trigger_id = f"autodm:{account.id}:{event.media_id}:{event.external_user_id}"
         if not await self._autorules.record_log_once(
-            rule_id=rule.id, external_trigger_id=trigger_id, status="sent"
+            rule_id=rule.id,
+            external_trigger_id=trigger_id,
+            status="sent",
+            account_id=account.id,
+            contact_id=contact.id,
+            media_id=event.media_id,
+            comment_text=event.text,
         ):
             return
         try:
@@ -283,6 +315,19 @@ class ChannelService(BaseService):
                 comment_id=event.external_event_id,
                 commit=False,
             )
+            if (
+                rule.public_reply
+                and account.platform == "instagram"
+                and self._inspector is not None
+            ):
+                token, _ = self._decrypt_token_safe(account)
+                cfg = await self._configs.get_singleton()
+                await self._inspector.post_instagram_public_reply(
+                    access_token=token,
+                    graph_version=cfg.graph_api_version,
+                    comment_id=event.external_event_id,
+                    message=rule.public_reply,
+                )
         except AppError as exc:
             await self._autorules.release_log(trigger_id)  # let the user's next comment retry
             _log.warning("autorule_dm_delivery_failed", rule_id=rule.id, error=str(exc))
@@ -419,3 +464,288 @@ class ChannelService(BaseService):
 
     async def list_autorules(self) -> list[AutoReplyRule]:
         return list(await self._autorules.list(limit=100))
+
+    def _decrypt_token_safe(self, account: ChannelAccount) -> tuple[str, str]:
+        """Decrypt account access token without crashing detail pages on rotated keys."""
+        if not account.access_token_encrypted:
+            return "", ""
+        try:
+            return self._cipher.decrypt(account.access_token_encrypted), ""
+        except ValidationError:
+            return (
+                "",
+                "Saved access token cannot be decrypted. Save a fresh token in Edit Credentials.",
+            )
+
+    async def get_account(self, account_id: int) -> ChannelAccount:
+        """Fetch one ChannelAccount by ID or raise ChannelAccountNotFoundError."""
+        acct = await self._accounts.get_by_id(account_id)
+        if acct is None:
+            raise ChannelAccountNotFoundError(f"ChannelAccount {account_id} not found.")
+        return acct
+
+    async def list_account_summaries(self) -> dict[int, dict[str, int]]:
+        """Return per-account contact and message counts for /channels?tab=accounts."""
+        return await self._accounts.get_all_account_counts()
+
+    async def get_overview_dashboard(self, *, days: int = 30) -> dict[str, Any]:
+        """Build unified channel KPIs, daily/account charts, awaiting queue, and takeaways."""
+        from datetime import time
+
+        clean_days = normalize_days(days)
+        now = datetime.now(UTC)
+        today = now.date()
+        first_day = today - timedelta(days=clean_days - 1)
+        start = datetime.combine(first_day, time.min, tzinfo=UTC)
+        prev_start = start - timedelta(days=clean_days)
+
+        accounts = list(await self._accounts.list(limit=100))
+        window_rows = await self._messages.list_window_rows(prev_start)
+        non_comment_rows = await self._messages.list_recent_non_comment_rows(limit=2500)
+        directory_rows = await self._contacts.list_directory_with_counts(limit=500)
+        recent_rows = await self._messages.list_recent_global(limit=12)
+        new_cur = await self._contacts.count_created_between(start, now + timedelta(seconds=1))
+        new_prev = await self._contacts.count_created_between(prev_start, start)
+        dm_cur = await self._autorules.count_logs_by_status_between(
+            start, now + timedelta(seconds=1)
+        )
+        dm_prev = await self._autorules.count_logs_by_status_between(prev_start, start)
+        pending = list(await self._pending.list(limit=100))
+        pending_count = sum(1 for p in pending if p.status == "pending")
+
+        return assemble_overview_payload(
+            days=clean_days,
+            accounts=accounts,
+            window_rows=window_rows,
+            non_comment_rows=non_comment_rows,
+            directory_rows=directory_rows,
+            recent_rows=recent_rows,
+            new_contacts_cur=new_cur,
+            new_contacts_prev=new_prev,
+            dm_cur=dm_cur,
+            dm_prev=dm_prev,
+            pending_approvals_count=pending_count,
+        )
+
+    async def _refresh_if_stale(self, account: ChannelAccount, graph_version: str) -> None:
+        """Refresh Meta token inspection metadata if unchecked or older than 12 hours."""
+        if self._inspector is None or not account.is_active or account.platform == "telegram":
+            return
+        token, _ = self._decrypt_token_safe(account)
+        if not token:
+            return
+        checked_at = account.token_checked_at
+        if checked_at is not None:
+            aware = (
+                checked_at.replace(tzinfo=UTC)
+                if checked_at.tzinfo is None
+                else checked_at.astimezone(UTC)
+            )
+            if aware > datetime.now(UTC) - _STALE_TOKEN_AGE:
+                return
+        await self._inspector.refresh_meta_token(account, token, graph_version)
+
+    async def verify_account_connection(self, account_id: int) -> TokenVerifyResult:
+        """Live-verify an account token & ID against Meta Graph or Telegram Bot API."""
+        account = await self.get_account(account_id)
+        if self._inspector is None:
+            raise ChannelDeliveryError("Verification client is unavailable.")
+        cfg = await self._configs.get_singleton()
+        token, decrypt_err = self._decrypt_token_safe(account)
+        if decrypt_err:
+            account.token_is_valid = False
+            account.token_error = decrypt_err
+            account.token_checked_at = utc_now()
+            await self._uow.commit()
+            return TokenVerifyResult(level="error", message=decrypt_err)
+
+        result = await self._inspector.verify_connection(account, token, cfg.graph_api_version)
+        await self._uow.commit()
+        return result
+
+    async def update_account(
+        self,
+        account_id: int,
+        *,
+        name: str | None = None,
+        external_account_id: str | None = None,
+        access_token: str | None = None,
+        verify_token: str | None = None,
+        webhook_secret: str | None = None,
+        is_active: bool | None = None,
+        ai_auto_reply: bool | None = None,
+        ai_require_approval: bool | None = None,
+    ) -> ChannelAccount:
+        """Update channel credentials or settings while preserving blank secrets."""
+        account = await self.get_account(account_id)
+        if name is not None and name.strip():
+            account.name = name.strip()
+        if external_account_id is not None and external_account_id.strip():
+            account.external_account_id = external_account_id.strip()
+        if access_token is not None and access_token.strip():
+            account.access_token_encrypted = self._cipher.encrypt(access_token.strip())
+            account.token_is_valid = None
+            account.token_checked_at = None
+            account.token_error = ""
+        if verify_token is not None:
+            account.verify_token = verify_token.strip()
+        if webhook_secret is not None and webhook_secret.strip():
+            account.webhook_secret_encrypted = self._cipher.encrypt(webhook_secret.strip())
+        if is_active is not None:
+            account.is_active = is_active
+        if ai_auto_reply is not None:
+            account.ai_auto_reply = ai_auto_reply
+        if ai_require_approval is not None:
+            account.ai_require_approval = ai_require_approval
+        await self._uow.commit()
+        return account
+
+    async def update_ai_settings(
+        self,
+        account_id: int,
+        *,
+        ai_auto_reply: bool,
+        ai_require_approval: bool,
+    ) -> ChannelAccount:
+        """Toggle AI auto-reply & human approval switches for an account."""
+        account = await self.get_account(account_id)
+        account.ai_auto_reply = ai_auto_reply
+        account.ai_require_approval = ai_require_approval
+        await self._uow.commit()
+        return account
+
+    async def delete_or_deactivate_account(
+        self, account_id: int, *, force: bool = False
+    ) -> str:
+        """Deactivate an active account with history unless forced/already paused."""
+        account = await self.get_account(account_id)
+        if not force and account.is_active:
+            stats = await self._accounts.get_summary_counts(account_id)
+            if stats["total_messages"] > 0 or stats["total_contacts"] > 0:
+                account.is_active = False
+                await self._uow.commit()
+                return "deactivated"
+        await self._accounts.delete(account)
+        await self._uow.commit()
+        return "deleted"
+
+    async def upsert_autorule(
+        self,
+        *,
+        account_id: int,
+        media_id: str,
+        reply_text: str,
+        keywords: list[str] | str = "",
+        public_reply: str = "",
+        is_active: bool = True,
+        name: str = "",
+    ) -> AutoReplyRule:
+        """Create or update an account default or per-post Instagram Auto-DM rule."""
+        account = await self.get_account(account_id)
+        clean_media = media_id.strip()
+        parsed_kw = _parse_keywords(keywords)
+        existing = await self._autorules.get_for_account_media(account_id, clean_media)
+        if existing is not None:
+            existing.reply_text = reply_text.strip()
+            existing.keywords_json = parsed_kw
+            existing.public_reply = public_reply.strip()[:300]
+            existing.is_active = is_active
+            if name.strip():
+                existing.name = name.strip()
+            await self._uow.commit()
+            return existing
+
+        rule = AutoReplyRule(
+            account_id=account.id,
+            name=name.strip() or (f"Post {clean_media}" if clean_media else "Default Auto-DM"),
+            media_id=clean_media,
+            keywords_json=parsed_kw,
+            reply_text=reply_text.strip(),
+            public_reply=public_reply.strip()[:300],
+            is_active=is_active,
+        )
+        await self._autorules.add(rule)
+        await self._uow.commit()
+        return rule
+
+    async def remove_autorule(self, account_id: int, media_id: str) -> bool:
+        """Delete a post-specific Auto-DM rule so it falls back to the default rule."""
+        await self.get_account(account_id)
+        rule = await self._autorules.get_for_account_media(account_id, media_id.strip())
+        if rule is None:
+            return False
+        await self._autorules.delete(rule)
+        await self._uow.commit()
+        return True
+
+    async def get_account_detail(self, account_id: int, *, after: str = "") -> dict[str, Any]:
+        """Assemble statistics, contacts, messages, token state, and Instagram media/rules."""
+        account = await self.get_account(account_id)
+        cfg = await self._configs.get_singleton()
+        await self._refresh_if_stale(account, cfg.graph_api_version)
+
+        stats = await self._accounts.get_summary_counts(account_id)
+        contacts = await self._contacts.list_for_account_with_counts(account_id, limit=25)
+        messages = await self._messages.list_recent_for_account(account_id, limit=25)
+
+        detail: dict[str, Any] = {
+            "account": account,
+            "global_config": cfg,
+            "stats": stats,
+            "contacts": [{"contact": c, "msg_count": cnt} for c, cnt in contacts],
+            "messages": [{"message": m, "contact": c} for m, c in messages],
+            "profile": None,
+            "profile_error": "",
+            "media": [],
+            "next_cursor": "",
+            "media_error": "",
+            "default_rule": None,
+            "rules_by_media": {},
+            "dm_sent_by_media": {},
+            "autologs": [],
+        }
+
+        if account.platform == "instagram":
+            rules = list(await self._autorules.list_for_account(account_id))
+            rules_by_media = {r.media_id: r for r in rules}
+            detail["rules_by_media"] = rules_by_media
+            detail["default_rule"] = rules_by_media.get("")
+            detail["dm_sent_by_media"] = await self._autorules.sent_counts_by_media(account_id)
+
+            token, decrypt_err = self._decrypt_token_safe(account)
+            profile: InstagramProfileData | None = None
+            profile_err = decrypt_err
+            media_page = InstagramMediaPage()
+            media_err = decrypt_err
+
+            if not decrypt_err and self._inspector is not None:
+                profile, profile_err = await self._inspector.fetch_instagram_profile(
+                    account, token, cfg.graph_api_version
+                )
+                media_page, media_err = await self._inspector.fetch_instagram_media(
+                    account, token, cfg.graph_api_version, after=after, limit=24
+                )
+
+            permalinks = {item.id: item.permalink for item in media_page.items}
+            raw_logs = await self._autorules.list_logs_for_account(account_id, limit=25)
+            autologs = [
+                {
+                    "log": log,
+                    "contact": contact,
+                    "permalink": permalinks.get(log.media_id, ""),
+                }
+                for log, contact in raw_logs
+            ]
+            detail.update(
+                {
+                    "profile": profile,
+                    "profile_error": profile_err,
+                    "media": media_page.items,
+                    "next_cursor": media_page.next_cursor,
+                    "media_error": media_err,
+                    "autologs": autologs,
+                }
+            )
+
+        await self._uow.commit()
+        return detail

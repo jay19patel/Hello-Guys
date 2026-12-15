@@ -41,6 +41,7 @@ class WebhookNormalizedDomainEvent(DomainEvent):
 _SENSITIVE_HEADER_WORDS = ("secret", "authorization", "cookie", "signature", "token", "api-key")
 
 SecretLookupFn = Callable[[str, str], Awaitable[tuple[str, str]]]
+VerifyTokensLookupFn = Callable[[str, str], Awaitable[list[str]]]
 SignatureFailureFn = Callable[[str], Awaitable[None]]
 
 
@@ -57,6 +58,7 @@ class WebhookGatewayService(BaseService):
         cipher: CipherService,
         adapters: dict[str, WebhookProviderAdapter] | None = None,
         secret_lookup: SecretLookupFn | None = None,
+        verify_tokens_lookup: VerifyTokensLookupFn | None = None,
         on_signature_failure: SignatureFailureFn | None = None,
         require_signature: bool = False,
     ) -> None:
@@ -67,6 +69,7 @@ class WebhookGatewayService(BaseService):
         self._cipher = cipher
         self._adapters = adapters or default_webhook_adapters()
         self._secret_lookup = secret_lookup
+        self._verify_tokens_lookup = verify_tokens_lookup
         self._on_signature_failure = on_signature_failure
         # Production must never accept unsigned events: forged ones would trigger real replies.
         self._require_signature = require_signature
@@ -81,13 +84,18 @@ class WebhookGatewayService(BaseService):
         self, *, provider: str, account_ref: str, query_params: Mapping[str, str]
     ) -> str:
         adapter = self.get_adapter(provider)
-        verify_token = ""
-        if self._secret_lookup is not None:
+        candidates: list[str] = []
+        if self._verify_tokens_lookup is not None:
+            candidates.extend(await self._verify_tokens_lookup(provider, account_ref))
+        elif self._secret_lookup is not None:
             verify_token, _secret = await self._secret_lookup(provider, account_ref)
-        challenge = adapter.verify_challenge(query_params, verify_token)
-        if challenge is None:
-            raise WebhookSignatureError("Webhook challenge verification failed.")
-        return challenge
+            if verify_token:
+                candidates.append(verify_token)
+        for token in candidates:
+            challenge = adapter.verify_challenge(query_params, token)
+            if challenge is not None:
+                return challenge
+        raise WebhookSignatureError("Webhook challenge verification failed.")
 
     async def ingest(
         self,

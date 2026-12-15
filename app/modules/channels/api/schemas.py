@@ -5,6 +5,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.modules.channels.services.meta_inspector import (
+    InstagramMediaItem,
+    InstagramProfileData,
+)
+
 
 class ChannelGlobalConfigUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -46,7 +51,52 @@ class ChannelAccountRead(BaseModel):
     ai_auto_reply: bool
     ai_require_approval: bool
     agent_id: str
+    token_type: str = ""
+    token_is_valid: bool | None = None
+    token_expires_at: datetime | None = None
+    token_checked_at: datetime | None = None
+    token_error: str = ""
+    token_health: str = Field(default="missing")
     created_at: datetime
+
+
+class ChannelAccountUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(default=None, min_length=1, max_length=140)
+    external_account_id: str | None = Field(default=None, min_length=1, max_length=160)
+    access_token: str | None = None
+    verify_token: str | None = None
+    webhook_secret: str | None = None
+    is_active: bool | None = None
+    ai_auto_reply: bool | None = None
+    ai_require_approval: bool | None = None
+
+
+class ChannelAccountStatsRead(BaseModel):
+    total_messages: int
+    incoming_messages: int
+    outgoing_messages: int
+    comment_messages: int
+    total_contacts: int
+    pending_approvals: int
+    active_autorules: int
+    autodm_sent: int
+
+
+class ChannelAccountDetailRead(BaseModel):
+    account: ChannelAccountRead
+    stats: ChannelAccountStatsRead
+
+
+class TokenVerifyResponse(BaseModel):
+    level: Literal["ok", "warn", "error"]
+    message: str
+    account: ChannelAccountRead
+
+
+class ChannelAccountDeleteResponse(BaseModel):
+    outcome: Literal["deleted", "deactivated"]
+    account_id: int
 
 
 class ChannelContactRead(BaseModel):
@@ -105,6 +155,8 @@ class AutoReplyRuleCreate(BaseModel):
     media_id: str = ""
     keywords: list[str] = Field(default_factory=list)
     reply_text: str = Field(min_length=1)
+    public_reply: str = Field(default="", max_length=300)
+    is_active: bool = True
 
 
 class AutoReplyRuleRead(BaseModel):
@@ -115,4 +167,14 @@ class AutoReplyRuleRead(BaseModel):
     media_id: str
     keywords_json: list[str]
     reply_text: str
+    public_reply: str = ""
     is_active: bool
+
+
+class InstagramAccountSnapshotRead(BaseModel):
+    profile: InstagramProfileData | None = None
+    profile_error: str = ""
+    media: list[InstagramMediaItem] = Field(default_factory=list)
+    media_error: str = ""
+    next_cursor: str = ""
+    rules: list[AutoReplyRuleRead] = Field(default_factory=list)

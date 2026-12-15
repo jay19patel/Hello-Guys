@@ -4,58 +4,465 @@
   <div class="min-w-0">
     <div class="cred-meta mb-1.5">Channels · WhatsApp, Instagram &amp; Webhooks</div>
     <h1 class="cred-hero-title">Channels &amp; Webhooks</h1>
-    <p class="cred-body-copy text-muted mt-2">{{ 'Connect external messaging gateways, review AI reply drafts, and replay inbound webhooks.' if ai_enabled else 'Connect external messaging gateways and replay inbound webhooks (Manual Mode).' }}</p>
+    <p class="cred-body-copy text-muted mt-2">{{ 'Track channel volume, unanswered messages, connected accounts, AI reply approvals, and webhook logs.' if ai_enabled else 'Track channel volume, unanswered messages, connected accounts, and inbound webhooks (Manual Mode).' }}</p>
   </div>
-  <div class="inline-flex items-center gap-1 bg-surface rounded-2xl p-1.5 text-[13px] shrink-0 cred-lower" style="border: 1px solid var(--border-dark);">
-    {% set ch_tabs = [('accounts','Accounts (' ~ (accounts|length) ~ ')'), ('approvals','Approvals (' ~ (approvals|length) ~ ')'), ('webhooks','Webhook Logs (' ~ (logs|length) ~ ')')] if ai_enabled else [('accounts','Accounts (' ~ (accounts|length) ~ ')'), ('webhooks','Webhook Logs (' ~ (logs|length) ~ ')')] %}
+  <div class="inline-flex items-center gap-1 bg-surface rounded-2xl p-1.5 text-[13px] shrink-0 overflow-x-auto" style="border: 1px solid var(--border-dark);">
+    {% set ch_tabs = [('overview','Overview'), ('accounts','Accounts (' ~ (accounts|length) ~ ')'), ('approvals','Approvals (' ~ (approvals|length) ~ ')'), ('webhooks','Webhook Logs (' ~ (logs|length) ~ ')')] if ai_enabled else [('overview','Overview'), ('accounts','Accounts (' ~ (accounts|length) ~ ')'), ('webhooks','Webhook Logs (' ~ (logs|length) ~ ')')] %}
     {% for k, lbl in ch_tabs %}
-    <a href="/channels?tab={{ k }}" hx-boost="true" class="px-3.5 min-h-[40px] inline-flex items-center rounded-xl transition-colors {% if tab == k %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
+    <a href="/channels?tab={{ k }}" hx-boost="true" class="px-3.5 min-h-[40px] inline-flex items-center rounded-xl transition-colors whitespace-nowrap {% if tab == k %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
     {% endfor %}
   </div>
 </div>
 
-{% if tab == 'accounts' %}
-<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-  <!-- White Focus Card: Connect Channel Account (Primary Action) -->
-  <div class="lg:col-span-5 cred-hero-card p-6 sm:p-7 min-w-0 space-y-4">
-    <div>
-      <div class="cred-meta">messaging gateway</div>
-      <h2 class="cred-card-title text-[color:var(--text-dark)]">Connect Channel Account</h2>
+{% if tab == 'overview' %}
+
+<!-- Urgency Focus Card + Date Range -->
+<section class="cred-hero-card p-6 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+  <div class="min-w-0 space-y-2">
+    <div class="flex items-center gap-2 flex-wrap">
+      <span class="cred-meta">omnichannel pulse</span>
+      {% if overview.awaiting_count > 0 %}
+      <span class="cred-chip cred-chip--danger">{{ overview.awaiting_count }} awaiting reply</span>
+      {% else %}
+      <span class="cred-chip cred-chip--success">0 waiting</span>
+      {% endif %}
+      {% if overview.token_alerts %}
+      <a href="/channels?tab=accounts" hx-boost="true" class="cred-chip cred-chip--warn">{{ overview.token_alerts|length }} token alert(s)</a>
+      {% endif %}
+      {% if ai_enabled and overview.pending_approvals_count > 0 %}
+      <a href="/channels?tab=approvals" hx-boost="true" class="cred-chip cred-chip--accent">{{ overview.pending_approvals_count }} AI drafts waiting</a>
+      {% endif %}
     </div>
-    <form hx-post="/web/channels/accounts" hx-target="#app-main" class="space-y-3">
-      <select name="platform" class="hg-select">
-        <option value="whatsapp">WhatsApp Cloud API</option>
-        <option value="instagram">Instagram DM</option>
-        <option value="telegram">Telegram Bot</option>
-        <option value="messenger">Facebook Messenger</option>
-      </select>
-      <input type="text" name="name" required placeholder="Display Name *" class="hg-input cred-proper" />
-      <input type="text" name="external_account_id" required placeholder="Phone Number ID / Account ID *" class="hg-input cred-proper" />
-      <input type="password" name="access_token" placeholder="Access Token" class="hg-input" />
-      <input type="password" name="webhook_secret" placeholder="Webhook Secret" class="hg-input" />
-      <button type="submit" class="btn btn-primary w-full justify-center">Connect Channel</button>
-    </form>
+    <h2 class="text-[20px] leading-[26px] font-bold text-[color:var(--text-dark)]">
+      {% if overview.awaiting_count > 0 %}
+        {{ overview.awaiting_count }} customer conversation{{ 's' if overview.awaiting_count != 1 else '' }} waiting for a reply
+      {% else %}
+        All customer messages are answered
+      {% endif %}
+    </h2>
+    <p class="cred-caption">
+      {{ overview.first_day.strftime('%d %b') }} – {{ overview.today.strftime('%d %b %Y') }} ·
+      {% if overview.awaiting_count > 0 %}
+        Oldest unanswered message has been waiting <strong>{{ overview.awaiting_replies[0].wait_label }}</strong>.
+      {% else %}
+        Real-time messages across WhatsApp, Instagram, Messenger, and Telegram appear below.
+      {% endif %}
+    </p>
   </div>
 
-  <div class="lg:col-span-7 card p-6 min-w-0 space-y-4">
+  <div class="flex flex-col sm:flex-row sm:items-center gap-3 shrink-0">
+    <nav class="inline-flex items-center gap-1 rounded-xl p-1 text-[12.5px]" style="background: var(--surface-ghost-light); border: 1px solid var(--border-light);" aria-label="Reporting period">
+      {% for r in overview.ranges %}
+      <a href="/channels?tab=overview&days={{ r }}" hx-boost="true"
+         class="h-8 px-3 rounded-lg inline-flex items-center font-medium transition-colors {% if r == overview.days %}bg-[color:var(--surface-1)] text-[color:var(--text-dark)] font-semibold shadow-sm{% else %}text-[color:var(--text-dark-2)] hover:text-[color:var(--text-dark)]{% endif %}">
+        {{ r }}d
+      </a>
+      {% endfor %}
+    </nav>
+    <a href="/inbox" hx-boost="true" class="btn btn-primary">
+      <i class="fa-solid fa-inbox text-[12px]"></i> Open Unified Inbox
+    </a>
+  </div>
+</section>
+
+<!-- 6 KPI Cards -->
+<section class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3.5">
+  {% for k in overview.kpis %}
+  <div class="card p-4 cred-value-pair">
+    <span class="cred-meta">{{ k.label }}</span>
+    <span class="cred-value {% if k.key == 'awaiting' and k.value > 0 %}text-bad{% elif k.key == 'awaiting' %}text-ok{% else %}text-ink{% endif %}" data-countup="{{ k.value }}">{{ k.value }}</span>
+    <span class="cred-caption">
+      {% if k.delta is not none %}
+        <span class="{% if k.delta >= 0 %}text-ok{% else %}text-bad{% endif %} font-semibold">{{ '+' if k.delta >= 0 else '' }}{{ k.delta }}%</span> vs prior {{ overview.days }}d
+      {% else %}
+        {{ k.caption }}
+      {% endif %}
+    </span>
+  </div>
+  {% endfor %}
+</section>
+
+<!-- Priority #1: Awaiting Reply Queue -->
+<section id="awaiting-reply-table" class="card overflow-hidden">
+  <div class="px-6 py-4 flex items-center justify-between gap-3 border-b border-line flex-wrap">
     <div>
-      <div class="cred-meta">connected gateways</div>
-      <h2 class="cred-card-title text-[color:var(--text-hero)]">Channel Accounts ({{ accounts|length }})</h2>
+      <div class="cred-meta">priority response queue</div>
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Messages Awaiting Reply ({{ overview.awaiting_count }})</h2>
+      <p class="cred-caption mt-0.5">Contacts whose latest message has not been answered yet, sorted by longest wait time first.</p>
+    </div>
+    <a href="/inbox" hx-boost="true" class="btn btn-ghost btn-sm">Open Inbox →</a>
+  </div>
+
+  {% if overview.awaiting_replies %}
+  <div class="overflow-x-auto">
+    <table class="w-full text-left">
+      <thead>
+        <tr class="table-head">
+          <th>Contact</th>
+          <th>Channel &amp; Account</th>
+          <th>Last Inbound Message</th>
+          <th>Unanswered For</th>
+          <th class="text-right">Action</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-line text-[13.5px]">
+        {% for row in overview.awaiting_replies %}
+        <tr class="hover:bg-subtle/50 transition-colors">
+          <td class="px-4 py-3.5">
+            <a href="/inbox?kind=contact&selected_id={{ row.contact_id }}" hx-boost="true" class="font-semibold text-ink hover:underline block truncate max-w-[190px]">
+              {{ row.contact_name }}
+            </a>
+            {% if row.username %}
+            <span class="cred-caption">@{{ row.username }}</span>
+            {% endif %}
+          </td>
+          <td class="px-4 py-3.5 whitespace-nowrap">
+            <div class="flex items-center gap-2">
+              <span class="cred-chip cred-chip--neutral">{{ row.platform|lower }}</span>
+              <a href="/channels/accounts/{{ row.account_id }}" hx-boost="true" class="text-[13px] text-muted hover:text-ink truncate max-w-[160px]">{{ row.account_name }}</a>
+            </div>
+          </td>
+          <td class="px-4 py-3.5 max-w-[320px]">
+            <div class="truncate text-ink" title="{{ row.last_message_text }}">{{ row.last_message_text }}</div>
+            <div class="cred-caption">{{ row.last_inbound_at|dt }}</div>
+          </td>
+          <td class="px-4 py-3.5 whitespace-nowrap">
+            <span class="cred-chip {% if row.urgency == 'urgent' %}cred-chip--danger{% elif row.urgency == 'warn' %}cred-chip--warn{% else %}cred-chip--neutral{% endif %}">
+              <i class="fa-regular fa-clock text-[10px]"></i> {{ row.wait_label }}
+            </span>
+            {% if row.unanswered_count > 1 %}
+            <span class="cred-caption ml-1.5">{{ row.unanswered_count }} msgs</span>
+            {% endif %}
+          </td>
+          <td class="px-4 py-3.5 text-right whitespace-nowrap">
+            <a href="/inbox?kind=contact&selected_id={{ row.contact_id }}" hx-boost="true" class="btn btn-ghost btn-sm">Reply →</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="p-8 text-center text-[13px] text-muted">No unanswered messages right now. Everyone has been replied to.</div>
+  {% endif %}
+</section>
+
+<!-- Charts Row: Stacked Daily Volume + Messages by Channel Account Bar Chart -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+  <section class="lg:col-span-7 card p-6 space-y-4 min-w-0">
+    <div class="flex items-start justify-between gap-3 flex-wrap">
+      <div>
+        <div class="cred-meta">daily volume · {{ overview.days }} days</div>
+        <h2 class="cred-card-title text-[color:var(--text-hero)]">Messages per Day by Channel</h2>
+      </div>
+      <div class="flex items-center gap-3 text-[12px] text-muted flex-wrap">
+        <span>WhatsApp <strong class="text-ink tabular-nums">{{ overview.totals_by_channel.whatsapp }}</strong></span>
+        <span>Instagram <strong class="text-ink tabular-nums">{{ overview.totals_by_channel.instagram }}</strong></span>
+        {% if overview.totals_by_channel.facebook %}<span>Facebook <strong class="text-ink tabular-nums">{{ overview.totals_by_channel.facebook }}</strong></span>{% endif %}
+        {% if overview.totals_by_channel.telegram %}<span>Telegram <strong class="text-ink tabular-nums">{{ overview.totals_by_channel.telegram }}</strong></span>{% endif %}
+      </div>
+    </div>
+    <div class="relative h-[240px]">
+      <canvas id="channelsDailyChart" data-chart='{{ overview.daily_chart|tojson }}'></canvas>
+    </div>
+  </section>
+
+  <section class="lg:col-span-5 card p-6 space-y-4 min-w-0">
+    <div class="flex items-start justify-between gap-3">
+      <div>
+        <div class="cred-meta">account breakdown</div>
+        <h2 class="cred-card-title text-[color:var(--text-hero)]">Messages by Channel Account</h2>
+      </div>
+      <a href="/channels?tab=accounts" hx-boost="true" class="btn btn-ghost btn-sm">All Accounts</a>
+    </div>
+    {% if overview.by_account %}
+    <div class="relative h-[180px]">
+      <canvas id="channelsAccountBarChart" data-accounts='{{ overview.by_account|tojson }}'></canvas>
+    </div>
+    <div class="cred-list pt-2 border-t border-line">
+      {% for acc in overview.by_account %}
+      <a href="/channels/accounts/{{ acc.id }}" hx-boost="true" class="cred-list-row">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2">
+            <span class="text-[13.5px] font-semibold text-ink truncate">{{ acc.name }}</span>
+            <span class="cred-chip cred-chip--neutral">{{ acc.platform|lower }}</span>
+            {% if acc.awaiting > 0 %}
+            <span class="cred-chip cred-chip--danger">{{ acc.awaiting }} waiting</span>
+            {% endif %}
+          </div>
+          <div class="cred-caption mt-0.5 tabular-nums">{{ acc.received }} in · {{ acc.sent }} out · {{ acc.comments }} comments · {{ acc.people }} people</div>
+        </div>
+        <span class="cred-value-md text-ink shrink-0">{{ acc.total }}</span>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="py-8 text-center text-[13px] text-muted">No channel accounts connected yet.</div>
+    {% endif %}
+  </section>
+</div>
+
+<!-- Takeaways & Recent Activity + Contacts Directory -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+  <div class="lg:col-span-5 space-y-4 min-w-0">
+    <section class="card p-6 space-y-3">
+      <div>
+        <div class="cred-meta">highlights</div>
+        <h2 class="cred-card-title text-[color:var(--text-hero)]">What Stands Out</h2>
+      </div>
+      <div class="cred-list">
+        {% for item in overview.insights %}
+        <div class="cred-list-row">
+          <span class="cred-row-icon"><i class="{{ item.icon }} text-[14px]"></i></span>
+          <p class="text-[13px] leading-[19px] text-ink flex-1 min-w-0">{{ item.text }}</p>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="card p-6 space-y-3">
+      <div>
+        <div class="cred-meta">live stream</div>
+        <h2 class="cred-card-title text-[color:var(--text-hero)]">Recent Channel Messages</h2>
+      </div>
+      {% if overview.recent_messages %}
+      <div class="cred-list max-h-[380px] overflow-y-auto pr-1">
+        {% for row in overview.recent_messages %}
+        {% set m = row.message %}
+        {% set mc = row.contact %}
+        {% set ma = row.account %}
+        <a href="/inbox?kind=contact&selected_id={{ mc.id }}" hx-boost="true" class="cred-list-row flex-col items-stretch gap-1">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="cred-chip {% if m.direction == 'incoming' %}cred-chip--success{% else %}cred-chip--accent{% endif %}">
+                {{ 'In' if m.direction == 'incoming' else 'Out' }}
+              </span>
+              <span class="text-[13px] font-semibold text-ink truncate">{{ mc.name or mc.username or mc.external_user_id }}</span>
+              <span class="cred-caption truncate">· {{ ma.platform|lower }}</span>
+            </div>
+            <span class="cred-caption tabular-nums shrink-0">{{ m.created_at|dt }}</span>
+          </div>
+          <p class="text-[12.5px] text-muted truncate">{{ m.text or ('[' ~ (m.message_type or 'attachment') ~ ']') }}</p>
+        </a>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="py-6 text-center text-[13px] text-muted">No channel messages recorded yet.</div>
+      {% endif %}
+    </section>
+  </div>
+
+  <section class="lg:col-span-7 card overflow-hidden min-w-0">
+    <div class="px-6 py-4 border-b border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div>
+        <div class="cred-meta">directory</div>
+        <h2 class="cred-card-title text-[color:var(--text-hero)]">Channel Contacts ({{ overview.directory|length }})</h2>
+      </div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <input type="search" id="channelsContactSearch" oninput="filterChannelContacts()" placeholder="Search contacts..." class="hg-input w-44" />
+        <div class="inline-flex items-center gap-1 bg-subtle rounded-xl p-1 text-[12px]">
+          <button type="button" data-ch-filter="all" onclick="filterChannelContacts('all')" class="px-2.5 h-7 rounded-lg bg-subtle text-ink font-semibold">All</button>
+          <button type="button" data-ch-filter="whatsapp" onclick="filterChannelContacts('whatsapp')" class="px-2.5 h-7 rounded-lg text-muted">WA</button>
+          <button type="button" data-ch-filter="instagram" onclick="filterChannelContacts('instagram')" class="px-2.5 h-7 rounded-lg text-muted">IG</button>
+          <button type="button" data-ch-filter="telegram" onclick="filterChannelContacts('telegram')" class="px-2.5 h-7 rounded-lg text-muted">TG</button>
+        </div>
+      </div>
+    </div>
+    {% if overview.directory %}
+    <div class="overflow-x-auto max-h-[560px]">
+      <table id="channelsContactTable" data-platform="all" class="w-full text-left">
+        <thead>
+          <tr class="table-head">
+            <th>Contact</th>
+            <th>Account</th>
+            <th>Status</th>
+            <th class="text-right">Msgs</th>
+            <th class="text-right">Last Active</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-line text-[13px]">
+          {% for row in overview.directory[:40] %}
+          {% set c = row.contact %}
+          {% set acc = row.account %}
+          <tr data-platform="{{ acc.platform|lower }}" class="hover:bg-subtle/50 transition-colors">
+            <td class="px-4 py-3">
+              <a href="/inbox?kind=contact&selected_id={{ c.id }}" hx-boost="true" class="font-semibold text-ink hover:underline block truncate max-w-[180px]">
+                {{ c.name or c.username or c.external_user_id }}
+              </a>
+              <span class="cred-caption font-mono">{{ c.phone or c.external_user_id }}</span>
+            </td>
+            <td class="px-4 py-3 whitespace-nowrap">
+              <a href="/channels/accounts/{{ acc.id }}" hx-boost="true" class="cred-caption hover:text-ink">{{ acc.name }}</a>
+            </td>
+            <td class="px-4 py-3 whitespace-nowrap">
+              {% if row.awaiting %}
+              <span class="cred-chip {% if row.awaiting.urgency == 'urgent' %}cred-chip--danger{% else %}cred-chip--warn{% endif %}">Waiting {{ row.awaiting.wait_label }}</span>
+              {% else %}
+              <span class="cred-chip cred-chip--success">Replied</span>
+              {% endif %}
+            </td>
+            <td class="px-4 py-3 text-right tabular-nums font-medium">{{ row.msg_count }}</td>
+            <td class="px-4 py-3 text-right cred-caption tabular-nums whitespace-nowrap">{{ c.updated_at|dt }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="p-8 text-center text-[13px] text-muted">No contacts across channels yet.</div>
+    {% endif %}
+  </section>
+</div>
+
+{% elif tab == 'accounts' %}
+
+{% if verify_result %}
+<div class="cred-alert-card flex items-start gap-3.5" role="status" x-data="{ open: true }" x-show="open">
+  <span class="cred-alert-icon" style="{% if verify_result.level == 'ok' %}background: var(--success-tint); color: var(--success-ink);{% elif verify_result.level == 'warn' %}background: rgba(var(--tw-warn), 0.16); color: rgb(var(--tw-warn));{% endif %}">
+    <i class="fa-solid {% if verify_result.level == 'ok' %}fa-circle-check{% elif verify_result.level == 'warn' %}fa-triangle-exclamation{% else %}fa-circle-exclamation{% endif %}"></i>
+  </span>
+  <div class="min-w-0 flex-1">
+    <div class="text-[14px] font-semibold">
+      {% if verify_result.level == 'ok' %}Connection verified{% elif verify_result.level == 'warn' %}Verification warning{% else %}Verification failed{% endif %}
+    </div>
+    <p class="cred-caption mt-0.5">{{ verify_result.message }}</p>
+  </div>
+  <button type="button" class="cred-dismiss-btn" @click="open = false" aria-label="Dismiss alert">
+    <i class="fa-solid fa-xmark text-[13px]"></i>
+  </button>
+</div>
+{% endif %}
+
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+  <div class="lg:col-span-5 space-y-4 min-w-0">
+    <!-- Focus Card: Connect Channel Account (Primary Action) -->
+    <div class="cred-hero-card p-6 sm:p-7 min-w-0 space-y-4" x-data="{ plat: 'whatsapp' }">
+      <div>
+        <div class="cred-meta">messaging gateway</div>
+        <h2 class="cred-card-title text-[color:var(--text-dark)]">Connect Channel Account</h2>
+      </div>
+      {% if session.is_admin %}
+      <form hx-post="/web/channels/accounts" hx-target="#app-main" class="space-y-3">
+        <div>
+          <label class="cred-meta block mb-1">Platform</label>
+          <select name="platform" x-model="plat" class="hg-select">
+            <option value="whatsapp">WhatsApp Cloud API</option>
+            <option value="instagram">Instagram Messaging &amp; Reels</option>
+            <option value="facebook">Facebook Messenger</option>
+            <option value="telegram">Telegram Bot</option>
+          </select>
+        </div>
+        <input type="text" name="name" required placeholder="Display Name * (e.g. Studio Instagram)" class="hg-input" />
+        <input type="text" name="external_account_id" required :placeholder="plat === 'whatsapp' ? 'Phone Number ID *' : (plat === 'instagram' ? 'Instagram Business Account ID *' : (plat === 'facebook' ? 'Facebook Page ID *' : 'Telegram Bot Username / Slug *'))" class="hg-input" />
+        <input type="password" name="access_token" :placeholder="plat === 'telegram' ? 'Bot Token from @BotFather' : 'Permanent / Page Access Token'" class="hg-input" />
+        <input type="text" name="verify_token" placeholder="Custom Verify / Webhook Token (optional)" class="hg-input" />
+        <button type="submit" class="btn btn-primary w-full justify-center">Connect Channel</button>
+      </form>
+      {% else %}
+      <div class="py-4 text-[13px] text-[color:var(--text-dark-2)]">Only workspace Admins can connect new channel accounts. Click any connected account on the right to view stats, Reels &amp; verify tokens.</div>
+      {% endif %}
+    </div>
+
+    <!-- Webhook & Meta App Configuration Card -->
+    <div class="card p-6 min-w-0 space-y-4" x-data="{ editCfg: false }">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <div class="cred-meta">webhook &amp; meta app</div>
+          <h2 class="cred-card-title text-[color:var(--text-hero)]">{{ global_config.app_name }}</h2>
+          <p class="cred-caption mt-0.5">Graph API {{ global_config.graph_api_version }} · Retention {{ global_config.webhook_log_retention_days }}d</p>
+        </div>
+        {% if global_config.app_secret_encrypted %}
+        <span class="cred-chip cred-chip--success shrink-0"><i class="fa-solid fa-shield-halved text-[10px]"></i> Signatures On</span>
+        {% else %}
+        <span class="cred-chip cred-chip--warn shrink-0"><i class="fa-solid fa-triangle-exclamation text-[10px]"></i> No App Secret</span>
+        {% endif %}
+      </div>
+
+      <div class="cred-list">
+        <div class="cred-list-row">
+          <div class="min-w-0 flex-1">
+            <div class="cred-meta">Meta Callback URL</div>
+            <code id="chMetaWebhookUrl" class="text-[12px] font-mono text-ink break-all">{{ meta_webhook_url }}</code>
+          </div>
+          <button type="button" onclick="copyText('chMetaWebhookUrl', this)" class="btn btn-ghost btn-sm shrink-0">Copy</button>
+        </div>
+        <div class="cred-list-row">
+          <div class="min-w-0 flex-1">
+            <div class="cred-meta">Verify Token</div>
+            <code id="chMetaVerifyToken" class="text-[12px] font-mono text-ink break-all">{{ global_config.verify_token }}</code>
+          </div>
+          <button type="button" onclick="copyText('chMetaVerifyToken', this)" class="btn btn-ghost btn-sm shrink-0">Copy</button>
+        </div>
+      </div>
+
+      {% if session.is_admin %}
+      <div>
+        <button type="button" @click="editCfg = !editCfg" class="btn btn-ghost btn-sm w-full justify-center">
+          <i class="fa-solid fa-sliders text-[11px]"></i>
+          <span x-text="editCfg ? 'Hide Meta App Settings' : 'Edit Meta App Settings'">Edit Meta App Settings</span>
+        </button>
+        <form x-show="editCfg" x-cloak hx-post="/web/channels/config" hx-target="#app-main" class="space-y-2.5 mt-3 pt-3 border-t border-line">
+          <input type="text" name="app_name" value="{{ global_config.app_name }}" placeholder="App Name" class="hg-input" />
+          <input type="text" name="verify_token" value="{{ global_config.verify_token }}" placeholder="Webhook Verify Token" class="hg-input" />
+          <input type="password" name="app_secret" placeholder="Meta App Secret (blank keeps current)" class="hg-input" />
+          <input type="text" name="graph_api_version" value="{{ global_config.graph_api_version }}" placeholder="Graph API Version (e.g. v21.0)" class="hg-input" />
+          <button type="submit" class="btn btn-ghost btn-sm w-full justify-center">Save Meta App Config</button>
+        </form>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Connected Accounts List -->
+  <div class="lg:col-span-7 card p-6 min-w-0 space-y-4">
+    <div class="flex items-center justify-between gap-3 flex-wrap">
+      <div>
+        <div class="cred-meta">connected gateways</div>
+        <h2 class="cred-card-title text-[color:var(--text-hero)]">Channel Accounts ({{ accounts|length }})</h2>
+      </div>
+      <span class="cred-caption">Open any account for statistics, Instagram Reels &amp; live token check</span>
     </div>
     <div class="cred-list">
       {% for acc in accounts %}
-      <div class="cred-list-row">
-        <div class="min-w-0 flex-1">
-          <div class="flex items-center gap-2">
-            <span class="text-[14px] font-semibold text-ink truncate cred-proper">{{ acc.name }}</span>
-            <span class="cred-chip cred-chip--neutral shrink-0">{{ acc.platform|lower }}</span>
+      {% set st = account_stats.get(acc.id, {}) %}
+      {% set th = acc.token_health %}
+      <div class="cred-list-row flex-wrap sm:flex-nowrap">
+        <a href="/channels/accounts/{{ acc.id }}" hx-boost="true" class="min-w-0 flex-1 flex items-center gap-3.5 group">
+          <span class="cred-row-icon">
+            {% if acc.platform == 'whatsapp' %}<i class="fa-brands fa-whatsapp text-[17px]"></i>
+            {% elif acc.platform == 'instagram' %}<i class="fa-brands fa-instagram text-[17px]"></i>
+            {% elif acc.platform in ('facebook', 'messenger') %}<i class="fa-brands fa-facebook-messenger text-[16px]"></i>
+            {% elif acc.platform == 'telegram' %}<i class="fa-brands fa-telegram text-[17px]"></i>
+            {% else %}<i class="fa-solid fa-plug text-[15px]"></i>{% endif %}
+          </span>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-[14px] font-semibold text-ink group-hover:underline truncate">{{ acc.name }}</span>
+              <span class="cred-chip cred-chip--neutral shrink-0">{{ acc.platform|lower }}</span>
+              <span class="cred-chip {% if acc.is_active %}cred-chip--success{% else %}cred-chip--neutral{% endif %} shrink-0">{{ 'active' if acc.is_active else 'paused' }}</span>
+              <span class="cred-chip {% if th == 'ok' %}cred-chip--success{% elif th in ('expiring', 'unknown') %}cred-chip--warn{% else %}cred-chip--danger{% endif %} shrink-0">
+                {% if th == 'ok' %}token valid{% elif th == 'expiring' %}expiring{% elif th == 'missing' %}no token{% elif th == 'unknown' %}unchecked{% else %}token {{ th }}{% endif %}
+              </span>
+            </div>
+            <div class="cred-caption font-mono truncate mt-1">
+              {{ acc.external_account_id }} · {{ st.get('contacts', 0) }} contacts · {{ st.get('messages', 0) }} messages
+            </div>
           </div>
-          <div class="cred-caption font-mono truncate mt-0.5 cred-proper">{{ acc.external_account_id }}</div>
+        </a>
+        <div class="flex items-center gap-2 shrink-0 ml-auto">
+          <form hx-post="/web/channels/accounts/{{ acc.id }}/verify" hx-target="#app-main">
+            <input type="hidden" name="return_to" value="channels" />
+            <button type="submit" class="btn btn-ghost btn-sm" title="Verify token live">
+              <i class="fa-solid fa-plug-circle-check text-[11px]"></i> Verify
+            </button>
+          </form>
+          <a href="/channels/accounts/{{ acc.id }}" hx-boost="true" class="btn btn-ghost btn-sm">
+            Open <i class="fa-solid fa-arrow-right text-[11px]"></i>
+          </a>
         </div>
-        <span class="cred-chip {% if acc.is_active %}cred-chip--success{% else %}cred-chip--neutral{% endif %} shrink-0">{{ 'active' if acc.is_active else 'paused' }}</span>
       </div>
       {% else %}
-      <div class="py-8 text-center text-[13px] text-muted cred-lower">No channel accounts connected yet.</div>
+      <div class="py-10 text-center text-[13px] text-muted">No channel accounts connected yet. Add one on the left to begin.</div>
       {% endfor %}
     </div>
   </div>
@@ -66,7 +473,7 @@
   <div class="flex items-center justify-between gap-3">
     <div>
       <div class="cred-meta">ai reply queue</div>
-      <h2 class="cred-card-title text-[color:var(--text-dark)]">pending approvals</h2>
+      <h2 class="cred-card-title text-[color:var(--text-dark)]">Pending Approvals</h2>
     </div>
     <span class="cred-chip {% if approvals %}cred-chip--danger{% else %}cred-chip--success{% endif %}">{{ approvals|length }} waiting</span>
   </div>
@@ -74,8 +481,8 @@
     {% for p in approvals %}
     <div class="rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0" style="background: var(--surface-ghost-light);">
       <div class="min-w-0 flex-1">
-        <div class="text-[14px] font-semibold text-[color:var(--text-dark)] break-words cred-proper">{{ p.proposed_text or p.draft_text }}</div>
-        <div class="cred-caption mt-0.5">Pending #{{ p.id }} · Status: {{ p.status }}</div>
+        <div class="text-[14px] font-semibold text-[color:var(--text-dark)] break-words">{{ p.suggested_text }}</div>
+        <div class="cred-caption mt-0.5">Pending #{{ p.id }} · Account #{{ p.account_id }} · Status: {{ p.status }}{% if p.error_message %} · {{ p.error_message }}{% endif %}</div>
       </div>
       <div class="flex items-center gap-2 shrink-0">
         <button type="button" hx-post="/web/channels/approvals/{{ p.id }}?decision=reject" hx-target="#app-main" class="btn btn-ghost btn-sm px-4">Reject</button>
@@ -83,7 +490,7 @@
       </div>
     </div>
     {% else %}
-    <div class="py-8 text-center text-[13px] text-[color:var(--text-dark-2)] cred-lower">No pending AI draft replies awaiting approval.</div>
+    <div class="py-8 text-center text-[13px] text-[color:var(--text-dark-2)]">No pending AI draft replies awaiting approval.</div>
     {% endfor %}
   </div>
 </div>
@@ -95,15 +502,15 @@
     <div class="cred-list-row">
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-2">
-          <span class="text-[14px] font-semibold text-ink cred-lower">{{ log.provider }}</span>
-          <span class="cred-chip cred-chip--neutral">{{ log.status }}</span>
+          <span class="text-[14px] font-semibold text-ink">{{ log.provider }}</span>
+          <span class="cred-chip {% if log.status == 'processed' %}cred-chip--success{% elif log.status == 'failed' %}cred-chip--danger{% else %}cred-chip--neutral{% endif %}">{{ log.status }}</span>
         </div>
-        <div class="cred-caption font-mono cred-proper mt-0.5">{{ log.event_type or 'webhook' }}</div>
+        <div class="cred-caption font-mono mt-0.5 truncate">{{ log.account_ref or 'webhook' }}{% if log.error_message %} · {{ log.error_message }}{% endif %}</div>
       </div>
       <button type="button" hx-post="/web/channels/webhooks/{{ log.id }}/replay" hx-target="#app-main" class="btn btn-ghost btn-sm shrink-0">Replay</button>
     </div>
     {% else %}
-    <div class="py-8 text-center text-muted cred-lower">No inbound webhook events captured yet.</div>
+    <div class="py-8 text-center text-muted">No inbound webhook events captured yet.</div>
     {% endfor %}
   </div>
 </div>

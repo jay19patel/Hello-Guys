@@ -477,6 +477,22 @@ button:focus-visible, a:focus-visible {
   color: var(--danger-ink);
 }
 
+.cred-chip--warn {
+  background: rgba(var(--tw-warn), 0.14);
+  color: rgb(var(--tw-warn));
+}
+
+.cred-chip--accent {
+  background: rgba(var(--tw-accent), 0.16);
+  color: var(--text-primary);
+}
+
+.cred-hero-card .cred-chip--accent,
+.cred-light-surface .cred-chip--accent {
+  background: rgba(var(--tw-accent), 0.12);
+  color: var(--accent);
+}
+
 .cred-chip--success {
   background: var(--success-tint);
   color: var(--success-ink);

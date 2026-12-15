@@ -6,69 +6,95 @@
     <h1 class="cred-hero-title">Unified Inbox</h1>
     <p class="cred-body-copy text-muted mt-2">{{ 'Handle website widget visitors, WhatsApp/Instagram contacts, and AI-to-human handoffs.' if ai_enabled else 'Handle website widget visitors and WhatsApp/Instagram contacts manually.' }}</p>
   </div>
-  <a href="/channels" hx-boost="true" class="btn btn-ghost btn-sm shrink-0">Channel Settings →</a>
+  <a href="/channels" hx-boost="true" class="btn btn-ghost btn-sm shrink-0">Channels Overview →</a>
 </div>
 
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
   <!-- Conversation List -->
-  <div class="lg:col-span-4 card p-4 space-y-2 max-h-[580px] overflow-y-auto min-w-0">
+  <div class="lg:col-span-4 card p-4 space-y-2 max-h-[600px] overflow-y-auto min-w-0">
     <div class="cred-meta px-2 pt-1">conversations ({{ items|length }})</div>
     {% for it in items %}
-    {% set is_contact = it.contact_id is not none %}
+    {% set is_contact = (it.contact_id is defined) and (it.contact_id is not none) %}
     {% set cid = it.contact_id if is_contact else it.id %}
     {% set ckind = 'contact' if is_contact else 'chat' %}
-    {% set active = selected and ((is_contact and selected.contact_id == it.contact_id) or (not is_contact and not selected.contact_id and selected.id == it.id)) %}
+    {% set sel_is_contact = selected and (selected.contact_id is defined) and (selected.contact_id is not none) %}
+    {% set active = selected and ((is_contact and sel_is_contact and selected.contact_id == it.contact_id) or (not is_contact and not sel_is_contact and selected.id == it.id)) %}
     <a href="/inbox?kind={{ ckind }}&selected_id={{ cid }}" hx-boost="true" class="block rounded-2xl p-3.5 transition-colors min-w-0 {% if active %}bg-subtle ring-2 ring-[color:var(--accent)]{% else %}card-raised hover:bg-subtle{% endif %}">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-[14px] font-semibold text-ink truncate cred-proper">{{ it.display_name or it.title or it.id }}</span>
-        <span class="cred-chip cred-chip--neutral shrink-0">{{ (it.platform or 'web')|lower }}</span>
+        <span class="text-[14px] font-semibold text-ink truncate">{{ it.title or it.id }}</span>
+        <span class="cred-chip {% if it.source == 'whatsapp' %}cred-chip--success{% elif it.source == 'instagram' %}cred-chip--accent{% else %}cred-chip--neutral{% endif %} shrink-0">{{ (it.source or 'website')|lower }}</span>
       </div>
-      <div class="text-[12px] text-muted truncate mt-1 cred-proper">{{ it.last_message or 'Open conversation' }}</div>
+      <div class="flex items-center justify-between gap-2 mt-1">
+        <span class="text-[12px] text-muted truncate">{{ it.last_message or 'Open conversation' }}</span>
+        {% if is_contact and it.account_name %}
+        <span class="text-[11px] text-muted shrink-0 truncate max-w-[100px]">{{ it.account_name }}</span>
+        {% endif %}
+      </div>
     </a>
     {% else %}
-    <div class="p-8 text-center text-[13px] text-muted cred-lower">Inbox is empty.</div>
+    <div class="p-8 text-center text-[13px] text-muted">Inbox is empty.</div>
     {% endfor %}
   </div>
 
   <!-- Selected Thread Panel -->
-  <div class="lg:col-span-8 card overflow-hidden flex flex-col min-h-[540px] min-w-0">
+  <div class="lg:col-span-8 card overflow-hidden flex flex-col min-h-[560px] min-w-0">
     {% if selected %}
-    {% set sel_is_contact = selected.contact_id is not none %}
+    {% set sel_is_contact = (selected.contact_id is defined) and (selected.contact_id is not none) %}
     {% set sel_id = selected.contact_id if sel_is_contact else selected.id %}
     {% set sel_kind = 'contact' if sel_is_contact else 'chat' %}
-    <div class="px-6 py-4 bg-subtle/40 flex items-center justify-between gap-3">
+    <div class="px-6 py-4 bg-subtle/40 flex items-center justify-between gap-3 flex-wrap border-b border-line">
       <div class="min-w-0">
-        <div class="text-[15px] font-semibold text-ink truncate cred-proper">{{ selected.display_name or selected.title or selected.id }}</div>
-        <div class="cred-caption truncate">{{ selected.platform or 'Web Chat' }}</div>
-      </div>
-      {% if not sel_is_contact and ai_enabled %}
-      <div class="flex items-center gap-2 shrink-0">
-        <button type="button" hx-post="/web/inbox/handoff/{{ sel_id }}?action=take" hx-target="#app-main" class="btn btn-ghost btn-sm px-3.5">Take Over</button>
-        <button type="button" hx-post="/web/inbox/handoff/{{ sel_id }}?action=release" hx-target="#app-main" class="btn btn-ghost btn-sm px-3.5">Release to AI</button>
-      </div>
-      {% endif %}
-    </div>
-
-    <div class="flex-1 p-6 space-y-3 overflow-y-auto max-h-[400px]">
-      {% for msg in messages %}
-      <div class="flex flex-col {{ 'items-end' if (msg.direction == 'outbound' or msg.role == 'assistant') else 'items-start' }}">
-        <div class="bubble max-w-[85%] break-words cred-proper {{ 'bubble-user' if (msg.direction == 'outbound' or msg.role == 'assistant') else 'bubble-assistant' }}">
-          {{ msg.body or msg.text or msg.content }}
+        <div class="flex items-center gap-2">
+          <div class="text-[15px] font-semibold text-ink truncate">{{ selected.title or selected.id }}</div>
+          <span class="cred-chip cred-chip--neutral">{{ (selected.source or 'website')|lower }}</span>
+        </div>
+        <div class="cred-caption truncate mt-0.5">
+          {% if sel_is_contact and selected.account_name %}{{ selected.account_name }} · Social Channel{% else %}Website Live Chat{% endif %}
         </div>
       </div>
+      <div class="flex items-center gap-2 shrink-0">
+        {% if sel_is_contact and selected.account_id %}
+        <a href="/channels/accounts/{{ selected.account_id }}" hx-boost="true" class="btn btn-ghost btn-sm">Account Stats →</a>
+        {% elif not sel_is_contact and ai_enabled %}
+        <button type="button" hx-post="/web/inbox/handoff/{{ sel_id }}?action=take" hx-target="#app-main" class="btn btn-ghost btn-sm px-3.5">Take Over</button>
+        <button type="button" hx-post="/web/inbox/handoff/{{ sel_id }}?action=release" hx-target="#app-main" class="btn btn-ghost btn-sm px-3.5">Release to AI</button>
+        {% endif %}
+      </div>
+    </div>
+
+    <div id="inbox-messages" class="flex-1 p-6 space-y-3 overflow-y-auto max-h-[420px]">
+      {% for msg in messages %}
+      {% set is_outgoing = (msg.direction in ('outgoing', 'outbound')) or (msg.role == 'assistant') %}
+      {% set raw_body = msg.text or msg.body or msg.content %}
+      {% if raw_body or (msg.message_type and msg.message_type != 'text') %}
+      <div class="flex flex-col {{ 'items-end' if is_outgoing else 'items-start' }}">
+        <div class="bubble max-w-[82%] break-words {{ 'bubble-user' if is_outgoing else 'bubble-assistant' }}">
+          {% if raw_body %}
+            {{ raw_body }}
+          {% else %}
+            <span class="italic opacity-80">[{{ msg.message_type or 'attachment' }}]</span>
+          {% endif %}
+        </div>
+        <div class="cred-caption mt-1 px-1 flex items-center gap-2 text-[11px]">
+          <span>{{ 'Sent' if is_outgoing else (selected.title or 'Customer') }}</span>
+          {% if msg.created_at %}<span>· {{ msg.created_at|dt }}</span>{% endif %}
+          {% if is_outgoing and msg.status %}<span>· {{ msg.status }}</span>{% endif %}
+        </div>
+      </div>
+      {% endif %}
       {% else %}
-      <div class="py-12 text-center text-[13px] text-muted cred-lower">No messages yet.</div>
+      <div class="py-12 text-center text-[13px] text-muted">No messages yet.</div>
       {% endfor %}
     </div>
 
-    <form hx-post="/web/inbox/reply" hx-target="#app-main" class="p-4 bg-subtle/30 flex items-center gap-2.5">
+    <form hx-post="/web/inbox/reply" hx-target="#app-main" class="p-4 bg-subtle/30 border-t border-line flex items-center gap-2.5">
       <input type="hidden" name="kind" value="{{ sel_kind }}" />
       <input type="hidden" name="selected_id" value="{{ sel_id }}" />
-      <input type="text" name="text" required placeholder="Type a reply…" class="hg-input flex-1 min-w-0 cred-proper" />
+      <input type="text" name="text" required placeholder="Type a reply…" class="hg-input flex-1 min-w-0" />
       <button type="submit" class="btn btn-primary shrink-0">Send</button>
     </form>
     {% else %}
-    <div class="p-12 text-center text-[13.5px] text-muted my-auto cred-lower">Select a conversation on the left to inspect and reply.</div>
+    <div class="p-12 text-center text-[13.5px] text-muted my-auto">Select a conversation on the left to inspect and reply.</div>
     {% endif %}
   </div>
 </div>

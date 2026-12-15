@@ -52,11 +52,24 @@ class ConversationsService:
             .all()
         )
         for t in ai_threads:
+            last_ai_msg = (
+                await self._session.execute(
+                    select(Message.content)
+                    .where(
+                        Message.thread_id == t.id,
+                        Message.role.in_(("user", "assistant")),
+                        Message.content != "",
+                    )
+                    .order_by(Message.created_at.desc(), Message.id.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
             items.append(
                 {
                     "id": t.id,
                     "source": "website",
                     "title": t.title,
+                    "last_message": (last_ai_msg or "").strip(),
                     "agent_id": t.agent_id,
                     "needs_human": t.needs_human,
                     "human_mode": t.human_mode,
@@ -89,6 +102,7 @@ class ConversationsService:
                     "source": account.platform,
                     "title": contact.name or contact.username or contact.external_user_id,
                     "account_id": account.id,
+                    "account_name": account.name,
                     "contact_id": contact.id,
                     "last_message": last_msg or "",
                     "needs_human": False,
@@ -124,7 +138,8 @@ class ConversationsService:
             .order_by(Message.created_at, Message.id)
             .limit(500)
         )
-        return list((await self._session.execute(stmt)).scalars().all())
+        rows = list((await self._session.execute(stmt)).scalars().all())
+        return [m for m in rows if (m.content or "").strip()]
 
     async def queue_visitor_message(self, thread: Thread, content: str) -> Message:
         """Store a visitor message the AI will not answer and tell the team (Django signal)."""

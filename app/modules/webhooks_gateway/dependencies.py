@@ -50,6 +50,15 @@ def get_webhook_gateway_service(
             app_secret = _webhook_secret(await _account(_META_PLATFORMS, account_ref)) or app_secret
         return cfg.verify_token, app_secret
 
+    async def _verify_tokens_lookup(provider: str, account_ref: str) -> list[str]:
+        verify_token, _ = await _secret_lookup(provider, account_ref)
+        tokens: list[str] = [verify_token] if verify_token else []
+        if provider.lower() == "meta":
+            for custom in await accounts.list_active_verify_tokens(_META_PLATFORMS):
+                if custom not in tokens:
+                    tokens.append(custom)
+        return tokens
+
     async def _on_signature_failure(_provider: str) -> None:
         await configs.increment_signature_failures()
 
@@ -60,6 +69,7 @@ def get_webhook_gateway_service(
         event_bus=bus,
         cipher=cipher,
         secret_lookup=_secret_lookup,
+        verify_tokens_lookup=_verify_tokens_lookup,
         on_signature_failure=_on_signature_failure,
         require_signature=settings.app_env == "production",
     )

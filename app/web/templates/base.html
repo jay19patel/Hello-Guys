@@ -295,7 +295,10 @@
           {% endif %}
 
           {% elif active_module == 'channels' %}
-          <div class="sb-section-label">Omnichannel Inbox</div>
+          <div class="sb-section-label">Omnichannel</div>
+          <a href="/channels?tab=overview" hx-boost="true"
+            class="sb-link {% if active_nav == 'channels_overview' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
+            data-sb-tip="Channels Overview"><i class="sb-icon fa-solid fa-chart-column"></i><span class="sb-label">Overview</span></a>
           <a href="/inbox" hx-boost="true"
             class="sb-link {% if active_nav == 'inbox' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
             data-sb-tip="Inbox (All Channels)"><i class="sb-icon fa-solid fa-inbox"></i><span class="sb-label">Inbox (All

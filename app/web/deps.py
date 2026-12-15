@@ -1,5 +1,6 @@
 """Shared dependencies, Jinja2 templates, cookie session management, and HTMX helpers."""
 
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -212,6 +213,13 @@ def require_web_admin(session: WebSessionDep) -> WebSession:
 WebAdminDep = Annotated[WebSession, Depends(require_web_admin)]
 
 
+def _safe_header_value(raw: str) -> str:
+    """Normalize HTTP header values to single-line latin-1 text to avoid Starlette 500s."""
+    cleaned = " ".join(unicodedata.normalize("NFKC", str(raw)).splitlines())
+    latin = cleaned.encode("latin-1", errors="ignore").decode("latin-1").strip()
+    return " ".join(latin.split())
+
+
 def render_page(
     request: Request,
     template_name: str,
@@ -238,7 +246,9 @@ def render_page(
     if session is not None:
         apply_web_cookies_if_refreshed(response, session)
     if toast:
-        response.headers["HX-Toast"] = toast
+        safe_toast = _safe_header_value(toast)
+        if safe_toast:
+            response.headers["HX-Toast"] = safe_toast
     return response
 
 

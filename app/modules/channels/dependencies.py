@@ -20,6 +20,7 @@ from app.modules.channels.repositories.channel_repository import (
     PendingAIReplyRepository,
 )
 from app.modules.channels.services.channel_service import ChannelService
+from app.modules.channels.services.meta_inspector import MetaChannelInspector
 
 
 def get_channel_service(
@@ -39,6 +40,7 @@ def get_channel_service(
         senders=build_channel_senders(http),
         cipher=cipher,
         realtime=realtime,
+        inspector=MetaChannelInspector(http=http),
     )
 
 

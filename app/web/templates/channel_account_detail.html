@@ -1,0 +1,590 @@
+{% extends "base.html" %}
+{% block content %}
+<div x-data="{ editOpen: false }">
+  <!-- Back Navigation -->
+  <div class="flex items-center justify-between gap-3 flex-wrap mb-4">
+    <a href="/channels?tab=accounts" hx-boost="true" class="btn btn-ghost btn-sm">
+      <i class="fa-solid fa-arrow-left text-[11px]"></i> All Channel Accounts
+    </a>
+    <div class="cred-meta">{{ account.platform_label }} · Account #{{ account.id }}</div>
+  </div>
+
+  {% set th = account.token_health %}
+
+  <!-- Hero Account Card -->
+  <header class="cred-hero-card p-6 sm:p-7 flex flex-col gap-5">
+    <div class="flex flex-col md:flex-row md:items-start justify-between gap-5">
+      <div class="flex items-start gap-4 min-w-0 flex-1">
+        {% if account.platform == 'instagram' and profile and profile.profile_picture_url %}
+        <img src="{{ profile.profile_picture_url }}" referrerpolicy="no-referrer" alt="@{{ profile.username }}" class="w-16 h-16 rounded-2xl object-cover shrink-0" style="border: 1px solid var(--border-light);" />
+        {% else %}
+        <span class="w-14 h-14 rounded-2xl flex items-center justify-center text-[24px] shrink-0" style="background: var(--surface-ghost-light); color: var(--text-dark); border: 1px solid var(--border-light);">
+          {% if account.platform == 'whatsapp' %}<i class="fa-brands fa-whatsapp"></i>
+          {% elif account.platform == 'instagram' %}<i class="fa-brands fa-instagram"></i>
+          {% elif account.platform in ('facebook', 'messenger') %}<i class="fa-brands fa-facebook-messenger"></i>
+          {% elif account.platform == 'telegram' %}<i class="fa-brands fa-telegram"></i>
+          {% else %}<i class="fa-solid fa-plug"></i>{% endif %}
+        </span>
+        {% endif %}
+
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-[22px] leading-[28px] font-bold tracking-tight text-[color:var(--text-dark)] break-words">
+              {% if account.platform == 'instagram' and profile and profile.username %}@{{ profile.username }}{% else %}{{ account.name }}{% endif %}
+            </h1>
+            <span class="cred-chip {% if account.is_active %}cred-chip--success{% else %}cred-chip--neutral{% endif %}">
+              {{ 'Active' if account.is_active else 'Paused' }}
+            </span>
+            <span class="cred-chip {% if th == 'ok' %}cred-chip--success{% elif th in ('expiring', 'unknown') %}cred-chip--warn{% else %}cred-chip--danger{% endif %}">
+              {% if th == 'ok' %}<i class="fa-solid fa-circle-check text-[10px]"></i> Token Valid
+              {% elif th == 'expiring' %}<i class="fa-solid fa-clock text-[10px]"></i> Token Expiring
+              {% elif th == 'missing' %}No Token
+              {% elif th == 'unknown' %}Token Unchecked
+              {% else %}Token {{ th|title }}{% endif %}
+            </span>
+            <span class="cred-chip {% if account.ai_auto_reply %}cred-chip--accent{% else %}cred-chip--neutral{% endif %}">
+              AI replies {{ 'on' if account.ai_auto_reply else 'off' }}
+            </span>
+          </div>
+
+          <p class="cred-caption mt-1.5">
+            {% if account.platform == 'instagram' and profile %}
+              {% if profile.name %}{{ profile.name }} · {% endif %}{{ account.name }} · IG ID <span class="font-mono">{{ account.external_account_id }}</span>
+            {% else %}
+              {{ account.platform_label }} ·
+              {% if account.platform == 'whatsapp' %}Phone Number ID{% elif account.platform == 'instagram' %}Instagram Account ID{% elif account.platform in ('facebook', 'messenger') %}Page ID{% else %}Bot ID{% endif %}:
+              <span class="font-mono">{{ account.external_account_id }}</span>
+            {% endif %}
+          </p>
+
+          {% if account.platform == 'instagram' and profile and profile.biography %}
+          <p class="text-[13px] leading-[20px] text-[color:var(--text-dark-2)] max-w-2xl mt-2 whitespace-pre-line">{{ profile.biography }}</p>
+          {% endif %}
+
+          {% if account.token_checked_at or account.token_type %}
+          <div class="cred-caption mt-2 flex items-center gap-3 flex-wrap">
+            {% if account.token_type %}<span>Type: <strong class="text-[color:var(--text-dark)]">{{ account.token_type }}</strong></span>{% endif %}
+            {% if account.token_deadline %}<span>Expires: <strong class="text-[color:var(--text-dark)]">{{ account.token_deadline|dt('%d %b %Y') }}</strong></span>{% endif %}
+            {% if account.token_checked_at %}<span>Last checked: {{ account.token_checked_at|dt }}</span>{% endif %}
+          </div>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if account.platform == 'instagram' and profile %}
+      <div class="flex items-center gap-6 px-5 py-3.5 rounded-2xl shrink-0" style="background: var(--surface-ghost-light); border: 1px solid var(--border-light);">
+        <div class="cred-value-pair text-center">
+          <span class="cred-value-md text-[color:var(--text-dark)]">{{ profile.media_count }}</span>
+          <span class="cred-meta">Posts</span>
+        </div>
+        <div class="cred-value-pair text-center">
+          <span class="cred-value-md text-[color:var(--text-dark)]">{{ profile.followers_count }}</span>
+          <span class="cred-meta">Followers</span>
+        </div>
+        <div class="cred-value-pair text-center">
+          <span class="cred-value-md text-[color:var(--text-dark)]">{{ profile.follows_count }}</span>
+          <span class="cred-meta">Following</span>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="flex items-center gap-2.5 flex-wrap pt-4" style="border-top: 1px solid var(--border-light);">
+      <form hx-post="/web/channels/accounts/{{ account.id }}/verify" hx-target="#app-main">
+        <input type="hidden" name="return_to" value="detail" />
+        <button type="submit" class="btn btn-primary" title="Verify token and account ID live">
+          <i class="fa-solid fa-plug-circle-check text-[12px]"></i> Verify Connection
+        </button>
+      </form>
+      {% if account.platform == 'instagram' and profile and profile.username %}
+      <a href="https://www.instagram.com/{{ profile.username }}/" target="_blank" rel="noopener" class="btn btn-ghost" title="Open profile on Instagram">
+        <i class="fa-solid fa-arrow-up-right-from-square text-[12px]"></i> Open Instagram
+      </a>
+      {% endif %}
+      {% if session.is_admin %}
+      <button type="button" @click="editOpen = !editOpen" class="btn btn-ghost">
+        <i class="fa-solid fa-sliders text-[12px]"></i> Edit Credentials
+      </button>
+      <button type="button"
+              hx-post="/web/channels/accounts/{{ account.id }}/delete?force=true"
+              hx-target="#app-main"
+              hx-confirm="Permanently delete '{{ account.name }}' and all its channel contacts, messages, and rules? This cannot be undone."
+              class="btn btn-danger sm:ml-auto"
+              title="Delete this channel account permanently">
+        <i class="fa-regular fa-trash-can text-[12px]"></i> Delete
+      </button>
+      {% endif %}
+    </div>
+  </header>
+
+  <!-- Live Verification / Token Error / Meta Profile Alerts -->
+  <div class="space-y-3 mt-4">
+    {% if verify_result %}
+    <div class="cred-alert-card flex items-start gap-3.5" role="status" x-data="{ open: true }" x-show="open">
+      <span class="cred-alert-icon" style="{% if verify_result.level == 'ok' %}background: var(--success-tint); color: var(--success-ink);{% elif verify_result.level == 'warn' %}background: rgba(var(--tw-warn), 0.16); color: rgb(var(--tw-warn));{% endif %}">
+        <i class="fa-solid {% if verify_result.level == 'ok' %}fa-circle-check{% elif verify_result.level == 'warn' %}fa-triangle-exclamation{% else %}fa-circle-exclamation{% endif %}"></i>
+      </span>
+      <div class="min-w-0 flex-1">
+        <div class="text-[14px] font-semibold">
+          {% if verify_result.level == 'ok' %}Connection verified{% elif verify_result.level == 'warn' %}Verified with warnings{% else %}Connection check failed{% endif %}
+        </div>
+        <p class="cred-caption mt-0.5">{{ verify_result.message }}</p>
+      </div>
+      <button type="button" class="cred-dismiss-btn" @click="open = false" aria-label="Dismiss alert">
+        <i class="fa-solid fa-xmark text-[13px]"></i>
+      </button>
+    </div>
+    {% endif %}
+
+    {% if account.token_error and not verify_result %}
+    <div class="cred-alert-card flex items-start gap-3.5">
+      <span class="cred-alert-icon"><i class="fa-solid fa-key"></i></span>
+      <div class="min-w-0 flex-1">
+        <div class="text-[14px] font-semibold">Access token requires attention</div>
+        <p class="cred-caption mt-0.5">{{ account.token_error }}</p>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if account.missing_scopes %}
+    <div class="cred-alert-card flex items-start gap-3.5">
+      <span class="cred-alert-icon" style="background: rgba(var(--tw-warn), 0.16); color: rgb(var(--tw-warn));">
+        <i class="fa-solid fa-shield-halved"></i>
+      </span>
+      <div class="min-w-0 flex-1">
+        <div class="text-[14px] font-semibold">Token is missing required permissions</div>
+        <p class="cred-caption mt-0.5">Missing scopes: <span class="font-mono">{{ account.missing_scopes|join(', ') }}</span></p>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if account.platform == 'instagram' and profile_error %}
+    <div class="cred-alert-card flex items-start gap-3.5">
+      <span class="cred-alert-icon"><i class="fa-brands fa-instagram"></i></span>
+      <div class="min-w-0 flex-1">
+        <div class="text-[14px] font-semibold">Could not load Instagram Business profile</div>
+        <p class="cred-caption mt-0.5">Meta said: {{ profile_error }}{% if session.is_admin %} Click <strong>Edit Credentials</strong> to update the Instagram Business ID or Page Token, then click <strong>Verify Connection</strong>.{% endif %}</p>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Collapsible Edit Credentials & Webhook Info (Admin) -->
+  {% if session.is_admin %}
+  <section x-show="editOpen" x-cloak class="mt-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+    <div class="lg:col-span-7 card p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <div class="cred-meta">credentials</div>
+          <h2 class="cred-card-title text-[color:var(--text-hero)]">Edit Account Credentials</h2>
+        </div>
+        <button type="button" @click="editOpen = false" class="btn btn-ghost btn-sm">Close</button>
+      </div>
+      <form hx-post="/web/channels/accounts/{{ account.id }}/edit" hx-target="#app-main" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div>
+          <label class="cred-meta block mb-1">Display Name *</label>
+          <input type="text" name="name" value="{{ account.name }}" required class="hg-input" />
+        </div>
+        <div>
+          <label class="cred-meta block mb-1">
+            {% if account.platform == 'whatsapp' %}Phone Number ID *{% elif account.platform == 'instagram' %}Instagram Business Account ID *{% elif account.platform in ('facebook', 'messenger') %}Facebook Page ID *{% else %}Bot ID / Slug *{% endif %}
+          </label>
+          <input type="text" name="external_account_id" value="{{ account.external_account_id }}" required class="hg-input font-mono" />
+        </div>
+        <div class="sm:col-span-2">
+          <label class="cred-meta block mb-1">New Access / Bot Token</label>
+          <input type="password" name="access_token" placeholder="Leave blank to keep existing encrypted token" class="hg-input" />
+        </div>
+        <div>
+          <label class="cred-meta block mb-1">Custom Verify Token</label>
+          <input type="text" name="verify_token" value="{{ account.verify_token }}" placeholder="Optional account verify token" class="hg-input" />
+        </div>
+        <div>
+          <label class="cred-meta block mb-1">Webhook Secret (optional)</label>
+          <input type="password" name="webhook_secret" placeholder="Leave blank to keep current" class="hg-input" />
+        </div>
+        <div class="sm:col-span-2 flex items-center justify-between gap-3 pt-2 border-t border-line flex-wrap">
+          <label class="inline-flex items-center gap-2 text-[13px] font-medium cursor-pointer">
+            <input type="checkbox" name="is_active" value="on" {% if account.is_active %}checked{% endif %} class="rounded" />
+            Account active (receives &amp; sends messages)
+          </label>
+          <div class="flex items-center gap-2">
+            <button type="button"
+                    hx-post="/web/channels/accounts/{{ account.id }}/delete?force=true"
+                    hx-target="#app-main"
+                    hx-confirm="Permanently delete '{{ account.name }}' and all its channel contacts, messages, and rules? This cannot be undone."
+                    class="btn btn-danger btn-sm">
+              <i class="fa-regular fa-trash-can text-[11px]"></i> Delete Permanently
+            </button>
+            <button type="submit" class="btn btn-primary btn-sm">Save Credentials</button>
+          </div>
+        </div>
+      </form>
+    </div>
+
+    <div class="lg:col-span-5 card p-6 space-y-4">
+      <div>
+        <div class="cred-meta">webhook &amp; token metadata</div>
+        <h2 class="cred-card-title text-[color:var(--text-hero)]">Integration Endpoint</h2>
+      </div>
+      <div class="cred-list">
+        <div class="cred-list-row">
+          <div class="min-w-0 flex-1">
+            <div class="cred-meta">Webhook Callback URL</div>
+            <code id="acctWebhookUrl" class="text-[12px] font-mono text-ink break-all">
+              {% if account.platform == 'telegram' %}{{ telegram_webhook_url }}{% else %}{{ meta_webhook_url }}{% endif %}
+            </code>
+          </div>
+          <button type="button" onclick="copyText('acctWebhookUrl', this)" class="btn btn-ghost btn-sm shrink-0">Copy</button>
+        </div>
+        <div class="cred-list-row">
+          <div class="min-w-0 flex-1">
+            <div class="cred-meta">Verify Token</div>
+            <code id="acctVerifyToken" class="text-[12px] font-mono text-ink break-all">{{ account.verify_token or global_config.verify_token }}</code>
+          </div>
+          <button type="button" onclick="copyText('acctVerifyToken', this)" class="btn btn-ghost btn-sm shrink-0">Copy</button>
+        </div>
+      </div>
+      {% if account.token_scopes_json %}
+      <div>
+        <div class="cred-meta mb-2">Granted Token Scopes</div>
+        <div class="flex flex-wrap gap-1.5">
+          {% for sc in account.token_scopes_json %}
+          <span class="cred-chip cred-chip--neutral font-mono text-[11px]">{{ sc }}</span>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+
+  <!-- Account Statistics KPI Grid -->
+  <section class="card p-6 mt-4" aria-labelledby="acct-stats-title">
+    <div class="flex items-center justify-between gap-3 mb-4 flex-wrap">
+      <div>
+        <div class="cred-meta">channel telemetry</div>
+        <h2 id="acct-stats-title" class="cred-card-title text-[color:var(--text-hero)]">Account Statistics</h2>
+      </div>
+      <div class="flex items-center gap-2">
+        {% if stats.pending_approvals > 0 %}
+        <a href="/channels?tab=approvals" hx-boost="true" class="cred-chip cred-chip--warn">{{ stats.pending_approvals }} pending approvals</a>
+        {% endif %}
+        <a href="/inbox" hx-boost="true" class="btn btn-ghost btn-sm">Open Inbox <i class="fa-solid fa-arrow-right text-[11px]"></i></a>
+      </div>
+    </div>
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-5">
+      <div class="card-raised p-4 cred-value-pair">
+        <span class="cred-meta">Total Messages</span>
+        <span class="cred-value text-ink" data-countup="{{ stats.total_messages }}">{{ stats.total_messages }}</span>
+        <span class="cred-caption">All conversations</span>
+      </div>
+      <div class="card-raised p-4 cred-value-pair">
+        <span class="cred-meta">Incoming</span>
+        <span class="cred-value text-ok" data-countup="{{ stats.incoming_messages }}">{{ stats.incoming_messages }}</span>
+        <span class="cred-caption">Received from contacts</span>
+      </div>
+      <div class="card-raised p-4 cred-value-pair">
+        <span class="cred-meta">Outgoing</span>
+        <span class="cred-value text-ink" data-countup="{{ stats.outgoing_messages }}">{{ stats.outgoing_messages }}</span>
+        <span class="cred-caption">Sent &amp; automated</span>
+      </div>
+      <div class="card-raised p-4 cred-value-pair">
+        <span class="cred-meta">Contacts</span>
+        <span class="cred-value text-ink" data-countup="{{ stats.total_contacts }}">{{ stats.total_contacts }}</span>
+        <span class="cred-caption">
+          {% if account.platform == 'instagram' %}{{ stats.autodm_sent }} auto-DMs sent{% else %}Connected people{% endif %}
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <!-- AI Auto-Reply Controls -->
+  <section class="card p-5 mt-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div class="flex items-start gap-3.5 min-w-0">
+      <span class="cred-row-icon"><i class="fa-solid fa-robot text-[15px]"></i></span>
+      <div class="min-w-0">
+        <div class="text-[14px] font-semibold text-ink">
+          AI Auto-Reply is {{ 'On' if account.ai_auto_reply else 'Off' }}
+          {% if not ai_enabled %}<span class="cred-chip cred-chip--neutral ml-1.5">Master AI is Manual</span>{% endif %}
+        </div>
+        <p class="cred-caption mt-0.5">
+          {% if not account.ai_auto_reply %}Incoming DMs go straight to the Unified Inbox for your team.
+          {% elif account.ai_require_approval %}AI drafts replies and queues them in Approvals for human review before sending.
+          {% else %}AI replies automatically to incoming text messages when Master AI Mode is enabled.{% endif %}
+        </p>
+      </div>
+    </div>
+    {% if session.is_admin %}
+    <form hx-post="/web/channels/accounts/{{ account.id }}/ai-settings" hx-target="#app-main" class="flex items-center gap-5 shrink-0 flex-wrap">
+      <label class="inline-flex items-center gap-2 cursor-pointer text-[13px] font-medium">
+        <input type="checkbox" name="ai_auto_reply" value="on" {% if account.ai_auto_reply %}checked{% endif %} onchange="this.form.requestSubmit()" />
+        AI replies
+      </label>
+      <label class="inline-flex items-center gap-2 cursor-pointer text-[13px] font-medium">
+        <input type="checkbox" name="ai_require_approval" value="on" {% if account.ai_require_approval %}checked{% endif %} onchange="this.form.requestSubmit()" />
+        Approve before sending
+      </label>
+    </form>
+    {% endif %}
+  </section>
+
+  {% if account.platform == 'instagram' %}
+  <!-- Default Auto-DM Rule -->
+  <section id="default-rule" class="card p-6 mt-4 grid lg:grid-cols-[260px_1fr] gap-5 items-start">
+    <div class="space-y-2">
+      <div class="cred-meta">instagram automation</div>
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Default Auto-DM</h2>
+      <p class="cred-caption">Sent to commenters on any Reel or Post that doesn't have its own custom rule. Turn off to run Auto-DM only on chosen posts.</p>
+      <span class="cred-chip {% if default_rule and default_rule.is_active %}cred-chip--success{% else %}cred-chip--neutral{% endif %}">
+        {{ 'Active for all posts' if (default_rule and default_rule.is_active) else 'Off' }}
+      </span>
+    </div>
+    <form hx-post="/web/channels/accounts/{{ account.id }}/autorules" hx-target="#app-main" class="grid sm:grid-cols-2 gap-3.5">
+      <input type="hidden" name="media_id" value="" />
+      <input type="hidden" name="after" value="{{ request.query_params.get('after', '') }}" />
+      <div class="sm:col-span-2 flex items-center justify-between gap-2">
+        <label class="inline-flex items-center gap-2 text-[13px] font-medium cursor-pointer">
+          <input type="checkbox" name="is_active" value="on" {% if default_rule and default_rule.is_active %}checked{% endif %} />
+          Auto-DM enabled for posts without a custom rule
+        </label>
+      </div>
+      <div class="sm:col-span-2">
+        <label class="cred-meta block mb-1">Private DM Message *</label>
+        <textarea name="reply_text" rows="3" required placeholder="Hey! Here is the link we promised..." class="hg-textarea">{{ default_rule.reply_text if default_rule else '' }}</textarea>
+      </div>
+      <div>
+        <label class="cred-meta block mb-1">Trigger Keywords (optional)</label>
+        <input type="text" name="keywords" value="{{ default_rule.keywords_json|join(', ') if default_rule else '' }}" placeholder="price, link, details (blank = any)" class="hg-input" />
+      </div>
+      <div>
+        <label class="cred-meta block mb-1">Public Comment Reply (optional)</label>
+        <input type="text" name="public_reply" value="{{ default_rule.public_reply if default_rule else '' }}" placeholder="Check your DM!" class="hg-input" />
+      </div>
+      {% if session.is_staff %}
+      <div class="sm:col-span-2 flex justify-end pt-1">
+        <button type="submit" class="btn btn-primary btn-sm">Save Default Rule</button>
+      </div>
+      {% endif %}
+    </form>
+  </section>
+
+  <!-- Instagram Reels & Posts -->
+  <section class="mt-6 space-y-4" aria-labelledby="ig-media-title">
+    <div class="flex items-center justify-between gap-3 flex-wrap">
+      <div>
+        <div class="cred-meta">instagram content</div>
+        <h2 id="ig-media-title" class="cred-card-title text-[color:var(--text-hero)]">Reels &amp; Posts</h2>
+        <p class="cred-caption mt-0.5">Configure per-post Auto-DM triggers on live Reels, Carousels, and Posts.</p>
+      </div>
+      <div class="flex items-center gap-2">
+        {% if request.query_params.get('after') %}
+        <a href="/channels/accounts/{{ account.id }}" hx-boost="true" class="btn btn-ghost btn-sm">
+          <i class="fa-solid fa-angles-left text-[11px]"></i> Newest
+        </a>
+        {% endif %}
+        {% if next_cursor %}
+        <a href="/channels/accounts/{{ account.id }}?after={{ next_cursor|urlencode }}" hx-boost="true" class="btn btn-ghost btn-sm">
+          Older <i class="fa-solid fa-angle-right text-[11px]"></i>
+        </a>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if media_error %}
+    <div class="cred-alert-card flex items-start gap-3.5">
+      <span class="cred-alert-icon"><i class="fa-solid fa-film"></i></span>
+      <div class="min-w-0 flex-1">
+        <div class="text-[14px] font-semibold">Could not load Instagram Reels &amp; Posts</div>
+        <p class="cred-caption mt-0.5">Meta said: {{ media_error }}</p>
+      </div>
+    </div>
+    {% elif not media %}
+    <div class="card p-8 text-center text-[13px] text-muted">
+      No Instagram Reels or Posts found on this account yet.
+    </div>
+    {% else %}
+    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+      {% for item in media %}
+      {% set rule = rules_by_media.get(item.id) %}
+      {% set sent_cnt = dm_sent_by_media.get(item.id, 0) %}
+      <article id="media-{{ item.id }}" class="card overflow-hidden flex flex-col">
+        <a href="{{ item.permalink or '#' }}" target="_blank" rel="noopener" class="relative block aspect-square bg-subtle overflow-hidden">
+          {% if item.thumb %}
+          <img src="{{ item.thumb }}" referrerpolicy="no-referrer" loading="lazy" alt="" class="w-full h-full object-cover"
+               onerror="this.hidden=true; this.nextElementSibling.classList.remove('hidden');" />
+          {% endif %}
+          <span class="w-full h-full flex items-center justify-center text-muted text-[28px] {% if item.thumb %}hidden{% endif %}">
+            <i class="fa-solid fa-film"></i>
+          </span>
+          <span class="cred-chip cred-chip--neutral absolute top-3 left-3 backdrop-blur-sm" style="background: rgba(14,16,23,0.72); color: #fff;">
+            {% if item.media_product_type == 'REELS' %}<i class="fa-solid fa-clapperboard text-[10px]"></i> Reel
+            {% elif item.media_type == 'CAROUSEL_ALBUM' %}<i class="fa-solid fa-clone text-[10px]"></i> Carousel
+            {% elif item.media_type == 'VIDEO' %}<i class="fa-solid fa-video text-[10px]"></i> Video
+            {% else %}<i class="fa-regular fa-image text-[10px]"></i> Post{% endif %}
+          </span>
+          <span class="cred-chip absolute top-3 right-3 {% if rule and rule.is_active %}cred-chip--success{% elif rule %}cred-chip--neutral{% elif default_rule and default_rule.is_active %}cred-chip--accent{% else %}cred-chip--neutral{% endif %}">
+            {% if rule and rule.is_active %}Auto-DM ON
+            {% elif rule %}Auto-DM OFF
+            {% elif default_rule and default_rule.is_active %}Using default
+            {% else %}No auto-DM{% endif %}
+          </span>
+        </a>
+
+        <div class="p-4 flex-1 flex flex-col gap-3">
+          <p class="text-[13px] leading-[19px] text-ink line-clamp-2 min-h-[38px]">{{ item.caption or 'No caption' }}</p>
+          <div class="flex items-center gap-4 text-[12px] text-muted tabular-nums">
+            <span title="Likes"><i class="fa-regular fa-heart"></i> {{ item.like_count }}</span>
+            <span title="Comments"><i class="fa-regular fa-comment"></i> {{ item.comments_count }}</span>
+            <span title="Auto-DMs sent" class="{% if sent_cnt %}text-ok font-semibold{% endif %}"><i class="fa-regular fa-paper-plane"></i> {{ sent_cnt }}</span>
+            <time class="ml-auto">{{ item.timestamp[:10] }}</time>
+          </div>
+
+          <details class="pt-3 mt-auto border-t border-line">
+            <summary class="flex items-center justify-between text-[13px] font-semibold text-ink cursor-pointer select-none">
+              <span>{% if rule %}Edit post Auto-DM{% else %}Set Auto-DM for this post{% endif %}</span>
+              <i class="fa-solid fa-chevron-down text-[11px] text-muted"></i>
+            </summary>
+            <form hx-post="/web/channels/accounts/{{ account.id }}/autorules" hx-target="#app-main" class="space-y-2.5 pt-3">
+              <input type="hidden" name="media_id" value="{{ item.id }}" />
+              <input type="hidden" name="after" value="{{ request.query_params.get('after', '') }}" />
+              <label class="inline-flex items-center gap-2 text-[12.5px] font-medium cursor-pointer">
+                <input type="checkbox" name="is_active" value="on" {% if not rule or rule.is_active %}checked{% endif %} />
+                Auto-DM active on this post
+              </label>
+              <textarea name="reply_text" rows="2" required placeholder="Private DM text *" class="hg-textarea">{{ rule.reply_text if rule else '' }}</textarea>
+              <input type="text" name="keywords" value="{{ rule.keywords_json|join(', ') if rule else '' }}" placeholder="Keywords (comma-separated, optional)" class="hg-input" />
+              <input type="text" name="public_reply" value="{{ rule.public_reply if rule else '' }}" placeholder="Public comment reply (optional)" class="hg-input" />
+              <div class="flex items-center justify-between gap-2 pt-1">
+                {% if rule and session.is_admin %}
+                <button type="submit" name="action" value="remove" formnovalidate hx-confirm="Delete this post's custom Auto-DM rule so it uses the default rule?" class="btn btn-danger btn-sm">Use default</button>
+                {% else %}<span></span>{% endif %}
+                {% if session.is_staff %}
+                <button type="submit" name="action" value="save" class="btn btn-primary btn-sm">Save</button>
+                {% endif %}
+              </div>
+            </form>
+          </details>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
+
+  <!-- Comment Activity -->
+  <section id="comment-activity" class="card p-6 mt-6 space-y-4">
+    <div>
+      <div class="cred-meta">auto-dm activity</div>
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Recent Comment Triggers</h2>
+      <p class="cred-caption mt-0.5">Latest 25 Instagram comments evaluated against your Auto-DM rules.</p>
+    </div>
+    {% if autologs %}
+    <div class="cred-list">
+      {% for entry in autologs %}
+      <div class="cred-list-row flex-wrap sm:flex-nowrap">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-[13.5px] font-semibold text-ink">
+              {% if entry.contact %}@{{ entry.contact.username or entry.contact.name or entry.contact.external_user_id }}{% else %}{{ entry.log.external_trigger_id }}{% endif %}
+            </span>
+            <span class="cred-chip {% if entry.log.status == 'sent' %}cred-chip--success{% elif entry.log.status == 'failed' %}cred-chip--danger{% else %}cred-chip--neutral{% endif %}">{{ entry.log.status }}</span>
+          </div>
+          {% if entry.log.comment_text %}
+          <p class="cred-caption mt-0.5 truncate">“{{ entry.log.comment_text }}”</p>
+          {% endif %}
+          {% if entry.log.error_message %}
+          <p class="text-[12px] text-bad mt-0.5">{{ entry.log.error_message }}</p>
+          {% endif %}
+        </div>
+        <div class="flex items-center gap-3 shrink-0">
+          {% if entry.permalink %}
+          <a href="{{ entry.permalink }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">Post ↗</a>
+          {% endif %}
+          <span class="cred-caption tabular-nums">{{ entry.log.created_at|dt }}</span>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="py-8 text-center text-[13px] text-muted">No comments handled yet. Enable an Auto-DM rule above to start automating comment replies.</div>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <!-- Contacts & Recent Messages -->
+  <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 mt-6 items-start">
+    <section class="xl:col-span-7 card p-6 space-y-4 min-w-0">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <div class="cred-meta">audience</div>
+          <h2 class="cred-card-title text-[color:var(--text-hero)]">Contacts on this Channel ({{ stats.total_contacts }})</h2>
+        </div>
+        {% if stats.total_contacts > 0 %}
+        <span class="cred-caption">Latest {{ contacts|length }}</span>
+        {% endif %}
+      </div>
+
+      {% if contacts %}
+      <div class="cred-list">
+        {% for row in contacts %}
+        {% set c = row.contact %}
+        <a href="/inbox?kind=contact&selected_id={{ c.id }}" hx-boost="true" class="cred-list-row">
+          <div class="flex items-center gap-3 min-w-0 flex-1">
+            <span class="cred-row-icon font-semibold text-[13px]">{{ (c.name or c.username or c.external_user_id or '?')[:1]|upper }}</span>
+            <div class="min-w-0 flex-1">
+              <div class="text-[13.5px] font-semibold text-ink truncate">{{ c.name or c.username or c.external_user_id }}</div>
+              <div class="cred-caption font-mono truncate">{{ c.phone or c.external_user_id }}</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-3 shrink-0">
+            <span class="cred-chip cred-chip--neutral">{{ row.msg_count }} msgs</span>
+            <span class="cred-caption tabular-nums hidden sm:inline">{{ c.updated_at|dt }}</span>
+          </div>
+        </a>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="py-8 text-center text-[13px] text-muted">No contacts on this channel yet. Inbound messages create contacts automatically.</div>
+      {% endif %}
+    </section>
+
+    <section class="xl:col-span-5 card p-6 space-y-4 min-w-0">
+      <div>
+        <div class="cred-meta">timeline</div>
+        <h2 class="cred-card-title text-[color:var(--text-hero)]">Recent Messages</h2>
+      </div>
+      {% if messages %}
+      <div class="cred-list max-h-[540px] overflow-y-auto pr-1">
+        {% for item in messages %}
+        {% set m = item.message %}
+        {% set mc = item.contact %}
+        <div class="cred-list-row flex-col items-stretch gap-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="cred-chip {% if m.direction == 'incoming' %}cred-chip--success{% else %}cred-chip--accent{% endif %}">
+                {{ 'In' if m.direction == 'incoming' else 'Out' }}
+              </span>
+              {% if m.message_type != 'text' %}
+              <span class="cred-chip cred-chip--neutral">{{ m.message_type }}</span>
+              {% endif %}
+              <a href="/inbox?kind=contact&selected_id={{ mc.id }}" hx-boost="true" class="text-[13px] font-semibold text-ink hover:underline truncate">
+                {{ mc.name or mc.username or mc.external_user_id }}
+              </a>
+            </div>
+            <span class="cred-caption tabular-nums shrink-0">{{ m.created_at|dt }}</span>
+          </div>
+          <p class="text-[13px] text-ink break-words line-clamp-2">{{ m.text or '(Media / Attachment)' }}</p>
+          {% if m.status and m.status not in ('received', 'delivered') %}
+          <div class="cred-caption {% if m.status == 'failed' %}text-bad{% endif %}">Status: {{ m.status|title }}</div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="py-8 text-center text-[13px] text-muted">No messages yet for this channel account.</div>
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

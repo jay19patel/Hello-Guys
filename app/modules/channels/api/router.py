@@ -1,5 +1,7 @@
 """REST router for omnichannel accounts, contacts, messages, Auto-DM, and AI approvals."""
 
+from typing import Any
+
 from fastapi import APIRouter, status
 
 from app.modules.auth_identity.dependencies import (
@@ -12,13 +14,19 @@ from app.modules.channels.api.schemas import (
     AutoReplyRuleCreate,
     AutoReplyRuleRead,
     ChannelAccountCreate,
+    ChannelAccountDeleteResponse,
+    ChannelAccountDetailRead,
     ChannelAccountRead,
+    ChannelAccountStatsRead,
+    ChannelAccountUpdate,
     ChannelContactRead,
     ChannelGlobalConfigRead,
     ChannelGlobalConfigUpdate,
     ChannelMessageRead,
     ChannelSendRequest,
+    InstagramAccountSnapshotRead,
     PendingAIReplyRead,
+    TokenVerifyResponse,
 )
 from app.modules.channels.dependencies import ChannelServiceDep
 
@@ -45,6 +53,31 @@ async def update_channel_config(
     return ChannelGlobalConfigRead.model_validate(cfg)
 
 
+@router.get("/overview")
+async def get_channel_overview(
+    _principal: CurrentPrincipalDep,
+    svc: ChannelServiceDep,
+    days: int = 30,
+) -> dict[str, Any]:
+    """Return omnichannel KPI metrics, daily/account breakdowns, and awaiting-reply queue."""
+    overview = await svc.get_overview_dashboard(days=days)
+    return {
+        "days": overview["days"],
+        "awaiting_count": overview["awaiting_count"],
+        "kpis": overview["kpis"],
+        "by_account": overview["by_account"],
+        "daily_chart": overview["daily_chart"],
+        "totals_by_channel": overview["totals_by_channel"],
+        "awaiting_replies": [
+            {
+                **row,
+                "last_inbound_at": row["last_inbound_at"].isoformat(),
+            }
+            for row in overview["awaiting_replies"]
+        ],
+    }
+
+
 @router.get("/accounts", response_model=list[ChannelAccountRead])
 async def list_channel_accounts(
     _principal: CurrentPrincipalDep, svc: ChannelServiceDep
@@ -68,6 +101,84 @@ async def create_channel_account(
         agent_id=payload.agent_id,
     )
     return ChannelAccountRead.model_validate(acct)
+
+
+@router.get("/accounts/{account_id}", response_model=ChannelAccountDetailRead)
+async def get_channel_account_detail(
+    account_id: int, _principal: CurrentPrincipalDep, svc: ChannelServiceDep
+) -> ChannelAccountDetailRead:
+    detail = await svc.get_account_detail(account_id)
+    return ChannelAccountDetailRead(
+        account=ChannelAccountRead.model_validate(detail["account"]),
+        stats=ChannelAccountStatsRead.model_validate(detail["stats"]),
+    )
+
+
+@router.patch("/accounts/{account_id}", response_model=ChannelAccountRead)
+async def update_channel_account(
+    account_id: int,
+    payload: ChannelAccountUpdate,
+    _admin: AdminPrincipalDep,
+    svc: ChannelServiceDep,
+) -> ChannelAccountRead:
+    acct = await svc.update_account(
+        account_id,
+        name=payload.name,
+        external_account_id=payload.external_account_id,
+        access_token=payload.access_token,
+        verify_token=payload.verify_token,
+        webhook_secret=payload.webhook_secret,
+        is_active=payload.is_active,
+        ai_auto_reply=payload.ai_auto_reply,
+        ai_require_approval=payload.ai_require_approval,
+    )
+    return ChannelAccountRead.model_validate(acct)
+
+
+@router.delete("/accounts/{account_id}", response_model=ChannelAccountDeleteResponse)
+async def delete_channel_account(
+    account_id: int,
+    _admin: AdminPrincipalDep,
+    svc: ChannelServiceDep,
+    force: bool = False,
+) -> ChannelAccountDeleteResponse:
+    outcome = await svc.delete_or_deactivate_account(account_id, force=force)
+    return ChannelAccountDeleteResponse(
+        outcome="deactivated" if outcome == "deactivated" else "deleted",
+        account_id=account_id,
+    )
+
+
+@router.post("/accounts/{account_id}/verify", response_model=TokenVerifyResponse)
+async def verify_channel_account(
+    account_id: int, _admin: AdminPrincipalDep, svc: ChannelServiceDep
+) -> TokenVerifyResponse:
+    result = await svc.verify_account_connection(account_id)
+    account = await svc.get_account(account_id)
+    return TokenVerifyResponse(
+        level=result.level,
+        message=result.message,
+        account=ChannelAccountRead.model_validate(account),
+    )
+
+
+@router.get("/accounts/{account_id}/instagram", response_model=InstagramAccountSnapshotRead)
+async def get_instagram_account_snapshot(
+    account_id: int,
+    _principal: CurrentPrincipalDep,
+    svc: ChannelServiceDep,
+    after: str = "",
+) -> InstagramAccountSnapshotRead:
+    detail = await svc.get_account_detail(account_id, after=after)
+    rules = list(detail["rules_by_media"].values())
+    return InstagramAccountSnapshotRead(
+        profile=detail["profile"],
+        profile_error=detail["profile_error"],
+        media=detail["media"],
+        media_error=detail["media_error"],
+        next_cursor=detail["next_cursor"],
+        rules=[AutoReplyRuleRead.model_validate(r) for r in rules],
+    )
 
 
 @router.get("/contacts", response_model=list[ChannelContactRead])
@@ -133,11 +244,23 @@ async def list_auto_rules(
 async def create_auto_rule(
     payload: AutoReplyRuleCreate, _staff: StaffPrincipalDep, svc: ChannelServiceDep
 ) -> AutoReplyRuleRead:
-    rule = await svc.create_autorule(
+    rule = await svc.upsert_autorule(
         account_id=payload.account_id,
         name=payload.name,
         media_id=payload.media_id,
         keywords=payload.keywords,
         reply_text=payload.reply_text,
+        public_reply=payload.public_reply,
+        is_active=payload.is_active,
     )
     return AutoReplyRuleRead.model_validate(rule)
+
+
+@router.delete("/accounts/{account_id}/auto-rules", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_auto_rule(
+    account_id: int,
+    _admin: AdminPrincipalDep,
+    svc: ChannelServiceDep,
+    media_id: str = "",
+) -> None:
+    await svc.remove_autorule(account_id, media_id)

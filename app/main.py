@@ -40,6 +40,7 @@ from app.modules.channels.repositories.channel_repository import (
     PendingAIReplyRepository,
 )
 from app.modules.channels.services.channel_service import ChannelService
+from app.modules.channels.services.meta_inspector import MetaChannelInspector
 from app.modules.cms.api import router as cms_router
 from app.modules.conversations.router import router as conversations_router
 from app.modules.creative_studio.service_router import router as studio_router
@@ -78,6 +79,7 @@ def wire_event_subscribers(app: FastAPI) -> None:
                 senders=build_channel_senders(app.state.external_http),
                 cipher=app.state.cipher,
                 realtime=app.state.realtime_hub,
+                inspector=MetaChannelInspector(http=app.state.external_http),
             )
             await svc.handle_normalized_event(event.normalized)
 

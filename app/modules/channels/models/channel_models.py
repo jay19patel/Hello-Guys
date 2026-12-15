@@ -1,6 +1,6 @@
 """SQLAlchemy 2.0 ORM models for provider-agnostic omnichannel messaging & Auto-DM."""
 
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import (
@@ -17,6 +17,32 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
 from app.shared.mixins import SingletonMixin, TimestampMixin, utc_now
+
+_REQUIRED_SCOPES: dict[str, tuple[str, ...]] = {
+    "instagram": (
+        "instagram_basic",
+        "instagram_manage_messages",
+        "instagram_manage_comments",
+        "pages_manage_metadata",
+    ),
+    "whatsapp": ("whatsapp_business_messaging", "whatsapp_business_management"),
+    "facebook": ("pages_messaging", "pages_manage_metadata", "pages_read_engagement"),
+}
+_PLATFORM_LABELS: dict[str, str] = {
+    "whatsapp": "WhatsApp Cloud API",
+    "instagram": "Instagram Messaging API",
+    "facebook": "Facebook Messenger",
+    "messenger": "Facebook Messenger",
+    "telegram": "Telegram Bot",
+}
+_TOKEN_WARN_DAYS = 7
+
+
+def _as_utc(value: datetime | None) -> datetime | None:
+    """Normalize SQLite-read naive timestamps to UTC-aware datetimes."""
+    if value is None:
+        return None
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
 class ChannelGlobalConfig(SingletonMixin, TimestampMixin, Base):
@@ -52,9 +78,66 @@ class ChannelAccount(TimestampMixin, Base):
     ai_auto_reply: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     ai_require_approval: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     agent_id: Mapped[str] = mapped_column(String(80), default="website_assistant", nullable=False)
+    token_type: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    token_is_valid: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     token_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    token_data_access_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    token_scopes_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    token_error: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    token_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    @property
+    def platform_label(self) -> str:
+        """Human-readable channel platform name."""
+        return _PLATFORM_LABELS.get(self.platform, self.platform.title())
+
+    @property
+    def token_deadline(self) -> datetime | None:
+        """Earliest timestamp when the saved token stops working, or None."""
+        dates = [
+            d
+            for d in (
+                _as_utc(self.token_expires_at),
+                _as_utc(self.token_data_access_expires_at),
+            )
+            if d is not None
+        ]
+        return min(dates) if dates else None
+
+    @property
+    def token_health(self) -> str:
+        """Return token health state: missing | unknown | invalid | expired | expiring | ok."""
+        if not self.access_token_encrypted:
+            return "missing"
+        if self.token_checked_at is None or self.token_is_valid is None:
+            return "unknown"
+        if not self.token_is_valid:
+            return "invalid"
+        deadline = self.token_deadline
+        now = utc_now()
+        if deadline is not None and deadline <= now:
+            return "expired"
+        if deadline is not None and (deadline - now) < timedelta(days=_TOKEN_WARN_DAYS):
+            return "expiring"
+        return "ok"
+
+    @property
+    def missing_scopes(self) -> list[str]:
+        """Required Graph API scopes missing from the last inspected token."""
+        if self.token_checked_at is None or (
+            not self.token_scopes_json and not self.token_type
+        ):
+            return []
+        canonical = "facebook" if self.platform == "messenger" else self.platform
+        required = _REQUIRED_SCOPES.get(canonical, ())
+        granted = set(self.token_scopes_json or [])
+        return [scope for scope in required if scope not in granted]
 
 
 class ChannelContact(TimestampMixin, Base):
@@ -142,6 +225,7 @@ class AutoReplyRule(TimestampMixin, Base):
     media_id: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     keywords_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     reply_text: Mapped[str] = mapped_column(Text, nullable=False)
+    public_reply: Mapped[str] = mapped_column(String(300), default="", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
 
@@ -154,6 +238,14 @@ class AutoReplyLog(Base):
     rule_id: Mapped[int] = mapped_column(
         ForeignKey("channel_auto_reply_rules.id", ondelete="CASCADE"), nullable=False
     )
+    account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("channel_accounts.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    contact_id: Mapped[int | None] = mapped_column(
+        ForeignKey("channel_contacts.id", ondelete="SET NULL"), nullable=True
+    )
+    media_id: Mapped[str] = mapped_column(String(120), default="", nullable=False, index=True)
+    comment_text: Mapped[str] = mapped_column(Text, default="", nullable=False)
     external_trigger_id: Mapped[str] = mapped_column(String(160), unique=True, nullable=False)
     status: Mapped[str] = mapped_column(String(24), default="sent", nullable=False)
     error_message: Mapped[str] = mapped_column(Text, default="", nullable=False)

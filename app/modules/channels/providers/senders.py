@@ -129,6 +129,7 @@ def build_channel_senders(http: ExternalHttpClient) -> dict[str, ChannelSender]:
         MetaGraphSender(platform="whatsapp", http=http),
         MetaGraphSender(platform="instagram", http=http),
         MetaGraphSender(platform="facebook", http=http),
+        MetaGraphSender(platform="messenger", http=http),
         TelegramSender(http=http),
     )
     return {s.platform: s for s in senders}

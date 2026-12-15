@@ -1,8 +1,8 @@
 """SSR & HTMX routes for Multi-Agent Studio, Unified Inbox, Ops, Channels, and Settings."""
 
-from typing import Annotated
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Form, Request, Response
+from fastapi import APIRouter, Form, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 
 from app.core.dependencies import CipherDep, UnitOfWorkDep
@@ -430,17 +430,24 @@ async def web_archive_brief(
     return redirect_see_other("/ops?tab=briefs", request=request)
 
 
-@router.get("/channels")
-async def channels_page(
+async def _build_channels_page(
     request: Request,
     session: WebSessionDep,
     channels: ChannelServiceDep,
     webhooks: WebhookGatewayDep,
-    tab: str = "accounts",
+    *,
+    tab: str = "overview",
+    days: int = 30,
+    verify_result: dict[str, Any] | None = None,
+    toast: str = "",
 ) -> Response:
     accounts = await channels.list_accounts()
+    account_stats = await channels.list_account_summaries()
+    overview = await channels.get_overview_dashboard(days=days)
     approvals = await channels.list_pending_approvals()
     logs_page = await webhooks.list_logs(params=PageParams(page=1, page_size=25))
+    global_config = await channels.get_global_config()
+    base = str(request.base_url).rstrip("/")
     return render_page(
         request,
         "channels.html",
@@ -448,32 +455,254 @@ async def channels_page(
         active_module="channels",
         active_nav=f"channels_{tab}",
         page_title="Channels & Webhooks",
+        toast=toast,
         tab=tab,
         accounts=accounts,
+        account_stats=account_stats,
+        overview=overview,
         approvals=approvals,
         logs=logs_page.items,
+        global_config=global_config,
+        meta_webhook_url=f"{base}/api/v1/webhooks/meta",
+        telegram_webhook_base=f"{base}/api/v1/webhooks/telegram",
+        verify_result=verify_result,
     )
+
+
+async def _build_account_detail_page(
+    request: Request,
+    session: WebSessionDep,
+    channels: ChannelServiceDep,
+    account_id: int,
+    *,
+    after: str = "",
+    verify_result: dict[str, Any] | None = None,
+    toast: str = "",
+) -> Response:
+    detail = await channels.get_account_detail(account_id, after=after)
+    account = detail["account"]
+    base = str(request.base_url).rstrip("/")
+    tg_url = f"{base}/api/v1/webhooks/telegram/{account.external_account_id}"
+    return render_page(
+        request,
+        "channel_account_detail.html",
+        session=session,
+        active_module="channels",
+        active_nav="channels_accounts",
+        page_title=f"{account.name} · Channels",
+        toast=toast,
+        meta_webhook_url=f"{base}/api/v1/webhooks/meta",
+        telegram_webhook_url=tg_url,
+        verify_result=verify_result,
+        **detail,
+    )
+
+
+@router.get("/channels")
+async def channels_page(
+    request: Request,
+    session: WebSessionDep,
+    channels: ChannelServiceDep,
+    webhooks: WebhookGatewayDep,
+    tab: str = "overview",
+    days: int = 30,
+) -> Response:
+    return await _build_channels_page(
+        request, session, channels, webhooks, tab=tab, days=days
+    )
+
+
+@router.get("/channels/accounts/{account_id}")
+async def channel_account_detail_page(
+    request: Request,
+    account_id: int,
+    session: WebSessionDep,
+    channels: ChannelServiceDep,
+    after: str = "",
+    verified: str = "",
+) -> Response:
+    verify_result: dict[str, Any] | None = None
+    if verified in ("ok", "warn", "error"):
+        acct = await channels.get_account(account_id)
+        if verified == "ok":
+            msg = f"Connection verified ({acct.token_health})."
+        else:
+            msg = acct.token_error or f"Verification finished with status: {verified}."
+        verify_result = {"level": verified, "message": msg}
+    return await _build_account_detail_page(
+        request, session, channels, account_id, after=after, verify_result=verify_result
+    )
+
+
+@router.post("/web/channels/config")
+async def web_update_channel_config(
+    request: Request,
+    _session: WebAdminDep,
+    channels: ChannelServiceDep,
+    app_name: Annotated[str, Form()] = "",
+    verify_token: Annotated[str, Form()] = "",
+    app_secret: Annotated[str, Form()] = "",
+    graph_api_version: Annotated[str, Form()] = "",
+) -> Response:
+    await channels.update_global_config(
+        app_name=app_name.strip() or None,
+        verify_token=verify_token.strip() or None,
+        app_secret=app_secret.strip() or None,
+        graph_api_version=graph_api_version.strip() or None,
+    )
+    return redirect_see_other("/channels?tab=accounts", request=request)
 
 
 @router.post("/web/channels/accounts")
 async def web_connect_channel(
     request: Request,
-    _session: WebSessionDep,
+    _session: WebAdminDep,
     channels: ChannelServiceDep,
     platform: Annotated[str, Form()],
     name: Annotated[str, Form()],
     external_account_id: Annotated[str, Form()],
     access_token: Annotated[str, Form()] = "",
     webhook_secret: Annotated[str, Form()] = "",
+    verify_token: Annotated[str, Form()] = "",
 ) -> Response:
-    await channels.create_account(
+    acct = await channels.create_account(
         platform=platform,
         name=name,
         external_account_id=external_account_id,
         access_token=access_token,
+        verify_token=verify_token,
         webhook_secret=webhook_secret,
     )
-    return redirect_see_other("/channels", request=request)
+    return redirect_see_other(f"/channels/accounts/{acct.id}", request=request)
+
+
+@router.post("/web/channels/accounts/{account_id}/verify")
+async def web_verify_channel_account(
+    request: Request,
+    account_id: int,
+    session: WebSessionDep,
+    channels: ChannelServiceDep,
+    webhooks: WebhookGatewayDep,
+    return_to: Annotated[str, Form()] = "detail",
+) -> Response:
+    result = await channels.verify_account_connection(account_id)
+    if request.headers.get("hx-request") == "true":
+        payload = {"level": result.level, "message": result.message, "account_id": account_id}
+        if return_to == "channels":
+            return await _build_channels_page(
+                request,
+                session,
+                channels,
+                webhooks,
+                tab="accounts",
+                verify_result=payload,
+                toast=result.message,
+            )
+        return await _build_account_detail_page(
+            request,
+            session,
+            channels,
+            account_id,
+            verify_result=payload,
+            toast=result.message,
+        )
+    target = (
+        "/channels?tab=accounts"
+        if return_to == "channels"
+        else f"/channels/accounts/{account_id}?verified={result.level}"
+    )
+    return redirect_see_other(target, request=request)
+
+
+@router.post("/web/channels/accounts/{account_id}/ai-settings")
+async def web_update_channel_ai_settings(
+    request: Request,
+    account_id: int,
+    _session: WebAdminDep,
+    channels: ChannelServiceDep,
+    ai_auto_reply: Annotated[str, Form()] = "",
+    ai_require_approval: Annotated[str, Form()] = "",
+) -> Response:
+    await channels.update_ai_settings(
+        account_id,
+        ai_auto_reply=bool(ai_auto_reply),
+        ai_require_approval=bool(ai_require_approval),
+    )
+    return redirect_see_other(f"/channels/accounts/{account_id}", request=request)
+
+
+@router.post("/web/channels/accounts/{account_id}/edit")
+async def web_edit_channel_account(
+    request: Request,
+    account_id: int,
+    _session: WebAdminDep,
+    channels: ChannelServiceDep,
+    name: Annotated[str, Form()],
+    external_account_id: Annotated[str, Form()],
+    access_token: Annotated[str, Form()] = "",
+    verify_token: Annotated[str, Form()] = "",
+    webhook_secret: Annotated[str, Form()] = "",
+    is_active: Annotated[str, Form()] = "",
+) -> Response:
+    await channels.update_account(
+        account_id,
+        name=name,
+        external_account_id=external_account_id,
+        access_token=access_token,
+        verify_token=verify_token,
+        webhook_secret=webhook_secret,
+        is_active=bool(is_active),
+    )
+    return redirect_see_other(f"/channels/accounts/{account_id}", request=request)
+
+
+@router.post("/web/channels/accounts/{account_id}/delete")
+async def web_delete_channel_account(
+    request: Request,
+    account_id: int,
+    _session: WebAdminDep,
+    channels: ChannelServiceDep,
+    force: bool = False,
+) -> Response:
+    await channels.delete_or_deactivate_account(account_id, force=force)
+    return redirect_see_other("/channels?tab=accounts", request=request)
+
+
+@router.post("/web/channels/accounts/{account_id}/autorules")
+async def web_save_channel_autorule(
+    request: Request,
+    account_id: int,
+    session: WebSessionDep,
+    channels: ChannelServiceDep,
+    media_id: Annotated[str, Form()] = "",
+    action: Annotated[str, Form()] = "save",
+    is_active: Annotated[str, Form()] = "",
+    reply_text: Annotated[str, Form()] = "",
+    keywords: Annotated[str, Form()] = "",
+    public_reply: Annotated[str, Form()] = "",
+    after: Annotated[str, Form()] = "",
+) -> Response:
+    if not session.is_staff:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Staff access required.")
+    suffix = f"?after={after}" if after else ""
+    if action == "remove":
+        if not session.is_admin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required."
+            )
+        await channels.remove_autorule(account_id, media_id)
+        return redirect_see_other(f"/channels/accounts/{account_id}{suffix}", request=request)
+
+    if reply_text.strip():
+        await channels.upsert_autorule(
+            account_id=account_id,
+            media_id=media_id,
+            reply_text=reply_text,
+            keywords=keywords,
+            public_reply=public_reply,
+            is_active=bool(is_active),
+        )
+    return redirect_see_other(f"/channels/accounts/{account_id}{suffix}", request=request)
 
 
 @router.post("/web/channels/approvals/{pending_id}")
@@ -490,7 +719,7 @@ async def web_resolve_approval(
         edited_text=None,
         actor_id=session.principal.user_id,
     )
-    return redirect_see_other("/channels", request=request)
+    return redirect_see_other("/channels?tab=approvals", request=request)
 
 
 @router.post("/web/channels/webhooks/{log_id}/replay")
@@ -501,7 +730,7 @@ async def web_replay_webhook(
     webhooks: WebhookGatewayDep,
 ) -> Response:
     await webhooks.replay_log(log_id)
-    return redirect_see_other("/channels", request=request)
+    return redirect_see_other("/channels?tab=webhooks", request=request)
 
 
 @router.get("/settings")

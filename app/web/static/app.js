@@ -355,11 +355,13 @@
     const form = e.target.closest("form[hx-post], form[hx-get]");
     if (!form) return;
     e.preventDefault();
+    const confirmMsg = e.submitter?.getAttribute("hx-confirm") || form.getAttribute("hx-confirm");
+    if (confirmMsg && !window.confirm(confirmMsg)) return;
     const method = form.hasAttribute("hx-post") ? "POST" : "GET";
     let url = form.getAttribute("hx-post") || form.getAttribute("hx-get");
     if (!url) return;
 
-    const formData = new FormData(form);
+    const formData = new FormData(form, e.submitter || undefined);
     let body;
     if (method === "GET") {
       const qs = new URLSearchParams(formData).toString();
@@ -953,44 +955,145 @@
     }
   };
 
+  function scrollInboxBottom() {
+    const box = document.getElementById("inbox-messages");
+    if (box) box.scrollTop = box.scrollHeight;
+  }
+
+  window.filterChannelContacts = function (platFilter) {
+    const table = document.getElementById("channelsContactTable");
+    if (!table) return;
+    if (platFilter !== undefined) table.dataset.platform = platFilter;
+    const activePlat = table.dataset.platform || "all";
+    const query = (document.getElementById("channelsContactSearch")?.value || "").trim().toLowerCase();
+
+    document.querySelectorAll("[data-ch-filter]").forEach((btn) => {
+      const on = btn.getAttribute("data-ch-filter") === activePlat;
+      btn.classList.toggle("bg-subtle", on);
+      btn.classList.toggle("text-ink", on);
+      btn.classList.toggle("font-semibold", on);
+      btn.classList.toggle("text-muted", !on);
+    });
+
+    table.querySelectorAll("tbody tr[data-platform]").forEach((tr) => {
+      const p = tr.getAttribute("data-platform") || "";
+      const txt = tr.textContent.toLowerCase();
+      const matchPlat = activePlat === "all" || p === activePlat || (activePlat === "facebook" && p === "messenger");
+      const matchSearch = !query || txt.includes(query);
+      tr.classList.toggle("hidden", !(matchPlat && matchSearch));
+    });
+  };
+
   function initCharts() {
-    const canvas = document.getElementById("velocityChart");
-    if (!canvas || typeof window.Chart !== "function") return;
-    const rawLabels = canvas.dataset.labels ? JSON.parse(canvas.dataset.labels) : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-    const rawValues = canvas.dataset.values ? JSON.parse(canvas.dataset.values) : [18, 26, 42, 31, 38, 22, 34];
-    if (canvas._hgChart) canvas._hgChart.destroy();
+    scrollInboxBottom();
+    if (typeof window.Chart !== "function") return;
     const cs = getComputedStyle(document.documentElement);
     const isDark = document.documentElement.classList.contains("dark");
     const heroColor = isDark ? (cs.getPropertyValue("--text-hero").trim() || "#8FA6B3") : "#3B3F9E";
     const mutedColor = cs.getPropertyValue("--text-muted").trim() || "#8C98AA";
     const gridColor = isDark ? "rgba(255,255,255,0.05)" : "rgba(15,23,42,0.06)";
-    canvas._hgChart = new window.Chart(canvas.getContext("2d"), {
-      type: "line",
-      data: {
-        labels: rawLabels.map((l) => String(l).toLowerCase()),
-        datasets: [
-          {
-            data: rawValues,
-            borderColor: heroColor,
-            backgroundColor: isDark ? "rgba(143,166,179,0.12)" : "rgba(59,63,158,0.10)",
-            borderWidth: 2,
-            fill: true,
-            stepped: "middle",
-            pointRadius: 3,
-            pointBackgroundColor: heroColor,
-          },
-        ],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-          x: { grid: { display: false }, ticks: { color: mutedColor, font: { size: 11 } } },
-          y: { beginAtZero: true, grid: { color: gridColor }, ticks: { color: mutedColor, font: { size: 10 } } },
+
+    const canvas = document.getElementById("velocityChart");
+    if (canvas) {
+      const rawLabels = canvas.dataset.labels ? JSON.parse(canvas.dataset.labels) : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+      const rawValues = canvas.dataset.values ? JSON.parse(canvas.dataset.values) : [18, 26, 42, 31, 38, 22, 34];
+      if (canvas._hgChart) canvas._hgChart.destroy();
+      canvas._hgChart = new window.Chart(canvas.getContext("2d"), {
+        type: "line",
+        data: {
+          labels: rawLabels.map((l) => String(l).toLowerCase()),
+          datasets: [
+            {
+              data: rawValues,
+              borderColor: heroColor,
+              backgroundColor: isDark ? "rgba(143,166,179,0.12)" : "rgba(59,63,158,0.10)",
+              borderWidth: 2,
+              fill: true,
+              stepped: "middle",
+              pointRadius: 3,
+              pointBackgroundColor: heroColor,
+            },
+          ],
         },
-      },
-    });
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: mutedColor, font: { size: 11 } } },
+            y: { beginAtZero: true, grid: { color: gridColor }, ticks: { color: mutedColor, font: { size: 10 } } },
+          },
+        },
+      });
+    }
+
+    const dailyEl = document.getElementById("channelsDailyChart");
+    if (dailyEl) {
+      if (dailyEl._hgChart) dailyEl._hgChart.destroy();
+      const payload = dailyEl.dataset.chart ? JSON.parse(dailyEl.dataset.chart) : null;
+      if (payload && Array.isArray(payload.labels)) {
+        const s = payload.series || {};
+        const ds = [
+          { label: "WhatsApp", data: s.whatsapp || [], backgroundColor: "#1F9D6B", borderRadius: 4 },
+          { label: "Instagram", data: s.instagram || [], backgroundColor: "#A855F7", borderRadius: 4 },
+          { label: "Facebook", data: s.facebook || [], backgroundColor: "#3B82F6", borderRadius: 4 },
+          { label: "Telegram", data: s.telegram || [], backgroundColor: "#38BDF8", borderRadius: 4 },
+        ].filter((d) => d.data.some((v) => v > 0) || d.label === "WhatsApp" || d.label === "Instagram");
+        dailyEl._hgChart = new window.Chart(dailyEl.getContext("2d"), {
+          type: "bar",
+          data: { labels: payload.labels, datasets: ds },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: {
+                display: true,
+                position: "bottom",
+                labels: { color: mutedColor, boxWidth: 10, boxHeight: 10, font: { size: 11 } },
+              },
+            },
+            scales: {
+              x: { stacked: true, grid: { display: false }, ticks: { color: mutedColor, maxTicksLimit: 10, font: { size: 10 } } },
+              y: { stacked: true, beginAtZero: true, grid: { color: gridColor }, ticks: { color: mutedColor, precision: 0, font: { size: 10 } } },
+            },
+          },
+        });
+      }
+    }
+
+    const acctEl = document.getElementById("channelsAccountBarChart");
+    if (acctEl) {
+      if (acctEl._hgChart) acctEl._hgChart.destroy();
+      const accts = acctEl.dataset.accounts ? JSON.parse(acctEl.dataset.accounts) : [];
+      if (Array.isArray(accts) && accts.length) {
+        acctEl._hgChart = new window.Chart(acctEl.getContext("2d"), {
+          type: "bar",
+          data: {
+            labels: accts.map((a) => a.name),
+            datasets: [
+              { label: "Received", data: accts.map((a) => a.received), backgroundColor: "#1F9D6B", borderRadius: 4 },
+              { label: "Sent", data: accts.map((a) => a.sent), backgroundColor: "#3B3F9E", borderRadius: 4 },
+              { label: "Comments", data: accts.map((a) => a.comments), backgroundColor: "#8FA6B3", borderRadius: 4 },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: {
+                display: true,
+                position: "bottom",
+                labels: { color: mutedColor, boxWidth: 10, boxHeight: 10, font: { size: 11 } },
+              },
+            },
+            scales: {
+              x: { grid: { display: false }, ticks: { color: mutedColor, font: { size: 11 } } },
+              y: { beginAtZero: true, grid: { color: gridColor }, ticks: { color: mutedColor, precision: 0, font: { size: 10 } } },
+            },
+          },
+        });
+      }
+    }
   }
 
   window.submitInlineAiPrompt = async function (e, form) {
@@ -1418,6 +1521,26 @@
         }
       },
     };
+  };
+
+  window.copyText = async function (elementId, btn) {
+    const el = document.getElementById(elementId);
+    if (!el) return;
+    const value = (el.textContent || "").trim();
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      window.showToast("Copied to clipboard", value, "ok");
+      if (btn) {
+        const orig = btn.innerHTML;
+        btn.innerHTML = '<i class="fa-solid fa-check text-[11px]"></i> Copied';
+        setTimeout(() => {
+          btn.innerHTML = orig;
+        }, 1500);
+      }
+    } catch (_) {
+      window.showToast("Copy failed", "Select and copy manually.", "bad");
+    }
   };
 
   window.refreshHubAiStatus = async function () {
