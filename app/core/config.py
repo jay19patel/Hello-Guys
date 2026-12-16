@@ -48,11 +48,15 @@ class AppSettings(BaseSettings):
     media_root: Path = Path("./media")
     max_upload_bytes: int = Field(default=25 * 1024 * 1024, ge=1024)
 
-    # Voice, STT & Realtime Calling (overridden by AIConfig in DB)
+    # Voice, TTS, STT & Realtime Calling (overridden by AIConfig in DB via Settings UI)
     ai_mode: Literal["auto", "on", "off"] = "auto"
-    stt_base_url: str = "http://host.docker.internal:8090/v1"
-    stt_model: str = "whisper-1"
-    stt_api_key: str = "local-mlx"
+    stt_base_url: str = ""
+    stt_model: str = "whisper-large-v3-turbo"
+    stt_api_key: str = ""
+    tts_provider: Literal["edge", "openai", "chatterbox"] = "edge"
+    tts_base_url: str = ""
+    tts_model: str = "tts-1"
+    tts_api_key: str = ""
     hg_tts_english_voice: str = "en-GB-SoniaNeural"
     hg_tts_hindi_voice: str = "hi-IN-SwaraNeural"
     hg_tts_gujarati_voice: str = "gu-IN-DhwaniNeural"

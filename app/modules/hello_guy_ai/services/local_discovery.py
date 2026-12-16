@@ -205,17 +205,17 @@ async def _probe_stt(client: httpx.AsyncClient) -> list[LocalDiscoveredSTT]:
         except Exception as exc:
             logger.debug("local_stt_probe_miss", origin=origin, error=str(exc))
 
-    # Provide standard local preset when MLX STT server is stopped so user can still select 1-click.
+    # Provide local/SSH-bridge preset when STT server is stopped so user can configure with 1 click.
     default_origin = "http://host.docker.internal:8090" if _in_docker() else "http://127.0.0.1:8090"
     default_v1 = f"{default_origin}/v1"
     if default_v1 not in seen_bases:
         found.append(
             LocalDiscoveredSTT(
-                label=f"MLX Whisper Preset ({default_v1} · Offline — run ./run-ai.sh)",
+                label=f"Local / SSH Bridge Whisper ({default_v1})",
                 engine="mlx-whisper",
                 base_url=default_v1,
                 model="whisper-1",
-                api_key="local-mlx",
+                api_key="",
                 running=False,
             )
         )

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts the Chatterbox voice server on this Mac (GPU). Creates its virtualenv the first time (~3 GB with the model).
+# Starts the standalone Chatterbox voice-cloning server on this Mac/GPU machine.
 set -euo pipefail
 VENV="${CHATTERBOX_VENV:-$HOME/chatterbox-venv}"
 if [ ! -x "$VENV/bin/python" ]; then

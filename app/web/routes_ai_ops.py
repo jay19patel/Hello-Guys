@@ -11,7 +11,10 @@ from app.modules.conversations.router import ConversationsDep
 from app.modules.google_workspace.dependencies import GoogleOAuthDep
 from app.modules.hello_guy_ai.dependencies import AIConsoleDep, ChatServiceDep
 from app.modules.hello_guy_ai.services.ai_mode import build_hub_ai_status
-from app.modules.hello_guy_ai.services.meeting_service import resolve_effective_stt
+from app.modules.hello_guy_ai.services.meeting_service import (
+    resolve_effective_stt,
+    resolve_effective_tts,
+)
 from app.modules.hello_guy_ai.services.voice_service import VOICE_CHOICES, language_voices
 from app.modules.webhooks_gateway.dependencies import WebhookGatewayDep
 from app.modules.workspace_ops.dependencies import AuditJobServiceDep, BriefServiceDep
@@ -843,6 +846,7 @@ async def settings_page(
         voice_choices=VOICE_CHOICES,
         effective_voices=language_voices(ai_cfg),
         effective_stt=resolve_effective_stt(ai_cfg, cipher),
+        effective_tts=resolve_effective_tts(ai_cfg, cipher),
         gstatus={
             "is_connected": bool(acct.refresh_token_encrypted),
             "email": acct.email,
@@ -883,6 +887,11 @@ async def web_save_voices(
     request: Request,
     _session: WebAdminDep,
     console: AIConsoleDep,
+    tts_provider: Annotated[str, Form()] = "edge",
+    tts_base_url: Annotated[str, Form()] = "",
+    tts_model: Annotated[str, Form()] = "",
+    tts_api_key: Annotated[str, Form()] = "",
+    clear_tts_api_key: Annotated[str, Form()] = "",
     tts_voice_en: Annotated[str, Form()] = "",
     tts_voice_hi: Annotated[str, Form()] = "",
     tts_voice_gu: Annotated[str, Form()] = "",
@@ -890,6 +899,11 @@ async def web_save_voices(
     if not _session.ai_enabled:
         return redirect_see_other("/settings", request=request)
     await console.update_settings(
+        tts_provider=tts_provider,
+        tts_base_url=tts_base_url,
+        tts_model=tts_model,
+        tts_api_key=tts_api_key,
+        clear_tts_api_key=bool(clear_tts_api_key),
         tts_voice_en=tts_voice_en,
         tts_voice_hi=tts_voice_hi,
         tts_voice_gu=tts_voice_gu,

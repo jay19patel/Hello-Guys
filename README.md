@@ -120,7 +120,7 @@ flowchart LR
 | :---: | :---: |
 | ![Omnichannel Inbox](docs/screenshots/12-inbox.png) | ![Workspace Ops](docs/screenshots/13-ops.png) |
 
-**Segregated Configuration (`/settings`):** Clean 5-section workspace configuration with local auto-discovery (`Ollama`, `MLX Whisper`, `LiveKit`, `Chatterbox`), inline LLM Edit + Connection Test, per-agent voices & accents, and Google OAuth.
+**Segregated Configuration (`/settings`):** Clean 5-section workspace configuration with local/bridge discovery (`Ollama`, `MLX Whisper`, `Chatterbox`), inline LLM Edit + Connection Test, switchable TTS/STT providers, per-agent voices & accents, and Google OAuth.
 
 ![Workspace Settings](docs/screenshots/14-settings.png)
 
@@ -128,26 +128,27 @@ flowchart LR
 
 ## Quick Start
 
-### Option 1: Unified Launcher (`./run.sh` — Recommended on macOS)
-Starts host **MLX Whisper STT (`:8090`)**, optional **ngrok** tunnel, and the **Docker Compose** stack (`app`, `worker`, `livekit`, `livekit-agent`, `redis`):
+### Option 1: Core SaaS via Docker Compose
+Starts the lightweight core stack (`app`, `worker`, `redis`) with zero local GPU or ML dependencies:
 
-```bash
-./run.sh
-```
-
-Run directly on localhost without Docker:
-
-```bash
-./run.sh --local
-```
-
-### Option 2: Docker Compose Only
 ```bash
 cp .env.example .env
 docker compose up -d --build
 ```
 
 Open **`http://localhost:8081`** and create your Admin account on `/login`.
+
+### Option 2: Optional Local AI & SSH / Ngrok Bridge (Mac GPU -> Server)
+If you want to power LLM (`Ollama`), STT (`MLX Whisper`), or Voice Cloning (`Chatterbox`) from your Mac without paid cloud API keys:
+
+```bash
+# Localhost / Docker Desktop:
+./local_ai/bridge.sh
+
+# Or tunnel privately to your remote server / expose over HTTPS ngrok:
+./local_ai/bridge.sh nj-studio
+./local_ai/bridge.sh --mode ngrok
+```
 
 ### Seed Demo Data (Optional)
 ```bash
@@ -160,7 +161,7 @@ docker compose exec app /app/.venv/bin/python scripts/seed_workspace_demo.py
 ## Tech Stack & Repository Structure
 
 - **Backend:** Python 3.11+, FastAPI, SQLAlchemy 2.0 Async + SQLite (`aiosqlite`), Alembic
-- **AI & Voice:** LiteLLM, LiveKit Agents (`livekit-plugins-silero`, `livekit-plugins-openai`), MLX Whisper, Edge TTS, Chatterbox
+- **AI & Voice:** LiteLLM, Native FastAPI WebSocket + Browser VAD Voice Calls, Configurable TTS (`Edge TTS` / `OpenAI` / `Chatterbox`), Configurable STT (`Groq` / `OpenAI` / `local_ai` bridge)
 - **Workers & Rendering:** `arq` + Redis, HyperFrames (`0.10.20`), Remotion, `ffmpeg`, Pillow
 - **Frontend:** Jinja2 SSR + HTMX + Alpine.js + Tailwind CSS
 
@@ -175,32 +176,31 @@ docker compose exec app /app/.venv/bin/python scripts/seed_workspace_demo.py
 │   │   ├── channels/             # WhatsApp, Instagram, Messenger, Telegram, web widget
 │   │   ├── creative_studio/      # Research, AI scripting, Edge TTS, HyperFrames & Remotion
 │   │   ├── google_workspace/     # Google OAuth, Calendar, Meet, Sheets, Drive
-│   │   ├── hello_guy_ai/         # Multi-agent engine, tools, LiveKit worker, MLX STT, analytics
+│   │   ├── hello_guy_ai/         # Multi-agent engine, tools, WebSocket voice call, analytics
 │   │   └── workspace_ops/        # Follow-ups (Hinglish NLP), briefs, notifications, audit jobs
 │   └── web/                      # SSR routes, templates, static JS/CSS
+├── local_ai/                     # Standalone host AI runtime (MLX STT, Chatterbox, SSH/ngrok bridge)
 ├── scripts/                      # seed_cms_dummy.py, seed_workspace_demo.py
 ├── tests/                        # Integration & unit tests (pytest + respx)
 ├── docs/                         # README screenshots, walkthrough videos & PDF carousel deck
 ├── Dockerfile
-├── docker-compose.yml
-└── run.sh
+└── docker-compose.yml
 ```
 
 ---
 
 ## Environment Variables (`.env.example` & `docker-compose.yml`)
 
-Key variables configured in `.env` / `docker-compose.yml` (LLM keys, LiveKit credentials, voices, and Google OAuth can also be saved encrypted in `/settings`):
+Key variables configured in `.env` / `docker-compose.yml` (LLM keys, TTS/STT endpoints, voices, and Google OAuth can also be saved encrypted in `/settings`):
 
 | Variable | Purpose | Default / Example |
 | :--- | :--- | :--- |
 | `APP_ENV` | Runtime environment (`local`, `test`, `production`) | `local` |
 | `DATABASE_URL` | Async SQLite database path | `sqlite+aiosqlite:///./data/app.db` |
 | `REDIS_URL` | Redis broker for `arq` workers & realtime events | `redis://localhost:6379/0` |
-| `LIVEKIT_URL` / `LIVEKIT_PUBLIC_URL` | LiveKit WebRTC server & browser URL | Configured in `docker-compose.yml` / `/settings` |
-| `HG_WHISPER_MODEL` | Local MLX Whisper STT model | `mlx-community/whisper-small-mlx` |
-| `STT_BASE_URL` | OpenAI-compatible STT server endpoint | `http://host.docker.internal:8090/v1` |
-| `OLLAMA_API_BASE` | Local Ollama endpoint | `http://host.docker.internal:11434` |
+| `TTS_PROVIDER` / `TTS_BASE_URL` | TTS backend (`edge`, `openai`, `chatterbox`) | `edge` (configured in `/settings`) |
+| `STT_BASE_URL` / `STT_MODEL` | OpenAI-compatible STT endpoint (`Groq`, `OpenAI`, bridge) | Configured in `/settings` |
+| `HG_WHISPER_MODEL` | Local MLX Whisper STT model (used by `local_ai/bridge.sh`) | `mlx-community/whisper-small-mlx` |
 
 ---
 

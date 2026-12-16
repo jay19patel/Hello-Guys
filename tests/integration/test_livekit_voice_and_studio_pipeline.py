@@ -1228,3 +1228,81 @@ async def test_meeting_ask_keeps_single_session_thread_across_specialists(
     assert "Conversations (1)" in page.text
     assert "Sales Assistant" in page.text
     assert "General Assistant" in page.text
+
+
+@respx.mock
+async def test_decoupled_tts_and_stt_settings_switching(
+    client: httpx.AsyncClient,
+    test_app: FastAPI,
+) -> None:
+    from app.modules.creative_studio.narrator import chatterbox_url
+    from app.modules.hello_guy_ai.models.ai_models import AIConfig
+    from app.modules.hello_guy_ai.services.meeting_service import (
+        resolve_effective_stt,
+        resolve_effective_tts,
+    )
+    from app.modules.hello_guy_ai.services.voice_service import EdgeWhisperSpeechAdapter
+
+    admin = await _bootstrap_admin(client)
+
+    patch_resp = await client.patch(
+        "/api/v1/ai/console/settings",
+        headers=admin,
+        json={
+            "tts_provider": "openai",
+            "tts_base_url": "https://tts.example.com/v1",
+            "tts_model": "gpt-4o-mini-tts",
+            "tts_api_key": "sk-tts-secret",
+            "stt_base_url": "https://stt.example.com/v1",
+            "stt_model": "whisper-large-v3-turbo",
+            "stt_api_key": "sk-stt-secret",
+        },
+    )
+    assert patch_resp.status_code == 200
+    body = patch_resp.json()
+    assert body["tts_provider"] == "openai"
+    assert body["tts_base_url"] == "https://tts.example.com/v1"
+    assert body["tts_model"] == "gpt-4o-mini-tts"
+    assert body["stt_base_url"] == "https://stt.example.com/v1"
+
+    openai_tts_mock = respx.post("https://tts.example.com/v1/audio/speech").mock(
+        return_value=httpx.Response(200, content=b"ID3fake-mp3-bytes")
+    )
+    remote_stt_mock = respx.post("https://stt.example.com/v1/audio/transcriptions").mock(
+        return_value=httpx.Response(200, json={"text": "Hello from remote STT", "language": "en"})
+    )
+
+    async with test_app.state.session_factory() as session:
+        cfg = (await session.execute(select(AIConfig))).scalar_one()
+        eff_tts = resolve_effective_tts(cfg, test_app.state.cipher)
+        eff_stt = resolve_effective_stt(cfg, test_app.state.cipher)
+        assert eff_tts["api_key"] == "sk-tts-secret"
+        assert eff_stt["api_key"] == "sk-stt-secret"
+
+    adapter = EdgeWhisperSpeechAdapter(
+        stt_base_url=eff_stt["base_url"],
+        stt_api_key=eff_stt["api_key"],
+        stt_model=eff_stt["model"],
+        tts_provider=eff_tts["provider"],
+        tts_base_url=eff_tts["base_url"],
+        tts_model=eff_tts["model"],
+        tts_api_key=eff_tts["api_key"],
+    )
+    mp3 = await adapter.synthesize("Hello from Settings", voice="alloy")
+    assert mp3 == b"ID3fake-mp3-bytes"
+    assert openai_tts_mock.called
+
+    transcript = await adapter.transcribe_with_language(b"RIFF0000WAVE", filename="test.wav")
+    assert transcript["text"] == "Hello from remote STT"
+    assert remote_stt_mock.called
+
+    # Switch TTS to Chatterbox bridge URL and verify Studio narrator resolves it from DB
+    switch_resp = await client.patch(
+        "/api/v1/ai/console/settings",
+        headers=admin,
+        json={"tts_provider": "chatterbox", "tts_base_url": "http://127.0.0.1:8765"},
+    )
+    assert switch_resp.status_code == 200
+    async with test_app.state.session_factory() as session:
+        cfg2 = (await session.execute(select(AIConfig))).scalar_one()
+        assert chatterbox_url(cfg2) == "http://127.0.0.1:8765"

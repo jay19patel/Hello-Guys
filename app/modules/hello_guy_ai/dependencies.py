@@ -71,6 +71,7 @@ from app.modules.hello_guy_ai.services.console_service import AIConsoleService
 from app.modules.hello_guy_ai.services.meeting_service import (
     MeetingService,
     resolve_effective_stt,
+    resolve_effective_tts,
 )
 from app.modules.hello_guy_ai.services.voice_service import (
     EdgeWhisperSpeechAdapter,
@@ -246,11 +247,16 @@ async def build_call_services(
     ai_configs = AIConfigRepository(uow.session)
     cfg = await ai_configs.get_singleton()
     stt = resolve_effective_stt(cfg, cipher)
+    tts = resolve_effective_tts(cfg, cipher)
     speech = EdgeWhisperSpeechAdapter(
         stt_base_url=stt["base_url"],
         stt_api_key=stt["api_key"],
         stt_model=stt["model"],
         voices=language_voices(cfg),
+        tts_provider=tts["provider"],
+        tts_base_url=tts["base_url"],
+        tts_model=tts["model"],
+        tts_api_key=tts["api_key"],
     )
     meeting_service = MeetingService(
         chat=chat_service,
@@ -320,11 +326,16 @@ async def get_speech_adapter(
     """Build SpeechPort configured from AIConfig DB settings + env fallbacks."""
     cfg = await AIConfigRepository(uow.session).get_singleton()
     stt = resolve_effective_stt(cfg, cipher)
+    tts = resolve_effective_tts(cfg, cipher)
     return EdgeWhisperSpeechAdapter(
         stt_base_url=stt["base_url"],
         stt_api_key=stt["api_key"],
         stt_model=stt["model"],
         voices=language_voices(cfg),
+        tts_provider=tts["provider"],
+        tts_base_url=tts["base_url"],
+        tts_model=tts["model"],
+        tts_api_key=tts["api_key"],
     )
 
 

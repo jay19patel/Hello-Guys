@@ -23,7 +23,10 @@ from app.modules.hello_guy_ai.models.ai_models import (
     Run,
     Trigger,
 )
-from app.modules.hello_guy_ai.services.meeting_service import resolve_effective_stt
+from app.modules.hello_guy_ai.services.meeting_service import (
+    resolve_effective_stt,
+    resolve_effective_tts,
+)
 from app.modules.hello_guy_ai.services.voice_service import language_voices
 
 _PROBE_TIMEOUT = httpx.Timeout(1.5, connect=0.8)
@@ -195,6 +198,7 @@ async def build_hub_ai_status(
     )
 
     stt = resolve_effective_stt(cfg, cipher, app_cfg)
+    tts = resolve_effective_tts(cfg, cipher, app_cfg)
     voices = language_voices(cfg, app_cfg)
 
     workers_online = 0
@@ -246,27 +250,45 @@ async def build_hub_ai_status(
         ai_detail = f"No chat model saved ({active_model_count} total) — configure in Settings"
 
     # 3. TTS component
+    tts_provider = tts["provider"]
+    tts_url = tts["base_url"]
     chatterbox_up = bool(local_info and local_info.chatterbox_running)
-    tts_status = "online"
-    tts_detail = (
-        f"Chatterbox Running + Edge TTS ({voices['en']})"
-        if chatterbox_up
-        else f"Edge TTS Ready (EN: {voices['en']}, HI: {voices['hi']})"
-    )
+    if tts_provider == "openai":
+        tts_status = "online" if tts_url else "needs_config"
+        tts_detail = (
+            f"OpenAI/Custom TTS · {tts_model} ({tts_url})"
+            if (tts_model := tts["model"] or "tts-1") and tts_url
+            else "TTS Base URL required for OpenAI/Custom TTS"
+        )
+    elif tts_provider == "chatterbox":
+        cb_ok = chatterbox_up or bool(tts_url)
+        tts_status = "online" if chatterbox_up else ("configured" if cb_ok else "needs_config")
+        tts_detail = (
+            f"Chatterbox Voice Clone · {tts_url}"
+            if tts_url
+            else "Chatterbox URL not configured (falls back to Edge TTS)"
+        )
+    else:
+        tts_status = "online"
+        tts_detail = (
+            f"Edge TTS Ready + Chatterbox Online ({local_info.chatterbox_url})"
+            if chatterbox_up and local_info is not None
+            else f"Edge TTS Ready (EN: {voices['en']}, HI: {voices['hi']})"
+        )
 
     # 4. STT component
     stt_is_local = _is_local_url(stt["base_url"])
-    stt_scope = "Local" if stt_is_local else "Cloud/Remote"
+    stt_scope = "Local/Tunnel" if stt_is_local else "Cloud/Remote"
     if not stt["base_url"]:
-        stt_status = "needs_config"
-        stt_detail = "No STT endpoint configured"
+        stt_status = "configured"
+        stt_detail = "Built-in Whisper / Browser Speech (or set Groq/Tunnel STT URL in Settings)"
     elif stt_reachable is True:
         stt_status = "online"
         stt_detail = f"{stt_scope} STT reachable ({stt['model']})"
     elif stt_reachable is False:
         stt_status = "offline" if stt_is_local else "configured"
         stt_detail = (
-            f"Local STT offline (start ./run-ai.sh) · {stt['base_url']}"
+            f"STT endpoint unreachable ({stt['base_url']}) · start bridge or switch to Groq"
             if stt_is_local
             else f"Remote STT configured ({stt['base_url']})"
         )
@@ -277,17 +299,17 @@ async def build_hub_ai_status(
     # 2. Realtime Voice Call (WebSocket + Browser VAD + Barge-In)
     if stt_status == "online":
         voice_status = "online"
-        voice_detail = "WebSocket Call + Barge-In Ready (Whisper STT + Edge TTS)"
+        voice_detail = f"WebSocket Call Ready (STT: {stt_scope} · TTS: {tts_provider})"
     elif stt["base_url"]:
         voice_status = "configured"
         voice_detail = (
-            "WebSocket Call Ready · Start ./run-ai.sh or use Groq STT for high accuracy"
+            f"WebSocket Call Ready · {stt_scope} STT offline (start bridge or use Groq)"
             if stt_is_local
-            else f"WebSocket Call Ready · {stt_scope} STT + Edge TTS"
+            else f"WebSocket Call Ready · {stt_scope} STT + {tts_provider} TTS"
         )
     else:
-        voice_status = "needs_config"
-        voice_detail = "WebSocket Call Ready · Configure STT or use browser speech"
+        voice_status = "online"
+        voice_detail = f"WebSocket Call Ready (Built-in/Browser STT · TTS: {tts_provider})"
 
     # 5. Agents & Flows component
     agents_status = "online" if active_agents > 0 else "needs_config"

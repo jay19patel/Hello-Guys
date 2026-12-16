@@ -36,6 +36,10 @@ class AIConfig(SingletonMixin, TimestampMixin, Base):
     default_timezone: Mapped[str] = mapped_column(
         String(64), default=DEFAULT_TIMEZONE, nullable=False
     )
+    tts_provider: Mapped[str] = mapped_column(String(40), default="edge", nullable=False)
+    tts_base_url: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    tts_model: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    tts_api_key_encrypted: Mapped[str] = mapped_column(Text, default="", nullable=False)
     tts_voice_en: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     tts_voice_hi: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     tts_voice_gu: Mapped[str] = mapped_column(String(64), default="", nullable=False)

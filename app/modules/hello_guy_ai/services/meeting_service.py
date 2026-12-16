@@ -173,6 +173,45 @@ def resolve_effective_stt(
     }
 
 
+def resolve_effective_tts(
+    cfg: AIConfig | None, cipher: CipherService, settings: AppSettings | None = None
+) -> dict[str, str]:
+    """Return TTS provider, endpoint URL, model, and decrypted API key with env fallbacks."""
+    app_cfg = settings or get_settings()
+    raw_key = ""
+    if cfg is not None and cfg.tts_api_key_encrypted:
+        try:
+            raw_key = cipher.decrypt(cfg.tts_api_key_encrypted)
+        except Exception:
+            raw_key = ""
+    provider = (
+        (cfg.tts_provider if cfg else "")
+        or os.environ.get("TTS_PROVIDER")
+        or app_cfg.tts_provider
+        or "edge"
+    ).strip().lower()
+    if provider not in ("edge", "openai", "chatterbox"):
+        provider = "edge"
+    base_url = (
+        (cfg.tts_base_url if cfg else "")
+        or os.environ.get("TTS_BASE_URL")
+        or app_cfg.tts_base_url
+        or (
+            os.environ.get("STUDIO_CHATTERBOX_URL") or app_cfg.studio_chatterbox_url
+            if provider == "chatterbox"
+            else ""
+        )
+    ).strip()
+    return {
+        "provider": provider,
+        "base_url": base_url,
+        "model": (cfg.tts_model if cfg else "")
+        or os.environ.get("TTS_MODEL")
+        or app_cfg.tts_model,
+        "api_key": raw_key or os.environ.get("TTS_API_KEY") or app_cfg.tts_api_key,
+    }
+
+
 def split_speech_chunks(
     text: str, *, first_max: int = 120, chunk_max: int = 220
 ) -> list[str]:

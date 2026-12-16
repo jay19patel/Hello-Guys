@@ -51,16 +51,21 @@ class VoiceError(RuntimeError):
     """Raised when Creative Studio narration synthesis fails."""
 
 
-def chatterbox_url() -> str:
+def chatterbox_url(ai_config: AIConfig | None = None) -> str:
     """Return configured Chatterbox server URL without trailing slash."""
+    db_url = ""
+    if ai_config is not None and ai_config.tts_provider == "chatterbox":
+        db_url = ai_config.tts_base_url
     return (
-        os.environ.get("STUDIO_CHATTERBOX_URL") or get_settings().studio_chatterbox_url
-    ).rstrip("/")
+        db_url
+        or os.environ.get("STUDIO_CHATTERBOX_URL")
+        or get_settings().studio_chatterbox_url
+    ).strip().rstrip("/")
 
 
-def chatterbox_online(timeout: float = 2.0) -> bool:
-    """Return True if the host Chatterbox voice-cloning server responds ok."""
-    url = chatterbox_url()
+def chatterbox_online(timeout: float = 2.0, *, ai_config: AIConfig | None = None) -> bool:
+    """Return True if the configured Chatterbox voice-cloning server responds ok."""
+    url = chatterbox_url(ai_config)
     if not url.startswith(("http://", "https://")):
         return False
     try:
@@ -233,8 +238,41 @@ def _read_wav(path: Path) -> bytes:
         return r.readframes(r.getnframes())
 
 
-def _chatterbox(texts: list[str], language: str, ref: bytes, take: int, work: Path) -> list[bytes]:
-    url, clips = chatterbox_url(), []
+def _chatterbox_headers(ai_config: AIConfig | None = None) -> dict[str, str]:
+    """Return Bearer header when Chatterbox endpoint is protected with an API key."""
+    headers = {"Content-Type": "application/json"}
+    raw_key = (os.environ.get("CHATTERBOX_API_KEY") or os.environ.get("TTS_API_KEY") or "").strip()
+    if (
+        not raw_key
+        and ai_config is not None
+        and ai_config.tts_api_key_encrypted
+        and ai_config.tts_provider == "chatterbox"
+    ):
+        try:
+            from app.core.security import CipherService
+
+            raw_key = CipherService(get_settings().field_encryption_key).decrypt(
+                ai_config.tts_api_key_encrypted
+            )
+        except Exception:
+            raw_key = ""
+    if raw_key:
+        headers["Authorization"] = f"Bearer {raw_key}"
+    return headers
+
+
+def _chatterbox(
+    texts: list[str],
+    language: str,
+    ref: bytes,
+    take: int,
+    work: Path,
+    *,
+    base_url: str = "",
+    ai_config: AIConfig | None = None,
+) -> list[bytes]:
+    url, clips = (base_url or chatterbox_url(ai_config)).rstrip("/"), []
+    headers = _chatterbox_headers(ai_config)
     for i in range(0, len(texts), BATCH):
         body = {
             "lines": texts[i : i + BATCH],
@@ -245,7 +283,7 @@ def _chatterbox(texts: list[str], language: str, ref: bytes, take: int, work: Pa
         req = urllib.request.Request(  # noqa: S310
             f"{url}/speak",
             data=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json"},
+            headers=headers,
         )
         try:
             with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:  # noqa: S310
@@ -253,7 +291,7 @@ def _chatterbox(texts: list[str], language: str, ref: bytes, take: int, work: Pa
         except (OSError, ValueError, KeyError) as exc:
             raise VoiceError(
                 f"The Chatterbox server at {url} did not answer ({exc}). "
-                "Start it: tools/chatterbox.sh"
+                "Start it: local_ai/bridge.sh"
             ) from exc
         for b64 in wavs:
             path = work / "cb.wav"
@@ -313,7 +351,7 @@ def resolve_voice(
         own = default_voice
 
     wants_chatterbox = own is not None or voice == "chatterbox"
-    if wants_chatterbox and lang in CHATTERBOX_LANGS and chatterbox_online():
+    if wants_chatterbox and lang in CHATTERBOX_LANGS and chatterbox_online(ai_config=ai_config):
         return "chatterbox", own
     if wants_chatterbox:
         log.warning("chatterbox_unavailable_fallback_to_edge", lang=lang)
@@ -356,6 +394,7 @@ def narrate(
     with tempfile.TemporaryDirectory(prefix="voice-") as d:
         work = Path(d)
         if engine == "chatterbox":
+            cb_url = chatterbox_url(ai_config)
             cloned = who if isinstance(who, StudioVoice) else None
             ref = (
                 resolve_media_path(cloned.sample_wav_path).read_bytes()
@@ -364,7 +403,13 @@ def narrate(
             )
             best = [
                 _judge(t, c, lang, work)
-                for t, c in zip(texts, _chatterbox(texts, lang, ref, 0, work), strict=True)
+                for t, c in zip(
+                    texts,
+                    _chatterbox(
+                        texts, lang, ref, 0, work, base_url=cb_url, ai_config=ai_config
+                    ),
+                    strict=True,
+                )
             ]
             for take in range(1, TAKES):
                 redo = [i for i, b in enumerate(best) if b[0] > 0]
@@ -372,7 +417,15 @@ def narrate(
                     break
                 for i, clip in zip(
                     redo,
-                    _chatterbox([texts[i] for i in redo], lang, ref, take, work),
+                    _chatterbox(
+                        [texts[i] for i in redo],
+                        lang,
+                        ref,
+                        take,
+                        work,
+                        base_url=cb_url,
+                        ai_config=ai_config,
+                    ),
                     strict=True,
                 ):
                     best[i] = min(best[i], _judge(texts[i], clip, lang, work), key=lambda b: b[0])

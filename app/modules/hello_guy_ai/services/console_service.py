@@ -465,6 +465,11 @@ class AIConsoleService:
         ai_enabled: bool | None = None,
         default_system_prompt: str | None = None,
         daily_token_limit: int | None = None,
+        tts_provider: str | None = None,
+        tts_base_url: str | None = None,
+        tts_model: str | None = None,
+        tts_api_key: str | None = None,
+        clear_tts_api_key: bool = False,
         tts_voice_en: str | None = None,
         tts_voice_hi: str | None = None,
         tts_voice_gu: str | None = None,
@@ -483,6 +488,18 @@ class AIConsoleService:
             cfg.default_system_prompt = default_system_prompt
         if daily_token_limit is not None:
             cfg.daily_token_limit_per_user = daily_token_limit
+        if tts_provider is not None:
+            cleaned_prov = tts_provider.strip().lower()
+            if cleaned_prov in ("edge", "openai", "chatterbox"):
+                cfg.tts_provider = cleaned_prov
+        if tts_base_url is not None:
+            cfg.tts_base_url = tts_base_url.strip()[:255]
+        if tts_model is not None:
+            cfg.tts_model = tts_model.strip()[:100]
+        if clear_tts_api_key:
+            cfg.tts_api_key_encrypted = ""
+        elif tts_api_key is not None and tts_api_key.strip():
+            cfg.tts_api_key_encrypted = self._cipher.encrypt(tts_api_key.strip())
         if tts_voice_en is not None:
             cfg.tts_voice_en = tts_voice_en.strip()[:64]
         if tts_voice_hi is not None:

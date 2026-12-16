@@ -32,13 +32,17 @@ services:
       MEDIA_ROOT: /app/media
       CORS_ORIGINS: '["http://localhost:8081","http://127.0.0.1:8081","http://localhost:3000","http://127.0.0.1:3000"]'
       LITELLM_LOCAL_MODEL_COST_MAP: "True"
-      # Optional AI / Voice URLs (override via .env or Settings UI for cloud/online services)
+      # Optional AI / Voice URLs (configure in Settings UI or .env; zero local dependency by default)
       AI_MODE: ${AI_MODE:-auto}
-      STT_BASE_URL: ${STT_BASE_URL:-http://host.docker.internal:8090/v1}
-      STT_API_KEY: ${STT_API_KEY:-local-mlx}
-      STT_MODEL: ${STT_MODEL:-whisper-1}
-      STUDIO_CHATTERBOX_URL: ${STUDIO_CHATTERBOX_URL:-http://host.docker.internal:8765}
-      OLLAMA_API_BASE: ${OLLAMA_API_BASE:-http://host.docker.internal:11434}
+      STT_BASE_URL: ${STT_BASE_URL:-}
+      STT_API_KEY: ${STT_API_KEY:-}
+      STT_MODEL: ${STT_MODEL:-whisper-large-v3-turbo}
+      TTS_PROVIDER: ${TTS_PROVIDER:-edge}
+      TTS_BASE_URL: ${TTS_BASE_URL:-}
+      TTS_MODEL: ${TTS_MODEL:-tts-1}
+      TTS_API_KEY: ${TTS_API_KEY:-}
+      STUDIO_CHATTERBOX_URL: ${STUDIO_CHATTERBOX_URL:-}
+      OLLAMA_API_BASE: ${OLLAMA_API_BASE:-}
       HF_HOME: /app/media/hf-cache
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -77,8 +81,12 @@ services:
       MEDIA_ROOT: /app/media
       LITELLM_LOCAL_MODEL_COST_MAP: "True"
       AI_MODE: ${AI_MODE:-auto}
-      STUDIO_CHATTERBOX_URL: ${STUDIO_CHATTERBOX_URL:-http://host.docker.internal:8765}
-      OLLAMA_API_BASE: ${OLLAMA_API_BASE:-http://host.docker.internal:11434}
+      TTS_PROVIDER: ${TTS_PROVIDER:-edge}
+      TTS_BASE_URL: ${TTS_BASE_URL:-}
+      TTS_MODEL: ${TTS_MODEL:-tts-1}
+      TTS_API_KEY: ${TTS_API_KEY:-}
+      STUDIO_CHATTERBOX_URL: ${STUDIO_CHATTERBOX_URL:-}
+      OLLAMA_API_BASE: ${OLLAMA_API_BASE:-}
       HF_HOME: /app/media/hf-cache
     extra_hosts:
       - "host.docker.internal:host-gateway"

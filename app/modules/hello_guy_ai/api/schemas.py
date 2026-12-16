@@ -237,6 +237,11 @@ class AIConfigUpdate(BaseModel):
     ai_enabled: bool | None = None
     default_system_prompt: str | None = None
     daily_token_limit_per_user: int | None = Field(default=None, ge=100)
+    tts_provider: str | None = None
+    tts_base_url: str | None = None
+    tts_model: str | None = None
+    tts_api_key: str | None = None
+    clear_tts_api_key: bool = False
     tts_voice_en: str | None = None
     tts_voice_hi: str | None = None
     tts_voice_gu: str | None = None
@@ -258,6 +263,9 @@ class AIConfigRead(BaseModel):
     daily_token_limit_per_user: int
     retention_days: int
     default_timezone: str
+    tts_provider: str = "edge"
+    tts_base_url: str = ""
+    tts_model: str = ""
     tts_voice_en: str = ""
     tts_voice_hi: str = ""
     tts_voice_gu: str = ""

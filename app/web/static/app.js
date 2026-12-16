@@ -650,7 +650,7 @@
     if (!item || !f) return;
     f.querySelector('[name="stt_base_url"]').value = item.base_url || "";
     f.querySelector('[name="stt_model"]').value = item.model || "whisper-1";
-    f.querySelector('[name="stt_api_key"]').value = item.api_key || "local-mlx";
+    f.querySelector('[name="stt_api_key"]').value = item.api_key || "";
   };
 
   window.applyGroqSTTPreset = function () {
@@ -661,6 +661,38 @@
     const keyInput = f.querySelector('[name="stt_api_key"]');
     if (keyInput) keyInput.focus();
     window.showToast("Groq Whisper Loaded", "Paste your Groq API key and click Save STT.", "ok");
+  };
+
+  window.applyOpenAISTTPreset = function () {
+    const f = document.getElementById("stt-config-form");
+    if (!f) return;
+    f.querySelector('[name="stt_base_url"]').value = "https://api.openai.com/v1";
+    f.querySelector('[name="stt_model"]').value = "whisper-1";
+    const keyInput = f.querySelector('[name="stt_api_key"]');
+    if (keyInput) keyInput.focus();
+    window.showToast("OpenAI Whisper Loaded", "Paste your OpenAI API key and click Save STT.", "ok");
+  };
+
+  window.applyTTSPreset = function (provider) {
+    const f = document.getElementById("tts-config-form");
+    if (!f) return;
+    const prov = f.querySelector('[name="tts_provider"]');
+    const urlEl = f.querySelector('[name="tts_base_url"]');
+    const modelEl = f.querySelector('[name="tts_model"]');
+    if (prov) prov.value = provider;
+    if (provider === "edge") {
+      if (urlEl) urlEl.value = "";
+      if (modelEl) modelEl.value = "";
+      window.showToast("Edge TTS Selected", "Free built-in neural voices ready — click Save TTS Settings.", "ok");
+    } else if (provider === "openai") {
+      if (urlEl) urlEl.value = "https://api.openai.com/v1";
+      if (modelEl) modelEl.value = "gpt-4o-mini-tts";
+      window.showToast("OpenAI TTS Preset", "Enter API key (or custom speech URL) and click Save TTS Settings.", "ok");
+    } else if (provider === "chatterbox") {
+      if (urlEl) urlEl.value = "http://127.0.0.1:8765";
+      if (modelEl) modelEl.value = "chatterbox-mtl";
+      window.showToast("Chatterbox Bridge Preset", "Start local_ai/bridge.sh and click Save TTS Settings.", "ok");
+    }
   };
 
   function _populateLocalPanels(data, scope) {
@@ -696,8 +728,8 @@
         const opts = data.stt_options || [];
         const anyRunning = opts.some((x) => x.running);
         statusEl.innerHTML = anyRunning
-          ? '<span class="text-ok font-semibold">Local Whisper STT detected and running</span>'
-          : '<span class="text-warn font-semibold">Server stopped · host preset loaded (start ./run-ai.sh)</span>';
+          ? '<span class="text-ok font-semibold">Whisper STT endpoint reachable</span>'
+          : '<span class="text-warn font-semibold">No local bridge detected · preset URL loaded (start local_ai/bridge.sh or use Groq)</span>';
         sel.innerHTML = opts
           .map((o, idx) => `<option value="${idx}">${escapeHtml(o.label)}</option>`)
           .join("");
