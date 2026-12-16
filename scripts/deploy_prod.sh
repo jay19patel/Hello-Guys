@@ -37,6 +37,9 @@ fernet_key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii")
 replacements = {
     "APP_ENV=local": "APP_ENV=production",
     "DEBUG=true": "DEBUG=false",
+    'CORS_ORIGINS=["http://localhost:3000","http://127.0.0.1:3000"]': (
+        'CORS_ORIGINS=["https://office.njtechstudio.in","http://office.njtechstudio.in"]'
+    ),
     "JWT_SECRET_KEY=change-me-dev-jwt-secret-at-least-32-bytes": f"JWT_SECRET_KEY={jwt_secret}",
     "FIELD_ENCRYPTION_KEY=": f"FIELD_ENCRYPTION_KEY={fernet_key}",
 }
