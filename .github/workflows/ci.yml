@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [production, fastapi, develop]
+    branches: [fastapi, develop]
   pull_request:
-    branches: [production, fastapi, develop]
+    branches: [production]
 
 jobs:
   app:
