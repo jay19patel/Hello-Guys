@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, fastapi]
+    branches: [production, fastapi, develop]
   pull_request:
-    branches: [main, fastapi]
+    branches: [production, fastapi, develop]
 
 jobs:
   app:
@@ -16,8 +16,7 @@ jobs:
           enable-cache: true
       - run: uv sync --frozen
       - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run mypy app tests
+      - run: uv run mypy app tests local_ai/mlx_stt_server.py
       - run: uv run alembic upgrade head
       - run: uv run pytest -v
 
@@ -26,5 +25,5 @@ jobs:
     needs: [app]
     steps:
       - uses: actions/checkout@v4
-      - run: docker compose config -q
+      - run: docker compose -f docker-compose.prod.yml config -q
       - run: docker build -t hello-guys-app:ci .

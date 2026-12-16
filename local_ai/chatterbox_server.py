@@ -7,7 +7,7 @@ Usage:
     <chatterbox-venv>/bin/python local_ai/chatterbox_server.py [--host 0.0.0.0] [--port 8765]
 
 Optional env:
-    CHATTERBOX_API_KEY=<secret>  Enforce Bearer authentication on POST /speak (recommended for ngrok)
+    CHATTERBOX_API_KEY=<secret>  Require Bearer auth on POST /speak (recommended for ngrok)
 """
 
 from __future__ import annotations

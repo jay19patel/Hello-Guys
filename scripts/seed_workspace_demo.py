@@ -482,7 +482,10 @@ async def _seed_ops_and_channels(session: AsyncSession, owner_id: int | None) ->
                 source="ai",
                 app_scope="workspace",
                 agent_id="ops_analyst",
-                summary="2 deals won (INR 1.85L + $4.8K), 1 Creative Studio pack rendered to done, and 3 pending high-priority follow-ups.",
+                summary=(
+                    "2 deals won (INR 1.85L + $4.8K), 1 Creative Studio pack rendered to done, "
+                    "and 3 pending high-priority follow-ups."
+                ),
                 key_points_json=[
                     "FinEdge Pay LiveKit bilingual deal at negotiation stage.",
                     "Creative Studio Asset #1 rendered cleanly (long + short MP4 + slide deck).",
@@ -527,7 +530,10 @@ async def _seed_ops_and_channels(session: AsyncSession, owner_id: int | None) ->
             contact_id=contact.id,
             external_message_id="msg-demo-in-1",
             direction="incoming",
-            text="Namaste, kya aap log Hindi + English AI voice agent aur CRM integration setup karte hain?",
+            text=(
+                "Namaste, kya aap log Hindi + English AI voice agent aur CRM integration "
+                "setup karte hain?"
+            ),
             status="received",
         )
         session.add(inbound)
@@ -538,8 +544,8 @@ async def _seed_ops_and_channels(session: AsyncSession, owner_id: int | None) ->
                 contact_id=contact.id,
                 inbound_message_id=inbound.id,
                 suggested_text=(
-                    "Namaste Aarav! Haan bilkul — hum LiveKit real-time Hindi/English AI voice "
-                    "agents ke saath full CRM, Google Meet, aur WhatsApp automation setup karte hain."
+                    "Namaste Aarav! Haan bilkul — hum realtime Hindi/English AI voice agents ke "
+                    "saath full CRM, Google Meet, aur WhatsApp automation setup karte hain."
                 ),
                 status="pending",
             )
