@@ -1,4 +1,4 @@
-"""Unified Speech (TTS/STT) Port shared across AI Voice, LiveKit, and Creative Studio."""
+"""Unified Speech (TTS/STT) Port shared across AI Voice Calls and Creative Studio."""
 
 from typing import Protocol, runtime_checkable
 

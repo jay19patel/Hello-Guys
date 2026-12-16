@@ -1,4 +1,4 @@
-"""Voice services (STT + Edge TTS) implementing SpeechPort for Meeting Room, LiveKit, and Studio."""
+"""Voice services (STT + Edge TTS) implementing SpeechPort for Voice Calls and Studio."""
 
 from __future__ import annotations
 
@@ -8,9 +8,10 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 import wave
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import edge_tts
 import httpx
@@ -61,7 +62,7 @@ _MALE_VOICES: frozenset[str] = frozenset(
     }
 )
 _MULTILINGUAL_PROMPT = (
-    "नमस्ते, Hello, Creative Studio, CRM, LiveKit — Hindi, Gujarati and English conversation."
+    "नमस्ते, Hello, Creative Studio, CRM, Hello-Guys — Hindi, Gujarati and English conversation."
 )
 _CODE_BLOCK_RE = re.compile(r"```[\s\S]*?```")
 _INLINE_CODE_RE = re.compile(r"`([^`]*)`")
@@ -172,38 +173,46 @@ def _is_wav16k_mono(audio_bytes: bytes) -> bool:
         return False
 
 
-def transcribe_audio_local(
-    audio_bytes: bytes, filename: str = "recording.webm", language: str = ""
-) -> dict[str, str]:
-    """Transcribe Hindi, Gujarati, or English audio locally with MLX Whisper."""
+def _validate_and_prepare_wav16k(
+    tmp_path: Path, audio_bytes: bytes, filename: str, language: str
+) -> tuple[Path, str | None]:
+    """Validate audio buffer size, normalize language hint, and ensure 16kHz mono WAV."""
     if not audio_bytes:
         raise ValueError("Audio recording is empty.")
     if len(audio_bytes) > MAX_AUDIO_BYTES:
         raise ValueError("Audio file exceeds the 25 MB limit.")
 
-    suffix = Path(filename).suffix.lower() or ".webm"
+    suffix = Path(filename).suffix.lower() or ".wav"
     if len(suffix) > 10 or not suffix.startswith("."):
-        suffix = ".webm"
+        suffix = ".wav"
 
     lang_hint = language.strip().lower() or None
     if lang_hint and lang_hint not in {"hi", "gu", "en"}:
         lang_hint = None
 
+    wav_path = tmp_path / "audio_16k.wav"
+    if _is_wav16k_mono(audio_bytes):
+        wav_path.write_bytes(audio_bytes)
+    else:
+        src_path = tmp_path / f"input{suffix}"
+        src_path.write_bytes(audio_bytes)
+        convert_to_wav16k(src_path, wav_path)
+    return wav_path, lang_hint
+
+
+def transcribe_audio_local(
+    audio_bytes: bytes, filename: str = "recording.webm", language: str = ""
+) -> dict[str, str]:
+    """Transcribe Hindi, Gujarati, or English audio locally with MLX Whisper."""
     try:
         import mlx_whisper
     except ImportError as exc:
         raise VoiceProcessingError("mlx-whisper is not installed on this machine.") from exc
 
     with tempfile.TemporaryDirectory(prefix="hg_stt_") as tmp_dir:
-        tmp_path = Path(tmp_dir)
-        wav_path = tmp_path / "audio_16k.wav"
-        if _is_wav16k_mono(audio_bytes):
-            wav_path.write_bytes(audio_bytes)
-        else:
-            src_path = tmp_path / f"input{suffix}"
-            src_path.write_bytes(audio_bytes)
-            convert_to_wav16k(src_path, wav_path)
-
+        wav_path, lang_hint = _validate_and_prepare_wav16k(
+            Path(tmp_dir), audio_bytes, filename, language
+        )
         try:
             whisper_model = (os.environ.get("HG_WHISPER_MODEL") or DEFAULT_WHISPER_MODEL).strip()
             result = mlx_whisper.transcribe(
@@ -219,6 +228,50 @@ def transcribe_audio_local(
     text = str(result.get("text") or "").strip()
     detected_language = str(result.get("language") or lang_hint or "").strip()
     return {"text": text, "language": detected_language}
+
+
+_FASTER_WHISPER_LOCK = threading.Lock()
+_FASTER_WHISPER_MODEL: Any = None
+
+
+def _get_faster_whisper_model(model_name: str) -> Any:
+    """Load and cache in-process Faster-Whisper CPU int8 model cleanly once."""
+    global _FASTER_WHISPER_MODEL
+    with _FASTER_WHISPER_LOCK:
+        if _FASTER_WHISPER_MODEL is None:
+            from faster_whisper import WhisperModel
+
+            _FASTER_WHISPER_MODEL = WhisperModel(model_name, device="cpu", compute_type="int8")
+        return _FASTER_WHISPER_MODEL
+
+
+def transcribe_audio_faster_whisper(
+    audio_bytes: bytes, filename: str = "recording.wav", language: str = ""
+) -> dict[str, str]:
+    """Transcribe Hindi, Gujarati, or English audio in-process using faster-whisper."""
+    with tempfile.TemporaryDirectory(prefix="hg_fw_") as tmp_dir:
+        wav_path, lang_hint = _validate_and_prepare_wav16k(
+            Path(tmp_dir), audio_bytes, filename, language
+        )
+        model_name = (
+            os.environ.get("HG_FASTER_WHISPER_MODEL")
+            or get_settings().studio_whisper_model
+            or "small"
+        ).strip()
+        try:
+            model = _get_faster_whisper_model(model_name)
+            segments, info = model.transcribe(
+                str(wav_path),
+                language=lang_hint,
+                vad_filter=True,
+                initial_prompt=_MULTILINGUAL_PROMPT,
+            )
+            text = " ".join(seg.text.strip() for seg in segments if seg.text.strip()).strip()
+            detected_lang = str(getattr(info, "language", "") or lang_hint or "").strip()
+            return {"text": text, "language": detected_lang}
+        except Exception as exc:
+            logger.warning("faster_whisper_stt_failed", model=model_name, error=str(exc))
+            raise VoiceProcessingError(f"Built-in Whisper STT failed: {exc}") from exc
 
 
 async def transcribe_audio_remote(
@@ -335,7 +388,7 @@ class EdgeWhisperSpeechAdapter(SpeechPort):
     async def transcribe_with_language(
         self, audio_bytes: bytes, *, filename: str = "audio.webm", language: str = ""
     ) -> dict[str, str]:
-        """Transcribe audio locally via mlx-whisper when available, else remote STT API."""
+        """Transcribe via mlx-whisper, remote STT API, or built-in faster-whisper fallback."""
         if not audio_bytes:
             raise ValueError("Audio recording is empty.")
         if len(audio_bytes) > MAX_AUDIO_BYTES:
@@ -347,17 +400,24 @@ class EdgeWhisperSpeechAdapter(SpeechPort):
                 transcribe_audio_local, audio_bytes, filename, language
             )
         except ImportError:
-            if not self._stt_base_url:
-                raise VoiceProcessingError(
-                    "Neither mlx-whisper nor an STT_BASE_URL endpoint is configured."
-                ) from None
-            return await transcribe_audio_remote(
-                audio_bytes,
-                filename=filename,
-                language=language,
-                base_url=self._stt_base_url,
-                api_key=self._stt_api_key,
-                model=self._stt_model,
+            if self._stt_base_url:
+                try:
+                    return await transcribe_audio_remote(
+                        audio_bytes,
+                        filename=filename,
+                        language=language,
+                        base_url=self._stt_base_url,
+                        api_key=self._stt_api_key,
+                        model=self._stt_model,
+                    )
+                except VoiceProcessingError as remote_exc:
+                    logger.warning(
+                        "remote_stt_unavailable_trying_faster_whisper",
+                        base_url=self._stt_base_url,
+                        error=str(remote_exc),
+                    )
+            return await asyncio.to_thread(
+                transcribe_audio_faster_whisper, audio_bytes, filename, language
             )
 
     async def synthesize(

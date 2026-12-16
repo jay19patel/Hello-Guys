@@ -181,6 +181,8 @@ class ChatService(BaseService):
         content: str,
         actor: AuthenticatedPrincipal,
         voice_call: bool = False,
+        agent_id: str | None = None,
+        save_user_message: bool = True,
     ) -> tuple[Run, Message | None]:
         """Append user message, claim active Run, run AgentRunner, return Run + final reply."""
         thread = await self.get_thread(thread_id, actor)
@@ -188,10 +190,12 @@ class ChatService(BaseService):
             raise ThreadBusyError("A team member is handling this chat.")
         await self._check_daily_quota(actor)
         await self._runs.recover_stale_runs(thread.id)
-        user_msg = Message(thread_id=thread.id, role="user", content=content.strip())
-        await self._messages.add(user_msg)
+        if save_user_message:
+            user_msg = Message(thread_id=thread.id, role="user", content=content.strip())
+            await self._messages.add(user_msg)
 
-        run = Run(thread_id=thread.id, agent_id=thread.agent_id, status="queued")
+        target_agent_id = (agent_id or thread.agent_id).strip() or thread.agent_id
+        run = Run(thread_id=thread.id, agent_id=target_agent_id, status="queued")
         await self._runs.create_active_run(run)
         await self._uow.commit()
 

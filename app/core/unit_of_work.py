@@ -59,7 +59,7 @@ class SQLAlchemyUnitOfWork(AbstractUnitOfWork):
         if self._session is None:
             return
         try:
-            if exc_type is not None:
+            if exc_type is not None and self._session.in_transaction():
                 await self._session.rollback()
         finally:
             await self._session.close()

@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import Depends
 
+from app.core.cache import CachePort
 from app.core.dependencies import (
     CacheDep,
     CipherDep,
@@ -12,6 +13,11 @@ from app.core.dependencies import (
     SettingsDep,
     UnitOfWorkDep,
 )
+from app.core.events import EventBus
+from app.core.http_client import ExternalHttpClient
+from app.core.realtime import RealtimeHub
+from app.core.security import CipherService
+from app.core.unit_of_work import SQLAlchemyUnitOfWork
 from app.modules.crm.dependencies import (
     CustomerServiceDep,
     OpportunityServiceDep,
@@ -19,11 +25,31 @@ from app.modules.crm.dependencies import (
 from app.modules.crm.dependencies import (
     MeetingServiceDep as CrmMeetingServiceDep,
 )
+from app.modules.crm.repositories.crm_repository import (
+    ActivityRepository,
+    CustomerFactRepository,
+    CustomerRepository,
+    MeetingRepository,
+    MeetingTranscriptRepository,
+    OpportunityRepository,
+    ServiceRepository,
+)
+from app.modules.crm.services.customer_service import CustomerService
+from app.modules.crm.services.meeting_service import MeetingService as CrmMeetingService
+from app.modules.crm.services.opportunity_service import OpportunityService
 from app.modules.google_workspace.dependencies import (
     GoogleCalendarDep,
     GoogleDriveDep,
     GoogleSheetsDep,
 )
+from app.modules.google_workspace.repositories.google_repository import (
+    GoogleAccountRepository,
+    GoogleFileRepository,
+)
+from app.modules.google_workspace.services.calendar_service import GoogleCalendarService
+from app.modules.google_workspace.services.drive_service import GoogleDriveService
+from app.modules.google_workspace.services.oauth_service import GoogleOAuthService
+from app.modules.google_workspace.services.sheets_service import GoogleSheetsService
 from app.modules.hello_guy_ai.engine.domain_tools import build_default_tool_registry
 from app.modules.hello_guy_ai.engine.llm_gateway import LiteLLMGateway, LLMGateway
 from app.modules.hello_guy_ai.engine.runner import AgentRunner
@@ -51,28 +77,43 @@ from app.modules.hello_guy_ai.services.voice_service import (
     language_voices,
 )
 from app.modules.pms.dependencies import ProjectServiceDep
+from app.modules.pms.repositories.pms_repository import (
+    MilestoneRepository,
+    ProjectRepository,
+    TaskRepository,
+)
+from app.modules.pms.services.pms_service import ProjectService
 from app.modules.workspace_ops.dependencies import FollowUpServiceDep
+from app.modules.workspace_ops.repositories.followup_repository import (
+    FollowUpChannelRepository,
+    FollowUpRepository,
+)
+from app.modules.workspace_ops.repositories.notification_repository import NotificationRepository
+from app.modules.workspace_ops.services.followup_service import FollowUpService
+from app.modules.workspace_ops.services.notification_service import NotificationService
 
 
 def get_llm_gateway(http: HttpClientDep) -> LLMGateway:
     return LiteLLMGateway(http)
 
 
-def get_chat_service(
-    uow: UnitOfWorkDep,
-    cipher: CipherDep,
-    cache: CacheDep,
-    realtime: RealtimeHubDep,
-    llm: Annotated[LLMGateway, Depends(get_llm_gateway)],
-    customers: CustomerServiceDep,
-    opportunities: OpportunityServiceDep,
-    meetings: CrmMeetingServiceDep,
-    followups: FollowUpServiceDep,
-    calendar: GoogleCalendarDep,
-    sheets: GoogleSheetsDep,
-    drive: GoogleDriveDep,
-    pms: ProjectServiceDep,
+def build_chat_service_core(
+    *,
+    uow: SQLAlchemyUnitOfWork,
+    cipher: CipherService,
+    cache: CachePort,
+    realtime: RealtimeHub,
+    llm: LLMGateway,
+    customers: CustomerService,
+    opportunities: OpportunityService,
+    meetings: CrmMeetingService,
+    followups: FollowUpService,
+    calendar: GoogleCalendarService,
+    sheets: GoogleSheetsService,
+    drive: GoogleDriveService,
+    pms: ProjectService,
 ) -> ChatService:
+    """Build ChatService with complete tool registry and delegation support."""
     # Mutable holder enables recursive multi-agent delegation cleanly through the same runner.
     chat_holder: dict[str, ChatService] = {}
 
@@ -125,6 +166,134 @@ def get_chat_service(
     return chat_service
 
 
+async def build_call_services(
+    uow: SQLAlchemyUnitOfWork,
+    *,
+    cipher: CipherService,
+    cache: CachePort,
+    realtime: RealtimeHub,
+    http: ExternalHttpClient,
+    event_bus: EventBus,
+) -> tuple[MeetingService, EdgeWhisperSpeechAdapter]:
+    """Construct scoped MeetingService and SpeechAdapter for WebSocket call turns."""
+    llm = LiteLLMGateway(http)
+    google_oauth = GoogleOAuthService(
+        uow=uow,
+        repo=GoogleAccountRepository(uow.session),
+        cipher=cipher,
+        cache=cache,
+        http=http,
+    )
+    calendar = GoogleCalendarService(oauth=google_oauth, http=http)
+    sheets = GoogleSheetsService(
+        uow=uow, files=GoogleFileRepository(uow.session), oauth=google_oauth, http=http
+    )
+    drive = GoogleDriveService(
+        uow=uow, files=GoogleFileRepository(uow.session), oauth=google_oauth, http=http
+    )
+    customers = CustomerService(
+        uow=uow,
+        customers=CustomerRepository(uow.session),
+        facts=CustomerFactRepository(uow.session),
+        activities=ActivityRepository(uow.session),
+        event_bus=event_bus,
+    )
+    opportunities = OpportunityService(
+        uow=uow,
+        opportunities=OpportunityRepository(uow.session),
+        services=ServiceRepository(uow.session),
+        activities=ActivityRepository(uow.session),
+        customer_service=customers,
+    )
+    crm_meetings = CrmMeetingService(
+        uow=uow,
+        meetings=MeetingRepository(uow.session),
+        transcripts=MeetingTranscriptRepository(uow.session),
+        activities=ActivityRepository(uow.session),
+        customers=CustomerRepository(uow.session),
+        opportunities=OpportunityRepository(uow.session),
+        calendar_port=calendar,
+    )
+    followups = FollowUpService(
+        uow=uow,
+        followups=FollowUpRepository(uow.session),
+        channels=FollowUpChannelRepository(uow.session),
+        notifier=NotificationService(
+            uow=uow, repo=NotificationRepository(uow.session), realtime=realtime
+        ),
+    )
+    pms = ProjectService(
+        uow=uow,
+        projects=ProjectRepository(uow.session),
+        tasks=TaskRepository(uow.session),
+        milestones=MilestoneRepository(uow.session),
+    )
+    chat_service = build_chat_service_core(
+        uow=uow,
+        cipher=cipher,
+        cache=cache,
+        realtime=realtime,
+        llm=llm,
+        customers=customers,
+        opportunities=opportunities,
+        meetings=crm_meetings,
+        followups=followups,
+        calendar=calendar,
+        sheets=sheets,
+        drive=drive,
+        pms=pms,
+    )
+    ai_configs = AIConfigRepository(uow.session)
+    cfg = await ai_configs.get_singleton()
+    stt = resolve_effective_stt(cfg, cipher)
+    speech = EdgeWhisperSpeechAdapter(
+        stt_base_url=stt["base_url"],
+        stt_api_key=stt["api_key"],
+        stt_model=stt["model"],
+        voices=language_voices(cfg),
+    )
+    meeting_service = MeetingService(
+        chat=chat_service,
+        ai_configs=ai_configs,
+        models=LLMModelRepository(uow.session),
+        cipher=cipher,
+        llm=llm,
+    )
+    return meeting_service, speech
+
+
+def get_chat_service(
+    uow: UnitOfWorkDep,
+    cipher: CipherDep,
+    cache: CacheDep,
+    realtime: RealtimeHubDep,
+    llm: Annotated[LLMGateway, Depends(get_llm_gateway)],
+    customers: CustomerServiceDep,
+    opportunities: OpportunityServiceDep,
+    meetings: CrmMeetingServiceDep,
+    followups: FollowUpServiceDep,
+    calendar: GoogleCalendarDep,
+    sheets: GoogleSheetsDep,
+    drive: GoogleDriveDep,
+    pms: ProjectServiceDep,
+) -> ChatService:
+    return build_chat_service_core(
+        uow=uow,
+        cipher=cipher,
+        cache=cache,
+        realtime=realtime,
+        llm=llm,
+        customers=customers,
+        opportunities=opportunities,
+        meetings=meetings,
+        followups=followups,
+        calendar=calendar,
+        sheets=sheets,
+        drive=drive,
+        pms=pms,
+    )
+
+
 def get_ai_console_service(
     uow: UnitOfWorkDep,
     cipher: CipherDep,
@@ -165,7 +334,7 @@ def get_meeting_service(
     llm: Annotated[LLMGateway, Depends(get_llm_gateway)],
     chat: Annotated[ChatService, Depends(get_chat_service)],
 ) -> MeetingService:
-    """Build MeetingService for AI Meeting Room routing and LiveKit tokens."""
+    """Build MeetingService for AI Meeting Room routing and realtime voice calls."""
     return MeetingService(
         chat=chat,
         ai_configs=AIConfigRepository(uow.session),

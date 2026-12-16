@@ -48,12 +48,8 @@ class AppSettings(BaseSettings):
     media_root: Path = Path("./media")
     max_upload_bytes: int = Field(default=25 * 1024 * 1024, ge=1024)
 
-    # Voice, STT & LiveKit Calling (overridden by AIConfig in DB)
+    # Voice, STT & Realtime Calling (overridden by AIConfig in DB)
     ai_mode: Literal["auto", "on", "off"] = "auto"
-    livekit_url: str = "ws://livekit:7880"
-    livekit_public_url: str = "ws://127.0.0.1:7880"
-    livekit_api_key: str = "devkey"
-    livekit_api_secret: str = "secret"  # noqa: S105
     stt_base_url: str = "http://host.docker.internal:8090/v1"
     stt_model: str = "whisper-1"
     stt_api_key: str = "local-mlx"

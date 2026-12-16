@@ -23,15 +23,12 @@ from app.modules.hello_guy_ai.models.ai_models import (
     Run,
     Trigger,
 )
-from app.modules.hello_guy_ai.services.meeting_service import (
-    resolve_effective_livekit,
-    resolve_effective_stt,
-)
+from app.modules.hello_guy_ai.services.meeting_service import resolve_effective_stt
 from app.modules.hello_guy_ai.services.voice_service import language_voices
 
 _PROBE_TIMEOUT = httpx.Timeout(1.5, connect=0.8)
 _LOCAL_HOSTS = frozenset(
-    {"", "localhost", "127.0.0.1", "0.0.0.0", "host.docker.internal", "livekit"}  # noqa: S104
+    {"", "localhost", "127.0.0.1", "0.0.0.0", "host.docker.internal"}  # noqa: S104
 )
 _log = structlog.get_logger(__name__)
 
@@ -76,25 +73,6 @@ def _is_local_url(raw_url: str) -> bool:
     return host in _LOCAL_HOSTS
 
 
-def _ws_to_http(ws_url: str) -> str:
-    clean = ws_url.strip().rstrip("/")
-    if clean.startswith("wss://"):
-        return "https://" + clean.removeprefix("wss://")
-    if clean.startswith("ws://"):
-        return "http://" + clean.removeprefix("ws://")
-    return clean
-
-
-async def _probe_http_reachable(client: httpx.AsyncClient, url: str) -> bool:
-    if not url.startswith(("http://", "https://")):
-        return False
-    try:
-        resp = await client.get(url)
-        return resp.status_code < 500
-    except Exception:
-        return False
-
-
 async def _probe_openai_endpoint(
     client: httpx.AsyncClient, base_url: str, api_key: str = ""
 ) -> bool:
@@ -132,7 +110,7 @@ async def build_hub_ai_status(
             "mode_locked": mode_locked,
             "mode_label": "Manual Mode · AI Off",
             "summary": (
-                "AI, Agents, LiveKit Voice, Speech & automated AI flows are OFF. "
+                "AI, Agents, Realtime Voice Calls, Speech & automated AI flows are OFF. "
                 "CRM, Projects, CMS, Inbox, Channels & Google Workspace run in manual mode."
             ),
             "components": {
@@ -142,9 +120,9 @@ async def build_hub_ai_status(
                     "detail": "Off · No API keys or local models required",
                 },
                 "voice": {
-                    "label": "Voice & LiveKit",
+                    "label": "Realtime Voice Call",
                     "status": "off",
-                    "detail": "Off · LiveKit calls disabled",
+                    "detail": "Off · Hands-free voice calls disabled",
                 },
                 "tts": {
                     "label": "Text-to-Speech (TTS)",
@@ -216,7 +194,6 @@ async def build_hub_ai_status(
         ).scalar_one_or_none()
     )
 
-    lk = resolve_effective_livekit(cfg, cipher, app_cfg)
     stt = resolve_effective_stt(cfg, cipher, app_cfg)
     voices = language_voices(cfg, app_cfg)
 
@@ -232,29 +209,16 @@ async def build_hub_ai_status(
             workers_online = 0
 
     local_info: Any = None
-    lk_reachable: bool | None = None
     stt_reachable: bool | None = None
     if probe_services:
         from app.modules.hello_guy_ai.services.local_discovery import discover_local_services
 
         async with httpx.AsyncClient(timeout=_PROBE_TIMEOUT) as client:
-            lk_http = _ws_to_http(lk["url"])
-            lk_pub_http = _ws_to_http(lk["public_url"])
-            lk_pub_probe = (
-                _probe_http_reachable(client, lk_pub_http)
-                if lk_pub_http != lk_http
-                else asyncio.sleep(0, result=False)
-            )
-            local_res, lk_main_ok, lk_pub_ok, stt_ok = await asyncio.gather(
+            local_res, stt_ok = await asyncio.gather(
                 discover_local_services(http_client=client),
-                _probe_http_reachable(client, lk_http),
-                lk_pub_probe,
                 _probe_openai_endpoint(client, stt["base_url"], stt["api_key"]),
             )
             local_info = local_res
-            lk_reachable = bool(
-                lk_main_ok or lk_pub_ok or any(w.running for w in local_res.webrtc_options)
-            )
             stt_reachable = bool(stt_ok or any(s.running for s in local_res.stt_options))
 
     # 1. AI / LLM component
@@ -280,26 +244,6 @@ async def build_hub_ai_status(
     else:
         ai_status = "needs_config"
         ai_detail = f"No chat model saved ({active_model_count} total) — configure in Settings"
-
-    # 2. Voice / LiveKit component
-    lk_is_local = _is_local_url(lk["url"]) and _is_local_url(lk["public_url"])
-    lk_scope = "Local" if lk_is_local else "Cloud/Remote"
-    if not lk["url"] and not lk["public_url"]:
-        voice_status = "needs_config"
-        voice_detail = "No LiveKit URL configured"
-    elif lk_reachable is True:
-        voice_status = "online"
-        voice_detail = f"{lk_scope} LiveKit reachable ({lk['public_url'] or lk['url']})"
-    elif lk_reachable is False:
-        voice_status = "offline" if lk_is_local else "configured"
-        voice_detail = (
-            f"Local LiveKit offline (start ./run-ai.sh) · {lk['public_url'] or lk['url']}"
-            if lk_is_local
-            else f"Cloud URL configured ({lk['public_url'] or lk['url']})"
-        )
-    else:
-        voice_status = "configured"
-        voice_detail = f"{lk_scope} · {lk['public_url'] or lk['url']}"
 
     # 3. TTS component
     chatterbox_up = bool(local_info and local_info.chatterbox_running)
@@ -330,6 +274,21 @@ async def build_hub_ai_status(
         stt_status = "configured"
         stt_detail = f"{stt_scope} · {stt['base_url']}"
 
+    # 2. Realtime Voice Call (WebSocket + Browser VAD + Barge-In)
+    if stt_status == "online":
+        voice_status = "online"
+        voice_detail = "WebSocket Call + Barge-In Ready (Whisper STT + Edge TTS)"
+    elif stt["base_url"]:
+        voice_status = "configured"
+        voice_detail = (
+            "WebSocket Call Ready · Start ./run-ai.sh or use Groq STT for high accuracy"
+            if stt_is_local
+            else f"WebSocket Call Ready · {stt_scope} STT + Edge TTS"
+        )
+    else:
+        voice_status = "needs_config"
+        voice_detail = "WebSocket Call Ready · Configure STT or use browser speech"
+
     # 5. Agents & Flows component
     agents_status = "online" if active_agents > 0 else "needs_config"
     flow_parts = [f"{active_agents} active agent(s)"]
@@ -349,10 +308,14 @@ async def build_hub_ai_status(
         "ai_enabled": True,
         "mode_locked": mode_locked,
         "mode_label": "AI Enabled",
-        "summary": "AI, Specialist Agents, Voice/LiveKit & automated AI flows are active.",
+        "summary": "AI, Specialist Agents, Realtime Voice Calls & automated AI flows are active.",
         "components": {
             "ai": {"label": "AI & LLM Models", "status": ai_status, "detail": ai_detail},
-            "voice": {"label": "Voice & LiveKit", "status": voice_status, "detail": voice_detail},
+            "voice": {
+                "label": "Realtime Voice Call",
+                "status": voice_status,
+                "detail": voice_detail,
+            },
             "tts": {"label": "Text-to-Speech (TTS)", "status": tts_status, "detail": tts_detail},
             "stt": {"label": "Speech-to-Text (STT)", "status": stt_status, "detail": stt_detail},
             "agents": {

@@ -57,11 +57,6 @@ async def update_settings(
         stt_model=payload.stt_model,
         stt_api_key=payload.stt_api_key,
         clear_stt_api_key=payload.clear_stt_api_key,
-        livekit_url=payload.livekit_url,
-        livekit_public_url=payload.livekit_public_url,
-        livekit_api_key=payload.livekit_api_key,
-        livekit_api_secret=payload.livekit_api_secret,
-        clear_livekit_api_secret=payload.clear_livekit_api_secret,
         research_topics=payload.research_topics,
         youtube_api_key=payload.youtube_api_key,
         clear_youtube_api_key=payload.clear_youtube_api_key,
@@ -69,7 +64,7 @@ async def update_settings(
     return AIConfigRead.model_validate(cfg)
 
 
-@router.get("/system-status", summary="Live Hub status for AI, Voice/LiveKit, TTS/STT, and Agents")
+@router.get("/system-status", summary="Live Hub status for AI, Voice Calls, TTS/STT, and Agents")
 async def system_status(
     request: Request,
     _staff: StaffPrincipalDep,
@@ -311,7 +306,7 @@ async def live_runs(_staff: StaffPrincipalDep, console: AIConsoleDep) -> dict[st
 @_ai_active_router.get(
     "/local-detect",
     response_model=LocalDiscoveryRead,
-    summary="Auto-detect local Ollama, MLX STT, LiveKit, and Chatterbox services (Admin)",
+    summary="Auto-detect local Ollama, MLX STT, and Chatterbox services (Admin)",
 )
 async def detect_local_services(_admin: AdminPrincipalDep) -> LocalDiscoveryRead:
     """Scan local runtime endpoints and return selectable models and service URLs."""

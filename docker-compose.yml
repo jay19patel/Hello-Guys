@@ -34,10 +34,6 @@ services:
       LITELLM_LOCAL_MODEL_COST_MAP: "True"
       # Optional AI / Voice URLs (override via .env or Settings UI for cloud/online services)
       AI_MODE: ${AI_MODE:-auto}
-      LIVEKIT_URL: ${LIVEKIT_URL:-ws://livekit:7880}
-      LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-ws://127.0.0.1:7880}
-      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
-      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret}
       STT_BASE_URL: ${STT_BASE_URL:-http://host.docker.internal:8090/v1}
       STT_API_KEY: ${STT_API_KEY:-local-mlx}
       STT_MODEL: ${STT_MODEL:-whisper-1}

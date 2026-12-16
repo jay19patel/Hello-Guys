@@ -25,7 +25,7 @@
       <form method="post" action="/web/hub/ai-toggle" hx-post="/web/hub/ai-toggle" hx-target="#app-main" class="m-0">
         <input type="hidden" name="enabled" value="{{ '0' if ai_enabled else '1' }}" />
         <input type="hidden" name="return_to" value="/" />
-        <button type="submit" class="btn btn-ghost btn-sm" title="{{ 'Switch OFF all AI, Voice, LiveKit, and automated AI flows' if ai_enabled else 'Enable AI Agents, LiveKit Voice, TTS/STT, and AI flows' }}">
+        <button type="submit" class="btn btn-ghost btn-sm" title="{{ 'Switch OFF all AI, Realtime Voice, and automated AI flows' if ai_enabled else 'Enable AI Agents, Realtime Voice Call, TTS/STT, and AI flows' }}">
           <i class="fa-solid fa-power-off"></i>
           <span>{% if ai_enabled %}Turn AI OFF (Manual){% else %}Turn AI ON{% endif %}</span>
         </button>
@@ -262,7 +262,7 @@
       <span class="text-[14px] font-semibold text-[color:var(--text-hero)] cred-lower">AI, Agents &amp; related flows are OFF</span>
       <span class="cred-chip cred-chip--neutral">Manual Mode</span>
     </div>
-    <span class="cred-caption">No API keys, LiveKit, or local models required</span>
+    <span class="cred-caption">No API keys, media servers, or local models required</span>
   </div>
   <p class="text-[13px] text-muted">{{ ai_status.summary }}</p>
   <div class="flex flex-wrap gap-2">

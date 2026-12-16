@@ -51,13 +51,12 @@ async def test_ai_defaults_off_and_manual_mode_hides_ui_and_blocks_ai_flows(
     for comp in ("ai", "voice", "tts", "stt", "agents"):
         assert status_data["components"][comp]["status"] == "off"
 
-    # 2. Hub shows Manual Mode status & toggle, and omits AI Orb, LiveKit, and AI nav/cards.
+    # 2. Hub shows Manual Mode status & toggle, and omits AI Orb, Voice Call, and AI nav/cards.
     hub = await client.get("/")
     assert hub.status_code == 200
     assert "AI, Agents &amp; related flows are OFF" in hub.text
     assert "Turn AI ON" in hub.text
     assert "hg-live-start" not in hub.text
-    assert "livekit-client" not in hub.text
     assert "live-meeting.js" not in hub.text
     assert "ai-orb" not in hub.text
     assert "AI Agents &amp; Live Monitor" not in hub.text
@@ -68,7 +67,7 @@ async def test_ai_defaults_off_and_manual_mode_hides_ui_and_blocks_ai_flows(
     assert "Turn AI ON" in settings_page.text
     assert "Google Workspace Integration" in settings_page.text
     assert "AI Models (LiteLLM Registry)" not in settings_page.text
-    assert "Calling (LiveKit)" not in settings_page.text
+    assert "Voice, Whisper STT &amp; Realtime Calling" not in settings_page.text
 
     # 4. AI SSR pages redirect cleanly to / when AI is OFF.
     for path in ("/ai/meeting", "/agents", "/ai/analytics"):
@@ -80,7 +79,7 @@ async def test_ai_defaults_off_and_manual_mode_hides_ui_and_blocks_ai_flows(
     for method, path in (
         ("GET", "/api/v1/ai/agents"),
         ("POST", "/api/v1/ai/threads"),
-        ("POST", "/api/v1/ai/meeting/token"),
+        ("POST", "/api/v1/ai/meeting/ask"),
         ("POST", "/api/v1/ai/voice/speak"),
         ("GET", "/api/v1/ai/console/models"),
     ):
@@ -200,7 +199,7 @@ async def test_hub_switch_toggles_ai_on_and_off_and_enforces_admin_only(
     assert "AI &amp; Voice Systems Status" in hub_on.text
     assert "Turn AI OFF (Manual)" in hub_on.text
     assert "hg-live-start" in hub_on.text
-    assert "livekit-client" in hub_on.text
+    assert "live-meeting.js" in hub_on.text
     assert "ai-orb" in hub_on.text
 
     status_on = await client.get(

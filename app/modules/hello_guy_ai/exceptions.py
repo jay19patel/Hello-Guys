@@ -45,7 +45,7 @@ class LLMConfigurationError(ValidationError):
 
 
 class VoiceProcessingError(ValidationError):
-    """Speech-to-text, text-to-speech, or LiveKit configuration/processing failed."""
+    """Speech-to-text, text-to-speech, or voice call processing failed."""
 
     default_code = "ai.voice_processing_error"
 

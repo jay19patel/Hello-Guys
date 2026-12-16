@@ -1,25 +1,18 @@
-"""Smart AI Meeting Room service: specialist routing, parallel dispatch, & LiveKit tokens."""
+"""Smart AI Meeting Room service: specialist routing, parallel dispatch & speech chunking."""
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import hmac
-import json
 import os
 import re
-import time
 from typing import Any
-from uuid import uuid4
 
 import structlog
 
 from app.core.config import AppSettings, get_settings
-from app.core.exceptions import ForbiddenError, ValidationError
-from app.core.permissions import AuthenticatedPrincipal, UserRole
+from app.core.exceptions import ValidationError
+from app.core.permissions import AuthenticatedPrincipal
 from app.core.security import CipherService
 from app.modules.hello_guy_ai.engine.llm_gateway import LLMGateway
-from app.modules.hello_guy_ai.exceptions import VoiceProcessingError
 from app.modules.hello_guy_ai.models.ai_models import AIConfig
 from app.modules.hello_guy_ai.repositories.ai_repository import (
     AIConfigRepository,
@@ -180,31 +173,52 @@ def resolve_effective_stt(
     }
 
 
-def resolve_effective_livekit(
-    cfg: AIConfig | None, cipher: CipherService, settings: AppSettings | None = None
-) -> dict[str, str]:
-    """Return LiveKit server URL, browser public URL, API key, and decrypted secret."""
-    app_cfg = settings or get_settings()
-    raw_secret = ""
-    if cfg is not None and cfg.livekit_api_secret_encrypted:
-        try:
-            raw_secret = cipher.decrypt(cfg.livekit_api_secret_encrypted)
-        except Exception:
-            raw_secret = ""
-    return {
-        "url": (cfg.livekit_url if cfg else "")
-        or os.environ.get("LIVEKIT_URL")
-        or app_cfg.livekit_url,
-        "public_url": (cfg.livekit_public_url if cfg else "")
-        or os.environ.get("LIVEKIT_PUBLIC_URL")
-        or app_cfg.livekit_public_url,
-        "api_key": (cfg.livekit_api_key if cfg else "")
-        or os.environ.get("LIVEKIT_API_KEY")
-        or app_cfg.livekit_api_key,
-        "api_secret": (
-            raw_secret or os.environ.get("LIVEKIT_API_SECRET") or app_cfg.livekit_api_secret
-        ),
-    }
+def split_speech_chunks(
+    text: str, *, first_max: int = 120, chunk_max: int = 220
+) -> list[str]:
+    """Split cleaned reply text into natural spoken chunks with a snappy first chunk."""
+    normalized = re.sub(r"\s+", " ", text or "").strip()
+    if not normalized:
+        return []
+
+    raw_sentences = re.split(r"(?<=[.!?।])\s+", normalized)
+    chunks: list[str] = []
+    buf = ""
+
+    def _flush() -> None:
+        nonlocal buf
+        if buf.strip():
+            chunks.append(buf.strip())
+        buf = ""
+
+    for sentence in raw_sentences:
+        part = sentence.strip()
+        if not part:
+            continue
+        limit = first_max if not chunks else chunk_max
+        while len(part) > chunk_max:
+            cut = part.rfind(", ", 0, chunk_max)
+            if cut < 40:
+                cut = part.rfind(" ", 0, chunk_max)
+            if cut < 20:
+                cut = chunk_max
+            head = part[:cut].strip()
+            if buf:
+                _flush()
+            if head:
+                chunks.append(head)
+            part = part[cut:].lstrip(" ,")
+        if not buf:
+            buf = part
+            if not chunks and len(buf) >= 20:
+                _flush()
+        elif len(buf) + 1 + len(part) <= limit:
+            buf = f"{buf} {part}"
+        else:
+            _flush()
+            buf = part
+    _flush()
+    return chunks
 
 
 def resolve_effective_youtube_key(
@@ -251,7 +265,7 @@ def _keyword_route(
 
 
 class MeetingService:
-    """Coordinates multi-agent meeting discovery, smart routing, dispatch, & LiveKit tokens."""
+    """Coordinates multi-agent meeting discovery, smart routing, & conversation dispatch."""
 
     def __init__(
         self,
@@ -385,6 +399,43 @@ class MeetingService:
 
         return ([by_id[aid] for aid in target_ids if aid in by_id], reason)
 
+    async def _get_existing_thread(
+        self, thread_id: str, actor: AuthenticatedPrincipal
+    ) -> Any | None:
+        """Return an accessible thread by id or None when stale or inaccessible."""
+        clean_id = (thread_id or "").strip()
+        if not clean_id:
+            return None
+        try:
+            return await self._chat.get_thread(clean_id, actor)
+        except Exception:
+            logger.debug("meeting_thread_lookup_skipped", thread_id=clean_id, exc_info=True)
+            return None
+
+    async def _resolve_session_thread(
+        self,
+        *,
+        actor: AuthenticatedPrincipal,
+        message: str,
+        default_agent: dict[str, str],
+        session_thread_id: str,
+        thread_map: dict[str, str],
+        timezone_name: str,
+    ) -> Any:
+        """Resolve or create one session Thread shared across specialist turns."""
+        candidates = [session_thread_id, *(str(v) for v in thread_map.values() if v)]
+        for tid in candidates:
+            existing = await self._get_existing_thread(tid, actor)
+            if existing is not None:
+                return existing
+        thread_title = " ".join(message.strip().split())[:72]
+        return await self._chat.create_thread(
+            agent_id=default_agent["id"],
+            title=thread_title or f"Meeting · {default_agent['name']}",
+            actor=actor,
+            timezone_name=timezone_name or "Asia/Kolkata",
+        )
+
     async def dispatch_meeting_turn(
         self,
         *,
@@ -393,43 +444,37 @@ class MeetingService:
         mode: str = "auto",
         agent_ids: list[str] | None = None,
         thread_map: dict[str, str] | None = None,
+        session_thread_id: str = "",
         last_agent_id: str = "",
         timezone_name: str = "Asia/Kolkata",
         voice_call: bool = False,
+        save_user_message: bool = True,
     ) -> dict[str, Any]:
-        """Route a meeting question to specialist(s), execute runs, and return replies."""
+        """Route a meeting question to specialist(s) while keeping one session thread."""
         targets, reason = await self.route_query(
             message=message,
             agent_ids=agent_ids,
             mode=mode,
             last_agent_id=last_agent_id,
         )
-        existing_threads = thread_map or {}
+        session_thread = await self._resolve_session_thread(
+            actor=actor,
+            message=message,
+            default_agent=targets[0],
+            session_thread_id=session_thread_id,
+            thread_map=thread_map or {},
+            timezone_name=timezone_name,
+        )
         dispatches: list[dict[str, Any]] = []
-
-        for agent in targets:
+        for idx, agent in enumerate(targets):
             aid = agent["id"]
-            raw_tid = existing_threads.get(aid)
-            thread = None
-            if raw_tid:
-                try:
-                    thread = await self._chat.get_thread(str(raw_tid), actor)
-                except Exception:
-                    thread = None
-            if thread is None:
-                thread_title = " ".join(message.strip().split())[:72]
-                thread = await self._chat.create_thread(
-                    agent_id=aid,
-                    title=thread_title or f"Meeting · {agent['name']}",
-                    actor=actor,
-                    timezone_name=timezone_name or "Asia/Kolkata",
-                )
-
             run, reply = await self._chat.send_message(
-                thread_id=thread.id,
+                thread_id=session_thread.id,
                 content=message,
                 actor=actor,
                 voice_call=voice_call,
+                agent_id=aid,
+                save_user_message=save_user_message and idx == 0,
             )
             dispatches.append(
                 {
@@ -438,7 +483,7 @@ class MeetingService:
                     "role": agent["role"],
                     "voice": agent["voice"],
                     "accent": agent["accent"],
-                    "thread_id": thread.id,
+                    "thread_id": session_thread.id,
                     "run_id": run.id,
                     "run_status": run.status,
                     "reply": reply.content if reply is not None else (run.error_message or ""),
@@ -446,80 +491,8 @@ class MeetingService:
                 }
             )
 
-        return {"reason": reason, "dispatches": dispatches}
-
-    async def issue_livekit_token(
-        self, *, actor: AuthenticatedPrincipal, room: str = ""
-    ) -> dict[str, str]:
-        """Issue a LiveKit WebRTC room JWT token for an authenticated staff user."""
-        if actor.role not in (UserRole.ADMIN, UserRole.AGENT):
-            raise ForbiddenError("Live AI voice meetings are restricted to staff members.")
-
-        cfg = await self._ai_configs.get_singleton()
-        lk = resolve_effective_livekit(cfg, self._cipher, self._settings)
-        api_key = (lk["api_key"] or "").strip()
-        api_secret = (lk["api_secret"] or "").strip()
-
-        if self._settings.debug or self._settings.app_env in ("local", "test"):
-            api_key = api_key or "devkey"
-            api_secret = api_secret or "secret"
-        elif not api_key or not api_secret or (api_key, api_secret) == ("devkey", "secret"):
-            raise VoiceProcessingError("LiveKit server credentials are not configured.")
-
-        requested = room.strip()
-        prefix = f"meeting-{actor.user_id}-"
-        room_name = (
-            requested
-            if requested.startswith(prefix) and len(requested) <= 96
-            else f"{prefix}{uuid4().hex[:8]}"
-        )
-        identity = f"user-{actor.user_id}"
-        display_name = actor.username
-
-        try:
-            from livekit.api import AccessToken, VideoGrants
-
-            token = (
-                AccessToken(api_key, api_secret)
-                .with_identity(identity)
-                .with_name(display_name)
-                .with_grants(
-                    VideoGrants(
-                        room_join=True,
-                        room=room_name,
-                        can_publish=True,
-                        can_subscribe=True,
-                    )
-                )
-                .to_jwt()
-            )
-        except ImportError:
-            now = int(time.time())
-            header = {"alg": "HS256", "typ": "JWT"}
-            claims = {
-                "iss": api_key,
-                "sub": identity,
-                "name": display_name,
-                "nbf": now,
-                "exp": now + 3600,
-                "video": {
-                    "roomJoin": True,
-                    "room": room_name,
-                    "canPublish": True,
-                    "canSubscribe": True,
-                },
-            }
-
-            def _b64(data: dict[str, Any]) -> str:
-                raw = json.dumps(data, separators=(",", ":")).encode("utf-8")
-                return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
-
-            signing_input = f"{_b64(header)}.{_b64(claims)}"
-            sig = hmac.new(
-                api_secret.encode("utf-8"), signing_input.encode("ascii"), hashlib.sha256
-            ).digest()
-            token = (
-                f"{signing_input}.{base64.urlsafe_b64encode(sig).rstrip(b'=').decode('ascii')}"
-            )
-
-        return {"url": lk["public_url"], "token": token, "room": room_name}
+        return {
+            "reason": reason,
+            "session_thread_id": session_thread.id,
+            "dispatches": dispatches,
+        }

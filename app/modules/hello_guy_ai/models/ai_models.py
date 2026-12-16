@@ -23,7 +23,7 @@ from app.shared.mixins import SingletonMixin, TimestampMixin, utc_now
 
 
 class AIConfig(SingletonMixin, TimestampMixin, Base):
-    """Singleton global AI configuration (LLM limits, TTS/STT, LiveKit, and Research)."""
+    """Singleton global AI configuration (LLM limits, TTS/STT, and Research)."""
 
     __tablename__ = "ai_configs"
 
@@ -42,10 +42,6 @@ class AIConfig(SingletonMixin, TimestampMixin, Base):
     stt_base_url: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     stt_model: Mapped[str] = mapped_column(String(100), default="", nullable=False)
     stt_api_key_encrypted: Mapped[str] = mapped_column(Text, default="", nullable=False)
-    livekit_url: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    livekit_public_url: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    livekit_api_key: Mapped[str] = mapped_column(String(128), default="", nullable=False)
-    livekit_api_secret_encrypted: Mapped[str] = mapped_column(Text, default="", nullable=False)
     research_topics: Mapped[str] = mapped_column(Text, default="", nullable=False)
     youtube_api_key_encrypted: Mapped[str] = mapped_column(Text, default="", nullable=False)
 

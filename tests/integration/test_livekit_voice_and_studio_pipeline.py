@@ -1,13 +1,16 @@
-"""Integration tests for LiveKit Meeting, Voice STT/TTS, Settings, and Creative Studio Pipeline."""
+"""Integration tests for Realtime Voice Call WebSocket, STT/TTS, Settings, & Studio Pipeline."""
 
 from __future__ import annotations
 
+import asyncio
+import base64
 import io
 import json
+from collections.abc import MutableMapping
+from typing import Any, cast
 from unittest.mock import AsyncMock, patch
 
 import httpx
-import jwt
 import respx
 from app.core.security import CipherService
 from app.modules.creative_studio.media import image_slots
@@ -41,13 +44,13 @@ def _tiny_png_bytes() -> bytes:
 
 
 @respx.mock
-async def test_livekit_token_meeting_router_and_voice_endpoints(
+async def test_realtime_call_router_and_voice_endpoints(
     client: httpx.AsyncClient,
     test_app: FastAPI,
 ) -> None:
     admin = await _bootstrap_admin(client)
 
-    # Register a Viewer to verify LiveKit token & voice are staff-restricted.
+    # Register a Viewer to verify voice & call endpoints are staff-restricted.
     reg_v = await client.post(
         "/api/v1/auth/register",
         headers=admin,
@@ -55,40 +58,51 @@ async def test_livekit_token_meeting_router_and_voice_endpoints(
     )
     assert reg_v.status_code == 201
     v_login = await client.post("/api/v1/auth/login", json={"username": "viewer1", "password": PW})
-    viewer = {"Authorization": f"Bearer {v_login.json()['access_token']}"}
-    assert (await client.post("/api/v1/ai/meeting/token", headers=viewer)).status_code == 403
+    viewer_tok = v_login.json()["access_token"]
+    viewer = {"Authorization": f"Bearer {viewer_tok}"}
+    ask_v = await client.post("/api/v1/ai/meeting/ask", headers=viewer, json={"message": "hi"})
+    assert ask_v.status_code == 403
 
-    # Configure LiveKit + STT + Voices via Console Settings API.
+    # Configure STT + Voices via Console Settings API.
     cfg_patch = await client.patch(
         "/api/v1/ai/console/settings",
         headers=admin,
         json={
             "tts_voice_en": "en-IN-NeerjaNeural",
-            "livekit_url": "ws://livekit.internal:7880",
-            "livekit_public_url": "wss://lk.example.test",
-            "livekit_api_key": "lk_test_key",
-            "livekit_api_secret": "lk_test_secret_at_least_32_bytes_ok",
             "stt_base_url": "http://localhost:8090/v1",
             "stt_model": "whisper-1",
             "research_topics": "AI CRM automation\nWhatsApp bots",
         },
     )
     assert cfg_patch.status_code == 200
-    assert cfg_patch.json()["livekit_public_url"] == "wss://lk.example.test"
+    assert cfg_patch.json()["tts_voice_en"] == "en-IN-NeerjaNeural"
+    assert cfg_patch.json()["stt_base_url"] == "http://localhost:8090/v1"
 
-    # Issue LiveKit WebRTC token and inspect JWT claims.
-    tok_resp = await client.post("/api/v1/ai/meeting/token", headers=admin)
-    assert tok_resp.status_code == 200
-    tok_data = tok_resp.json()
-    assert tok_data["url"] == "wss://lk.example.test"
-    assert tok_data["room"].startswith("meeting-1-")
-    claims = jwt.decode(
-        tok_data["token"],
-        "lk_test_secret_at_least_32_bytes_ok",
-        algorithms=["HS256"],
+    # Non-staff user is rejected on the realtime call WebSocket (code 4403).
+    viewer_closed: list[int] = []
+    in_q: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    await in_q.put({"type": "websocket.connect"})
+
+    async def _v_send(msg: MutableMapping[str, Any]) -> None:
+        if msg.get("type") == "websocket.close":
+            viewer_closed.append(int(msg.get("code", 1000)))
+
+    await test_app(
+        {
+            "type": "websocket",
+            "asgi": {"version": "3.0"},
+            "path": "/api/v1/ai/meeting/call",
+            "raw_path": b"/api/v1/ai/meeting/call",
+            "query_string": f"token={viewer_tok}".encode(),
+            "headers": [],
+            "scheme": "ws",
+            "client": ("127.0.0.1", 12345),
+            "server": ("testserver", 80),
+        },
+        in_q.get,
+        _v_send,
     )
-    assert claims["video"]["room"] == tok_data["room"]
-    assert claims["video"]["roomJoin"] is True
+    assert viewer_closed == [4403]
 
     # Meeting agents exclude website_assistant and include specialist metadata.
     agents_resp = await client.get("/api/v1/ai/meeting/agents", headers=admin)
@@ -158,6 +172,96 @@ async def test_livekit_token_meeting_router_and_voice_endpoints(
         )
         assert stt_resp.status_code == 200
         assert stt_resp.json() == {"text": "Show open leads", "language": "en"}
+
+    # Realtime WebSocket Call turn: WAV -> STT -> Agent -> Chunked Edge TTS + Barge-in.
+    admin_tok = admin["Authorization"].removeprefix("Bearer ")
+    ws_in: asyncio.Queue[MutableMapping[str, Any]] = asyncio.Queue()
+    ws_out: asyncio.Queue[MutableMapping[str, Any]] = asyncio.Queue()
+
+    async def _run_ws() -> None:
+        await test_app(
+            {
+                "type": "websocket",
+                "asgi": {"version": "3.0"},
+                "path": "/api/v1/ai/meeting/call",
+                "raw_path": b"/api/v1/ai/meeting/call",
+                "query_string": f"token={admin_tok}&greet=0".encode(),
+                "headers": [],
+                "scheme": "ws",
+                "client": ("127.0.0.1", 12346),
+                "server": ("testserver", 80),
+            },
+            ws_in.get,
+            ws_out.put,
+        )
+
+    async def _next_event() -> dict[str, Any]:
+        while True:
+            ev = await asyncio.wait_for(ws_out.get(), timeout=5.0)
+            if ev["type"] == "websocket.send" and ev.get("text"):
+                return cast(dict[str, Any], json.loads(str(ev["text"])))
+
+    with (
+        patch(
+            "app.modules.hello_guy_ai.services.voice_service.EdgeWhisperSpeechAdapter.transcribe_with_language",
+            new=AsyncMock(return_value={"text": "Hello team, brief status?", "language": "en"}),
+        ),
+        patch(
+            "app.modules.hello_guy_ai.services.voice_service.synthesize_edge_tts",
+            new=AsyncMock(return_value=b"ID3-ws-chunk"),
+        ),
+    ):
+        ws_task = asyncio.create_task(_run_ws())
+        await ws_in.put({"type": "websocket.connect"})
+        accept_ev = await asyncio.wait_for(ws_out.get(), timeout=5.0)
+        assert accept_ev["type"] == "websocket.accept"
+        ready_msg = await _next_event()
+        assert ready_msg["type"] == "ready"
+
+        # Send a simulated 16kHz WAV audio turn over binary WebSocket frame.
+        await ws_in.put({"type": "websocket.receive", "bytes": b"RIFF" + b"\x00" * 300})
+        seen_types: list[str] = []
+        audio_payloads: list[dict[str, Any]] = []
+        while True:
+            msg = await _next_event()
+            seen_types.append(msg["type"])
+            if msg["type"] == "audio":
+                audio_payloads.append(msg)
+            if msg["type"] == "audio_end":
+                break
+        assert "transcript" in seen_types
+        assert "route_info" in seen_types
+        assert len(audio_payloads) >= 1
+        assert base64.b64decode(audio_payloads[0]["b64"]) == b"ID3-ws-chunk"
+
+        # Test ping/pong & barge-in interrupt cancellation mid-synthesis.
+        await ws_in.put({"type": "websocket.receive", "text": json.dumps({"type": "ping"})})
+        assert (await _next_event())["type"] == "pong"
+
+        async def _slow_tts(_text: str, *, voice: str = "") -> bytes:
+            await asyncio.sleep(2.0)
+            return b"ID3-late"
+
+        with patch(
+            "app.modules.hello_guy_ai.services.voice_service.synthesize_edge_tts",
+            new=_slow_tts,
+        ):
+            await ws_in.put(
+                {
+                    "type": "websocket.receive",
+                    "text": json.dumps({"type": "text", "message": "Give update"}),
+                }
+            )
+            while (await _next_event()).get("status") != "speaking":
+                pass
+            await ws_in.put(
+                {"type": "websocket.receive", "text": json.dumps({"type": "interrupt"})}
+            )
+            interrupted_msg = await _next_event()
+            assert interrupted_msg["type"] == "interrupted"
+
+        await ws_in.put({"type": "websocket.disconnect", "code": 1000})
+        await asyncio.wait_for(ws_task, timeout=5.0)
 
 
 def test_clean_script_pack_product_video_image_and_slots() -> None:
@@ -361,7 +465,7 @@ async def test_creative_studio_pipeline_research_script_slots_and_web_pages(
     del_sk = await client.delete("/api/v1/studio/skills/product", headers=admin)
     assert del_sk.status_code == 204
 
-    # 5. SSR Web UI routes for Studio sub-pages, LiveKit JS, and Settings forms.
+    # 5. SSR Web UI routes for Studio sub-pages, Realtime Voice JS, and Settings forms.
     login_web = await client.post(
         "/login",
         data={"mode": "login", "username": "studioadmin", "password": PW},
@@ -378,25 +482,18 @@ async def test_creative_studio_pipeline_research_script_slots_and_web_pages(
         ("/studio/music", "Background Music"),
         ("/studio/skills", "Studio Skills"),
         ("/ai/meeting", "Start Live Call"),
-        ("/settings", "Calling (LiveKit)"),
+        ("/settings", "Realtime Voice Call"),
     ):
         r = await client.get(path)
         assert r.status_code == 200, f"{path} failed: {r.status_code}"
         assert snippet in r.text, f"Missing {snippet!r} on {path}"
 
-    # Verify Settings form posts for Voices, STT, Calling, Research, and Agent Profile.
+    # Verify Settings form posts for Voices, STT, Research, and Agent Profile.
     for url, form_data in (
         ("/web/settings/voices", {"tts_voice_en": "en-GB-SoniaNeural"}),
         (
             "/web/settings/stt",
             {"stt_base_url": "http://127.0.0.1:8090/v1", "stt_model": "whisper-1"},
-        ),
-        (
-            "/web/settings/calling",
-            {
-                "livekit_url": "ws://127.0.0.1:7880",
-                "livekit_public_url": "ws://127.0.0.1:7880",
-            },
         ),
         ("/web/settings/research", {"research_topics": "FastAPI AI SaaS"}),
         (
@@ -545,8 +642,6 @@ async def test_local_service_auto_detection_and_ollama_prefix(
         return_value=httpx.Response(200, json={"data": [{"id": "whisper-1"}]})
     )
     respx.get("http://host.docker.internal:8090/health").mock(return_value=httpx.Response(404))
-    respx.get("http://127.0.0.1:7880/").mock(return_value=httpx.Response(200, text="OK"))
-    respx.get("http://livekit:7880/").mock(return_value=httpx.Response(404))
     respx.get("http://127.0.0.1:8765/health").mock(return_value=httpx.Response(404))
     respx.get("http://host.docker.internal:8765/health").mock(return_value=httpx.Response(404))
 
@@ -564,16 +659,13 @@ async def test_local_service_auto_detection_and_ollama_prefix(
     assert any(
         s["running"] and s["base_url"] == "http://127.0.0.1:8090/v1" for s in body["stt_options"]
     )
-    assert any(
-        w["running"] and w["livekit_url"] == "ws://127.0.0.1:7880" for w in body["webrtc_options"]
-    )
+    assert "webrtc_options" not in body
 
     settings_resp = await client.get("/settings")
     assert settings_resp.status_code == 200
     for marker in (
         "detectLocalServices('llm')",
         "detectLocalServices('stt')",
-        "detectLocalServices('webrtc')",
         "detectLocalServices('all')",
     ):
         assert marker in settings_resp.text
@@ -961,9 +1053,9 @@ async def test_ai_meeting_page_enriches_conversations_and_hides_tool_rows(
     assert "Aapka Creative Studio Pack ready hai." in html
     assert "Delegated from general_assistant" not in html
     assert "secret_raw_tool" not in html
-    assert "Thinking" in html
-    assert "Writing" in html
-    assert "Speaking" in html
+    assert ">thinking<" in html
+    assert ">writing<" in html
+    assert ">speaking<" in html
 
     del_resp = await client.post(f"/web/agents/threads/{visible_id}/delete")
     assert del_resp.status_code in (200, 302, 303)
@@ -1028,4 +1120,111 @@ async def test_ai_analytics_filters_and_pagination(
     assert filtered.status_code == 200
     assert "Showing 1-1 of 1 matching runs" in filtered.text
     assert "Timeout connecting to render worker" in filtered.text
-    assert "FAILED" in filtered.text
+    assert ">failed<" in filtered.text
+
+
+@respx.mock
+async def test_meeting_ask_keeps_single_session_thread_across_specialists(
+    client: httpx.AsyncClient,
+    test_app: FastAPI,
+) -> None:
+    from app.modules.hello_guy_ai.models.ai_models import Message, Run, Thread
+
+    admin = await _bootstrap_admin(client)
+    login_web = await client.post(
+        "/login",
+        data={"mode": "login", "username": "studioadmin", "password": PW},
+        follow_redirects=False,
+    )
+    assert login_web.status_code == 303
+
+    await client.post(
+        "/api/v1/ai/console/models",
+        headers=admin,
+        json={
+            "name": "gpt-4o-mini",
+            "model_id": "gpt-4o-mini",
+            "api_base": "https://api.openai.com/v1",
+            "api_key": "sk-test",
+            "is_default": True,
+        },
+    )
+
+    def _reply_handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        sys_msg = (body.get("messages") or [{}])[0].get("content", "")
+        tag = "sales_assistant" if "sales" in sys_msg.lower() else "general_assistant"
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {"message": {"role": "assistant", "content": f"Reply from {tag}"}}
+                ]
+            },
+        )
+
+    respx.post("https://api.openai.com/v1/chat/completions").mock(side_effect=_reply_handler)
+
+    turn1 = await client.post(
+        "/api/v1/ai/meeting/ask",
+        headers=admin,
+        json={"message": "Hello team", "mode": "general_assistant"},
+    )
+    assert turn1.status_code == 200
+    data1 = turn1.json()
+    session_tid = data1["session_thread_id"]
+    assert session_tid
+    assert data1["dispatches"][0]["thread_id"] == session_tid
+
+    turn2 = await client.post(
+        "/api/v1/ai/meeting/ask",
+        headers=admin,
+        json={
+            "message": "Check leads",
+            "mode": "sales_assistant",
+            "session_thread_id": session_tid,
+        },
+    )
+    assert turn2.status_code == 200
+    data2 = turn2.json()
+    assert data2["session_thread_id"] == session_tid
+    assert data2["dispatches"][0]["thread_id"] == session_tid
+    assert data2["dispatches"][0]["agent_id"] == "sales_assistant"
+    assert "sales_assistant" in data2["dispatches"][0]["reply"]
+
+    turn3 = await client.post(
+        "/api/v1/ai/meeting/ask",
+        headers=admin,
+        json={
+            "message": "Team standup",
+            "mode": "all",
+            "agent_ids": ["general_assistant", "sales_assistant"],
+            "session_thread_id": session_tid,
+        },
+    )
+    assert turn3.status_code == 200
+    data3 = turn3.json()
+    assert len(data3["dispatches"]) == 2
+    assert all(d["thread_id"] == session_tid for d in data3["dispatches"])
+
+    async with test_app.state.session_factory() as session:
+        threads = (await session.execute(select(Thread))).scalars().all()
+        assert len(threads) == 1
+        runs = (await session.execute(select(Run))).scalars().all()
+        assert {r.agent_id for r in runs} == {"general_assistant", "sales_assistant"}
+        msgs = (
+            await session.execute(
+                select(Message).where(Message.thread_id == session_tid).order_by(Message.id.asc())
+            )
+        ).scalars().all()
+        user_msgs = [m for m in msgs if m.role == "user"]
+        assistant_msgs = [m for m in msgs if m.role == "assistant"]
+        assert len(user_msgs) == 3
+        assert len(assistant_msgs) == 4
+        assert assistant_msgs[1].name == "sales_assistant"
+
+    page = await client.get(f"/ai/meeting?thread_id={session_tid}")
+    assert page.status_code == 200
+    assert "Conversations (1)" in page.text
+    assert "Sales Assistant" in page.text
+    assert "General Assistant" in page.text

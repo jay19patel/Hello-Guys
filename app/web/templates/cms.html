@@ -30,7 +30,7 @@
     <form hx-post="/web/cms/solutions" hx-target="#app-main" class="space-y-3">
       <input type="text" name="title" required placeholder="Solution Title *" class="hg-input cred-proper" />
       <textarea name="summary" required rows="3" placeholder="Value proposition summary…" class="hg-textarea cred-proper"></textarea>
-      <input type="text" name="tech_stack" placeholder="Stack (FastAPI, LiveKit, Redis)" class="hg-input cred-proper" />
+      <input type="text" name="tech_stack" placeholder="Stack (FastAPI, WebSocket, Redis)" class="hg-input cred-proper" />
       <button type="submit" class="btn {{ 'btn-ghost' if ai_enabled else 'btn-primary' }} w-full justify-center">Create Solution</button>
     </form>
   </div>

@@ -6,7 +6,7 @@
     <h1 class="cred-hero-title">Settings</h1>
     <p class="cred-body-copy text-muted mt-2">
       {% if ai_enabled %}
-      Manage AI models, team agents, live voice/LiveKit calling, Studio trend research, and Google Workspace in clear sections.
+      Manage AI models, team agents, realtime voice calling, Studio trend research, and Google Workspace in clear sections.
       {% else %}
       AI Mode is OFF (Manual Mode). Manage Google Workspace or turn AI Mode ON below to configure local or online/cloud AI URLs.
       {% endif %}
@@ -27,10 +27,10 @@
       <span class="cred-meta">Master Workspace Switch</span>
       <span class="cred-chip {% if ai_enabled %}cred-chip--success{% else %}cred-chip--neutral{% endif %}">{{ ai_status.mode_label }}</span>
     </div>
-    <h2 class="cred-card-title {{ 'text-[color:var(--text-hero)]' if ai_enabled else 'text-[color:var(--text-dark)]' }}">AI, Voice (LiveKit), TTS/STT &amp; Agents</h2>
+    <h2 class="cred-card-title {{ 'text-[color:var(--text-hero)]' if ai_enabled else 'text-[color:var(--text-dark)]' }}">AI, Realtime Voice, TTS/STT &amp; Agents</h2>
     <p class="text-[13px] {{ 'text-muted' if ai_enabled else 'text-[color:var(--text-dark-2)]' }}">{{ ai_status.summary }}</p>
     {% if ai_enabled %}
-    <p class="cred-caption">Tip: To switch from local services (<code>./run-ai.sh</code>) to online/cloud providers (OpenAI, Groq, LiveKit Cloud), update the URL &amp; API key in Sections 1 &amp; 3.</p>
+    <p class="cred-caption">Tip: Use local services (<code>./run-ai.sh</code>) or cloud providers (OpenAI, Groq, Gemini) in Sections 1 &amp; 3. Voice calling runs natively over FastAPI WebSocket.</p>
     {% endif %}
   </div>
   <div class="shrink-0">
@@ -295,12 +295,12 @@
   </div>
 </section>
 
-<!-- SECTION 3: VOICE, SPEECH-TO-TEXT & CALLING (LIVEKIT) -->
+<!-- SECTION 3: VOICE, SPEECH-TO-TEXT & REALTIME CALLING -->
 <section class="settings-section space-y-4" data-section="voice">
   <div class="pb-1">
     <div class="cred-meta">Section 3 · Real-Time Audio &amp; Calls</div>
-    <h2 class="cred-card-title text-[color:var(--text-hero)]">Voice, Whisper STT &amp; LiveKit Calling</h2>
-    <p class="cred-caption mt-0.5">Controls default TTS voices (English/Hindi/Gujarati), speech recognition endpoint, and LiveKit WebRTC server settings.</p>
+    <h2 class="cred-card-title text-[color:var(--text-hero)]">Voice, Whisper STT &amp; Realtime Calling</h2>
+    <p class="cred-caption mt-0.5">Controls default Edge TTS voices (English/Hindi/Gujarati) and Whisper speech recognition for hands-free WebSocket calls.</p>
   </div>
 
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
@@ -344,9 +344,12 @@
         <div>
           <div class="cred-meta">Speech-to-Text</div>
           <h3 class="text-[17px] font-semibold text-[color:var(--text-hero)]">Whisper STT (Calls)</h3>
-          <p class="cred-caption mt-0.5">Local MLX (<code>./run-ai.sh</code> starts it on :8090), Groq, or OpenAI.</p>
+          <p class="cred-caption mt-0.5">Local MLX (<code>./run-ai.sh</code> starts it on :8090), Groq Whisper, or OpenAI.</p>
         </div>
-        <button type="button" onclick="detectLocalServices('stt')" class="btn btn-ghost btn-sm px-3 shrink-0"><i class="fa-solid fa-microphone-lines"></i> Use Local</button>
+        <div class="flex flex-wrap gap-1.5 shrink-0">
+          <button type="button" onclick="applyGroqSTTPreset()" class="btn btn-ghost btn-sm px-2.5">Groq</button>
+          <button type="button" onclick="detectLocalServices('stt')" class="btn btn-ghost btn-sm px-2.5"><i class="fa-solid fa-microphone-lines"></i> Local</button>
+        </div>
       </div>
       <div id="local-stt-box" class="hidden card-raised p-3 space-y-2">
         <div id="local-stt-status" class="text-[12px]"></div>
@@ -372,41 +375,32 @@
       </form>
     </div>
 
-    <div class="card p-6 space-y-3 min-w-0">
+    <div class="card p-6 space-y-4 min-w-0">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <div class="cred-meta">WebRTC Voice</div>
-          <h3 class="text-[17px] font-semibold text-[color:var(--text-hero)]">Calling (LiveKit)</h3>
-          <p class="cred-caption mt-0.5">Self-hosted Docker (<code>ws://livekit:7880</code>) or LiveKit Cloud.</p>
+          <div class="cred-meta">Native FastAPI WebSocket</div>
+          <h3 class="text-[17px] font-semibold text-[color:var(--text-hero)]">Realtime Voice Call</h3>
+          <p class="cred-caption mt-0.5">Runs directly inside FastAPI (<code>/api/v1/ai/meeting/call</code>) — no separate media server needed.</p>
         </div>
-        <button type="button" onclick="detectLocalServices('webrtc')" class="btn btn-ghost btn-sm px-3 shrink-0"><i class="fa-solid fa-tower-broadcast"></i> Use Local</button>
+        <span class="cred-chip cred-chip--success shrink-0">Built-In</span>
       </div>
-      <div id="local-webrtc-box" class="hidden card-raised p-3 space-y-2">
-        <div id="local-webrtc-status" class="text-[12px]"></div>
-        <select id="local-webrtc-picker" onchange="applyLocalWebRTCSelection(this.value)" class="hg-select text-[12px]"></select>
+      <div class="space-y-2.5 text-[12.5px]">
+        <div class="card-raised px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <span class="text-muted">Hands-Free Mic VAD</span>
+          <span class="font-medium text-ink">Adaptive Echo-Cancelled</span>
+        </div>
+        <div class="card-raised px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <span class="text-muted">Interruption (Barge-In)</span>
+          <span class="font-medium text-ink">Instant Audio Cut + Cancel</span>
+        </div>
+        <div class="card-raised px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <span class="text-muted">Speech Output</span>
+          <span class="font-medium text-ink">Sentence-Streamed Edge TTS</span>
+        </div>
       </div>
-      <form id="calling-config-form" hx-post="/web/settings/calling" hx-target="#app-main" class="space-y-3">
-        <div>
-          <label class="caps block mb-1">Server URL (Worker)</label>
-          <input type="text" name="livekit_url" value="{{ ai_cfg.livekit_url }}" placeholder="{{ effective_livekit.url }}" class="hg-input cred-proper" />
-        </div>
-        <div>
-          <label class="caps block mb-1">Public URL (Browser)</label>
-          <input type="text" name="livekit_public_url" value="{{ ai_cfg.livekit_public_url }}" placeholder="{{ effective_livekit.public_url }}" class="hg-input cred-proper" />
-        </div>
-        <div>
-          <label class="caps block mb-1">API Key</label>
-          <input type="text" name="livekit_api_key" value="{{ ai_cfg.livekit_api_key }}" placeholder="{{ effective_livekit.api_key }}" class="hg-input cred-proper" />
-        </div>
-        <div>
-          <label class="caps block mb-1">API Secret</label>
-          <input type="password" name="livekit_api_secret" placeholder="{{ 'Saved · leave blank to keep' if ai_cfg.livekit_api_secret_encrypted else 'Using .env secret' }}" class="hg-input" />
-        </div>
-        {% if ai_cfg.livekit_api_secret_encrypted %}
-        <label class="inline-flex items-center gap-2 text-[12px] text-muted"><input type="checkbox" name="clear_livekit_api_secret" value="1" /> Remove saved secret</label>
-        {% endif %}
-        <div class="flex justify-end pt-1"><button type="submit" class="btn btn-ghost btn-sm">Save LiveKit</button></div>
-      </form>
+      <div class="flex justify-end pt-1">
+        <a href="/ai/meeting" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-headset"></i> Open Voice Room</a>
+      </div>
     </div>
   </div>
 </section>

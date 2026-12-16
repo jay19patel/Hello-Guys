@@ -75,9 +75,12 @@ class AgentRunner:
         """Execute an agent Run through tool calls until completion, pause, or stop."""
         try:
             # In try: a config error must fail the run, not leave it "queued" (locks the thread).
-            agent = await self._agents.get_by_agent_id(thread.agent_id)
+            target_agent_id = run.agent_id or thread.agent_id
+            agent = await self._agents.get_by_agent_id(target_agent_id)
             if agent is None or not agent.is_active:
-                raise AgentNotFoundError(f"Agent '{thread.agent_id}' was not found or is inactive.")
+                raise AgentNotFoundError(
+                    f"Agent '{target_agent_id}' was not found or is inactive."
+                )
             model_cfg = await self._resolve_model(agent)
             run.status = "running"
             await self._uow.commit()
@@ -122,6 +125,7 @@ class AgentRunner:
                     role="assistant",
                     content=response.content,
                     tool_calls_json=raw_tool_calls,
+                    name=agent.agent_id,
                 )
                 await self._messages.add(assistant_msg)
                 llm_messages.append(
@@ -306,7 +310,7 @@ class AgentRunner:
                 "asterisks, bullet points, or 'Report:' headers. Match the user's language: if "
                 "the user speaks or asks in Hindi or Hinglish, reply in natural conversational "
                 "Hindi using Devanagari script (keep product/tech terms like Creative Studio, "
-                "CRM, Lead, LiveKit in English). Never claim an action succeeded unless its tool "
+                "CRM, Lead, Projects in English). Never claim an action succeeded unless its tool "
                 "returned ok=true."
             )
         else:

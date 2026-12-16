@@ -176,7 +176,8 @@ class MetaChannelInspector:
         if account.token_is_valid:
             account.token_error = ""
             return
-        err_detail = info.get("error") if isinstance(info.get("error"), dict) else {}
+        raw_err = info.get("error")
+        err_detail: dict[str, Any] = raw_err if isinstance(raw_err, dict) else {}
         account.token_error = redact_secrets(
             str(err_detail.get("message") or error or "Expired or revoked token")
         )
@@ -445,8 +446,10 @@ class MetaChannelInspector:
                 )
             )
 
-        paging = data.get("paging") if isinstance(data.get("paging"), dict) else {}
-        cursors = paging.get("cursors") if isinstance(paging.get("cursors"), dict) else {}
+        raw_paging = data.get("paging")
+        paging: dict[str, Any] = raw_paging if isinstance(raw_paging, dict) else {}
+        raw_cursors = paging.get("cursors")
+        cursors: dict[str, Any] = raw_cursors if isinstance(raw_cursors, dict) else {}
         next_cursor = str(cursors.get("after") or "") if paging.get("next") else ""
         prev_cursor = (
             str(cursors.get("before") or "") if paging.get("previous") and (after or before) else ""

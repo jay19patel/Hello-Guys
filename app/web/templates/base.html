@@ -521,9 +521,9 @@
 
           <div class="flex items-center gap-2 shrink-0">
             {% if ai_enabled %}
-            <!-- Global LiveKit Meeting Controls -->
+            <!-- Global Realtime Voice Call Controls -->
             <button id="hg-live-start" type="button" class="btn btn-ghost px-3 gap-2"
-              title="Start persistent LiveKit AI voice meeting">
+              title="Start persistent hands-free AI voice call">
               <i class="fa-solid fa-headset text-[12px]"></i>
               <span class="hidden xl:inline text-[13px]">Live AI</span>
             </button>
@@ -673,12 +673,11 @@
   <div id="hg-sb-tooltip" role="tooltip" aria-hidden="true"></div>
   <div id="toast-stack" class="fixed right-4 bottom-4 z-[80] flex flex-col gap-2 max-w-sm"></div>
   {% if ai_enabled %}
-  <script src="https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js"></script>
-  <script src="/static/live-meeting.js"></script>
+  <script src="/static/live-meeting.js?v=20261216h"></script>
   {% else %}
   <script>try { sessionStorage.removeItem('hg_live_meeting_v1'); } catch (_) { }</script>
   {% endif %}
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=20261216h"></script>
 </body>
 
 </html>

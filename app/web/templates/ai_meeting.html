@@ -5,64 +5,93 @@
   agentIds: {{ agents | map(attribute="agent_id") | list | tojson }},
   threadId: {{ (active_thread.id if active_thread else none) | tojson }},
   messages: {{ initial_messages | tojson }}
-})' class="stack">
-  <!-- Header: Chat Mode + LiveKit WebRTC -->
-  <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+})' class="space-y-4">
+  <!-- Header: Chat Mode + Realtime Voice Call -->
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
     <div class="min-w-0">
-      <div class="cred-meta mb-1.5">AI Workspace · Smart Router, Voice &amp; LiveKit Meeting</div>
-      <div class="flex items-center gap-3">
-        <h1 class="cred-hero-title">Meeting with AI</h1>
-        <span x-show="liveActive" x-cloak class="cred-chip cred-chip--danger">
-          LIVE <span class="font-mono tabular-nums" x-text="formattedTime()"></span>
+      <div class="cred-meta mb-1">AI Workspace · Smart Router &amp; Realtime Voice</div>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <h1 class="text-[28px] sm:text-[32px] font-semibold tracking-tight leading-tight text-[color:var(--text-hero)]">Meeting with AI</h1>
+        <span x-show="liveActive" x-cloak class="cred-chip cred-chip--danger inline-flex items-center gap-1.5">
+          <span class="w-1.5 h-1.5 rounded-full bg-current animate-pulse"></span>
+          LIVE <span class="font-mono tabular-nums" x-text="formattedCallTime()"></span>
         </span>
       </div>
-      <p class="cred-body-copy text-muted mt-2" x-text="liveStatus"></p>
+      <p class="text-[13px] text-muted mt-0.5 truncate" x-text="liveStatus"></p>
     </div>
     <div class="flex flex-wrap items-center gap-2 shrink-0">
-      <button type="button" @click="toggleLiveCall()" class="btn btn-sm" :class="liveActive ? 'btn-danger' : 'btn-ghost'">
+      <button type="button" @click="toggleLiveCall()" class="btn btn-sm h-10 px-4" :class="liveActive ? 'btn-danger' : 'btn-primary'">
         <i class="fa-solid" :class="liveActive ? 'fa-phone-slash' : 'fa-headset'"></i>
-        <span x-text="liveConnecting ? 'Starting Voice…' : (liveActive ? 'End Call' : 'Start Live Call')"></span>
+        <span x-text="liveConnecting ? 'Connecting…' : (liveActive ? 'End Call' : 'Start Live Call')"></span>
       </button>
-      <button x-show="liveActive" x-cloak type="button" @click="toggleLiveMic()" class="btn btn-ghost btn-sm">
+      <button x-show="liveActive" x-cloak type="button" @click="toggleLiveMic()" class="btn btn-ghost btn-sm h-10 px-3.5">
         <i class="fa-solid" :class="liveMicEnabled ? 'fa-microphone' : 'fa-microphone-slash'"></i>
         <span x-text="liveMicEnabled ? 'Mute' : 'Unmute'"></span>
       </button>
-      <a href="/agents" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-robot"></i> Agents</a>
-      <a href="/ai/analytics" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-chart-line"></i> Telemetry</a>
+      <button x-show="liveActive && liveCallPhase === 'speaking'" x-cloak type="button" @click="interruptCall()" class="btn btn-ghost btn-sm h-10 px-3.5">
+        <i class="fa-solid fa-hand"></i>
+        <span>Interrupt</span>
+      </button>
+      <button x-show="!liveActive" type="button" @click="toggleVoiceMode()" class="btn btn-ghost btn-sm h-10 px-3.5 whitespace-nowrap" :class="voiceEnabled ? 'ring-1 ring-[color:var(--accent)] text-ink' : ''" title="Speak typed chat replies aloud even outside Live Call">
+        <i class="fa-solid" :class="voiceEnabled ? 'fa-volume-high text-[color:var(--accent)]' : 'fa-volume-xmark'"></i>
+        <span x-text="voiceEnabled ? 'Voice Reply: ON' : 'Voice Reply: OFF'"></span>
+      </button>
+      <a href="/agents" hx-boost="true" class="btn btn-ghost btn-sm h-10 px-3.5"><i class="fa-solid fa-robot"></i> Agents</a>
+      <a href="/ai/analytics" hx-boost="true" class="btn btn-ghost btn-sm h-10 px-3.5"><i class="fa-solid fa-chart-line"></i> Telemetry</a>
     </div>
+  </div>
+
+  <!-- Live Call Telemetry Bar (shown only while call is active) -->
+  <div x-show="liveActive" x-cloak class="card-raised px-5 py-3 flex flex-wrap items-center justify-between gap-3 ring-1 ring-[color:var(--success)]/30">
+    <div class="flex items-center gap-3.5 min-w-0">
+      <div class="flex items-end gap-1 h-5 shrink-0" aria-hidden="true">
+        <span class="w-1 rounded-full bg-[color:var(--accent)] transition-all duration-75" :style="`height: ${Math.max(4, Math.round(liveMicLevel * 16))}px`"></span>
+        <span class="w-1 rounded-full bg-[color:var(--success)] transition-all duration-75" :style="`height: ${Math.max(6, Math.round(liveMicLevel * 22))}px`"></span>
+        <span class="w-1 rounded-full bg-[color:var(--accent)] transition-all duration-75" :style="`height: ${Math.max(5, Math.round(liveMicLevel * 18))}px`"></span>
+        <span class="w-1 rounded-full bg-[color:var(--success)] transition-all duration-75" :style="`height: ${Math.max(4, Math.round(liveMicLevel * 14))}px`"></span>
+      </div>
+      <div class="min-w-0">
+        <div class="text-[13px] font-semibold text-ink truncate cred-proper" x-text="liveSpeaker ? `${liveSpeaker} · ${liveCallPhase}` : (liveMicEnabled ? 'Hands-free listening… speak naturally' : 'Microphone muted')"></div>
+        <div class="cred-caption truncate">Speak anytime to interrupt · Automatic voice turn detection</div>
+      </div>
+    </div>
+    <span class="cred-chip shrink-0" :class="liveCallPhase === 'speaking' ? 'cred-chip--success' : 'cred-chip--neutral'" x-text="liveCallPhase || 'listening'"></span>
   </div>
 
   <!-- 3-Column Meeting Room -->
   <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
     <!-- Left Column: Conversations List -->
     <div class="lg:col-span-3 order-2 lg:order-1 min-w-0">
-      <div class="card p-5 flex flex-col lg:h-[calc(100vh-12rem)] min-h-[580px] min-w-0">
-        <div class="flex items-center justify-between gap-2 pb-3 shrink-0">
-          <span class="caps">Conversations ({{ threads|length }})</span>
-          <form hx-post="/web/agents/threads" hx-target="#app-main">
+      <div id="meeting-conversations-panel" class="card p-4 flex flex-col lg:h-[calc(100vh-14.25rem)] min-h-[460px] max-h-[680px] min-w-0">
+        <div class="flex items-center justify-between gap-2 pb-3 shrink-0" style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+          <span class="caps whitespace-nowrap">Conversations ({{ threads|length }})</span>
+          <form hx-post="/web/agents/threads" hx-target="#app-main" class="shrink-0">
             <input type="hidden" name="agent_id" :value="selectedAgent === 'auto' || selectedAgent === 'all' ? 'general_assistant' : selectedAgent" value="general_assistant" />
-            <button type="submit" class="btn btn-ghost btn-sm px-3 text-[12px]">+ New Chat</button>
+            <button type="submit" class="btn btn-ghost btn-sm px-3 h-8 text-[12px] whitespace-nowrap">+ New Chat</button>
           </form>
         </div>
-        <div class="flex-1 space-y-2 overflow-y-auto pr-1 mt-2">
+        <div class="flex-1 space-y-2 overflow-y-auto pr-1 mt-3">
           {% for t in threads %}
-          <div class="group relative rounded-2xl transition-colors min-w-0 {% if active_thread and active_thread.id == t.id %}bg-subtle ring-2 ring-[color:var(--accent)]{% else %}card-raised hover:bg-subtle{% endif %}">
-            <a href="/ai/meeting?thread_id={{ t.id }}" hx-boost="true" class="block px-3.5 py-3 pr-10 min-w-0">
+          <div class="group relative rounded-2xl transition-colors min-w-0 {% if active_thread and active_thread.id == t.id %}bg-subtle ring-1 ring-[color:var(--accent)]{% else %}card-raised hover:bg-subtle{% endif %}">
+            <a href="/ai/meeting?thread_id={{ t.id }}" hx-boost="true" class="block px-3.5 py-2.5 pr-9 min-w-0">
               <div class="text-[13px] font-semibold text-ink truncate cred-proper">{{ t.display_title }}</div>
-              <div class="text-[12px] text-muted line-clamp-2 mt-0.5 leading-snug cred-proper">{{ t.last_preview }}</div>
+              <div class="text-[12px] text-muted line-clamp-1 mt-0.5 leading-snug cred-proper">{{ t.last_preview }}</div>
               <div class="flex items-center justify-between gap-2 mt-2 text-[11px] text-muted">
-                <span class="truncate font-medium text-[color:var(--text-hero)] cred-proper">{{ t.agent_name }}</span>
-                <span class="shrink-0 tabular-nums cred-lower">{{ t.msg_count }} msgs · {{ t.time_label }}</span>
+                <span class="inline-flex items-center gap-1.5 min-w-0">
+                  <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background: {{ t.agent_accent or '#6366f1' }};"></span>
+                  <span class="truncate font-medium text-[color:var(--text-hero)] cred-proper">{{ t.agent_name }}</span>
+                </span>
+                <span class="shrink-0 tabular-nums cred-lower whitespace-nowrap">{{ t.msg_count }} msgs · {{ t.time_label }}</span>
               </div>
             </a>
             <form hx-post="/web/agents/threads/{{ t.id }}/delete" hx-target="#app-main" class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-              <button type="submit" title="Delete conversation" class="w-8 h-8 rounded-full grid place-items-center text-muted hover:text-ink hover:bg-bg">
+              <button type="submit" title="Delete conversation" class="w-7 h-7 rounded-full grid place-items-center text-muted hover:text-ink hover:bg-bg">
                 <i class="fa-solid fa-trash-can text-[11px]"></i>
               </button>
             </form>
           </div>
           {% else %}
-          <div class="py-10 text-center text-[12.5px] text-muted px-2 cred-lower">Start typing in the center panel to create your first conversation.</div>
+          <div class="py-12 text-center text-[12.5px] text-muted px-3 cred-lower">No saved chats yet. Type below or start a live call to begin.</div>
           {% endfor %}
         </div>
       </div>
@@ -70,46 +99,46 @@
 
     <!-- Center Column: Main Unified Chat & Live Meeting Panel -->
     <div class="lg:col-span-6 order-1 lg:order-2 min-w-0">
-      <div class="card overflow-hidden flex flex-col lg:h-[calc(100vh-12rem)] min-h-[580px] min-w-0">
-        <div class="px-6 py-4 bg-subtle/40 flex items-center justify-between gap-2 shrink-0">
+      <div class="card overflow-hidden flex flex-col lg:h-[calc(100vh-14.25rem)] min-h-[460px] max-h-[680px] min-w-0">
+        <div class="px-5 py-3.5 bg-subtle/30 flex items-center justify-between gap-3 shrink-0" style="border-bottom: 1px solid rgba(255,255,255,0.05);">
           <div class="flex items-center gap-3 min-w-0">
-            <div class="w-10 h-10 rounded-full bg-subtle text-[color:var(--text-hero)] grid place-items-center shrink-0">
-              <i class="fa-solid text-sm" :class="liveActive ? 'fa-headset' : 'fa-comments'"></i>
+            <div class="w-9 h-9 rounded-full bg-subtle text-[color:var(--text-hero)] grid place-items-center shrink-0">
+              <i class="fa-solid text-xs" :class="liveActive ? 'fa-headset text-[color:var(--success)]' : 'fa-comments'"></i>
             </div>
             <div class="min-w-0">
-              <div class="text-[15px] font-semibold text-ink truncate cred-proper" x-text="selectedAgent === 'auto' ? 'Smart AI Meeting Router' : (selectedAgent === 'all' ? 'Full Team Briefing' : selectedAgent)"></div>
+              <div class="text-[14.5px] font-semibold text-ink truncate cred-proper" x-text="selectedAgent === 'auto' ? 'Smart AI Meeting Router' : (selectedAgent === 'all' ? 'Full Team Briefing' : selectedAgent)"></div>
               <div class="cred-caption truncate" x-text="activeActivityText()"></div>
             </div>
           </div>
-          <div class="flex items-center gap-2 shrink-0">
+          <div class="flex items-center gap-1.5 shrink-0">
             {% if active_thread %}
-            <button type="button" hx-post="/web/agents/threads/{{ active_thread.id }}/reset" hx-target="#app-main" class="btn btn-ghost btn-sm px-3.5">Reset Runs</button>
+            <button type="button" hx-post="/web/agents/threads/{{ active_thread.id }}/reset" hx-target="#app-main" class="btn btn-ghost btn-sm px-3 h-8 text-[12px] whitespace-nowrap">Reset Runs</button>
             {% endif %}
-            <button type="button" @click="messages = []; threadId = null" class="btn btn-ghost btn-sm px-3.5">Clear View</button>
+            <button type="button" @click="messages = []; threadId = null" class="btn btn-ghost btn-sm px-3 h-8 text-[12px] whitespace-nowrap">Clear View</button>
           </div>
         </div>
 
-        <div id="chat-messages" class="flex-1 p-6 space-y-3.5 overflow-y-auto">
+        <div id="chat-messages" class="flex-1 p-5 space-y-4 overflow-y-auto">
           <template x-if="messages.length === 0">
-            <div class="cred-hero-card p-6 max-w-md mx-auto my-8 space-y-2 text-left">
+            <div class="card-raised p-6 max-w-md mx-auto my-6 space-y-2 text-left">
               <div class="cred-meta">Voice &amp; Text Room</div>
-              <div class="cred-card-title text-[color:var(--text-dark)]">Ready When You Are</div>
-              <p class="cred-body-copy text-[color:var(--text-dark-2)]">
-                Ask anything in English or Hindi by text or voice. Auto-Router dispatches your question to the right specialist.
+              <div class="text-[18px] font-semibold text-[color:var(--text-hero)]">Ready When You Are</div>
+              <p class="text-[13px] text-muted leading-relaxed">
+                Ask anything in English or Hindi by text, or click Start Live Call for hands-free voice with instant interruption.
               </p>
             </div>
           </template>
           <template x-for="(m, idx) in messages" :key="idx">
             <div class="flex flex-col" :class="m.role === 'user' ? 'items-end' : 'items-start'">
-              <span class="cred-caption mb-1 cred-lower" x-text="m.agent || selectedAgent"></span>
-              <div class="bubble max-w-[85%] break-words whitespace-pre-wrap cred-proper" :class="m.role === 'user' ? 'bubble-user' : 'bubble-assistant'" x-text="m.content"></div>
+              <span class="text-[11px] text-muted mb-1 px-1 cred-lower" x-text="m.agent || selectedAgent"></span>
+              <div class="bubble max-w-[85%] break-words whitespace-pre-wrap cred-proper text-[13.5px] leading-relaxed" :class="m.role === 'user' ? 'bubble-user' : 'bubble-assistant'" x-text="m.content"></div>
             </div>
           </template>
         </div>
 
-        <form @submit.prevent="sendMessage()" class="p-4 bg-subtle/30 flex items-center gap-2.5 shrink-0">
-          <input type="text" x-model="prompt" placeholder="Type in English or Hindi, or click Start Live Call above…" class="hg-input flex-1 min-w-0 cred-proper" />
-          <button type="submit" :disabled="sending" class="btn btn-primary shrink-0">
+        <form @submit.prevent="sendMessage()" class="p-3.5 bg-subtle/20 flex items-center gap-2.5 shrink-0" style="border-top: 1px solid rgba(255,255,255,0.05);">
+          <input type="text" x-model="prompt" :placeholder="liveActive ? 'Call live — type to interrupt & send…' : 'Type in English or Hindi, or click Start Live Call…'" class="hg-input flex-1 min-w-0 cred-proper" />
+          <button type="submit" :disabled="sending" class="btn btn-primary h-11 px-5 shrink-0">
             <span x-text="sending ? 'Thinking…' : 'Send'"></span>
             <i class="fa-solid fa-paper-plane text-[11px]"></i>
           </button>
@@ -119,39 +148,44 @@
 
     <!-- Right Column: Meeting Participants Sidebar -->
     <div class="lg:col-span-3 order-3 min-w-0">
-      <div class="card p-5 flex flex-col lg:h-[calc(100vh-12rem)] min-h-[580px] min-w-0">
-        <div class="flex items-center justify-between gap-2 pb-3 shrink-0">
-          <span class="caps">Meeting Participants ({{ agents|length }})</span>
-          <span class="text-[11.5px] font-mono text-[color:var(--text-hero)] truncate" x-text="selectedAgent"></span>
+      <div class="card p-4 flex flex-col lg:h-[calc(100vh-14.25rem)] min-h-[460px] max-h-[680px] min-w-0">
+        <div class="flex items-center justify-between gap-2 pb-3 shrink-0" style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+          <span class="caps whitespace-nowrap">Meeting Participants ({{ agents|length }})</span>
+          <span class="text-[11px] font-mono text-[color:var(--text-hero)] truncate" x-text="selectedAgent"></span>
         </div>
-        <div class="grid grid-cols-2 gap-2 pb-2 shrink-0">
-          <button type="button" @click="selectAgent('auto')" :class="selectedAgent === 'auto' ? 'bg-subtle text-ink font-semibold ring-2 ring-[color:var(--accent)]' : 'card-raised text-muted hover:text-ink'" class="px-2.5 min-h-[44px] rounded-xl text-[12px] text-center transition-all cred-lower">
-            <i class="fa-solid fa-wand-magic-sparkles mr-1"></i> Auto-Router
+        <div class="grid grid-cols-2 gap-2 pt-3 pb-2 shrink-0">
+          <button type="button" @click="selectAgent('auto')" :class="selectedAgent === 'auto' ? 'bg-subtle text-ink font-semibold ring-1 ring-[color:var(--accent)]' : 'card-raised text-muted hover:text-ink'" class="px-2.5 h-10 rounded-xl text-[12px] whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-all cred-lower">
+            <i class="fa-solid fa-wand-magic-sparkles text-[11px]"></i>
+            <span>Auto-Router</span>
           </button>
-          <button type="button" @click="selectAgent('all')" :class="selectedAgent === 'all' ? 'bg-subtle text-ink font-semibold ring-2 ring-[color:var(--accent)]' : 'card-raised text-muted hover:text-ink'" class="px-2.5 min-h-[44px] rounded-xl text-[12px] text-center transition-all cred-lower">
-            <i class="fa-solid fa-users mr-1"></i> All Briefing
+          <button type="button" @click="selectAgent('all')" :class="selectedAgent === 'all' ? 'bg-subtle text-ink font-semibold ring-1 ring-[color:var(--accent)]' : 'card-raised text-muted hover:text-ink'" class="px-2.5 h-10 rounded-xl text-[12px] whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-all cred-lower">
+            <i class="fa-solid fa-users text-[11px]"></i>
+            <span>All Briefing</span>
           </button>
         </div>
-        <div class="flex-1 space-y-2 overflow-y-auto pr-0.5 mt-2">
+        <div class="flex-1 space-y-1.5 overflow-y-auto pr-0.5 mt-1">
           {% for ag in agents %}
           <button type="button"
             @click="selectAgent('{{ ag.agent_id }}')"
             :class="{
-              'bg-subtle ring-2 ring-[color:var(--success)]': agentLiveState('{{ ag.agent_id }}') === 'speaking',
-              'bg-subtle ring-2 ring-[color:var(--text-hero)]': agentLiveState('{{ ag.agent_id }}') === 'thinking' || agentLiveState('{{ ag.agent_id }}') === 'writing',
-              'bg-subtle ring-2 ring-[color:var(--accent)]': !['speaking','thinking','writing'].includes(agentLiveState('{{ ag.agent_id }}')) && selectedAgent === '{{ ag.agent_id }}',
+              'bg-subtle ring-1 ring-[color:var(--success)]': agentLiveState('{{ ag.agent_id }}') === 'speaking',
+              'bg-subtle ring-1 ring-[color:var(--text-hero)]': agentLiveState('{{ ag.agent_id }}') === 'thinking' || agentLiveState('{{ ag.agent_id }}') === 'writing',
+              'bg-subtle ring-1 ring-[color:var(--accent)]': !['speaking','thinking','writing'].includes(agentLiveState('{{ ag.agent_id }}')) && selectedAgent === '{{ ag.agent_id }}',
               'card-raised hover:bg-subtle': !['speaking','thinking','writing'].includes(agentLiveState('{{ ag.agent_id }}')) && selectedAgent !== '{{ ag.agent_id }}'
             }"
-            class="w-full text-left rounded-2xl px-3.5 py-3 transition-all min-w-0 min-h-[56px]">
+            class="w-full text-left rounded-2xl px-3 py-2.5 transition-all min-w-0">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-[13px] font-semibold text-ink truncate cred-proper">{{ ag.name }}</span>
+              <span class="inline-flex items-center gap-2 min-w-0">
+                <span class="w-2 h-2 rounded-full shrink-0" style="background: {{ ag.accent or '#6366f1' }};"></span>
+                <span class="text-[12.5px] font-semibold text-ink truncate cred-proper">{{ ag.name }}</span>
+              </span>
               <span x-show="agentLiveState('{{ ag.agent_id }}') === 'thinking'" x-cloak class="cred-chip cred-chip--neutral shrink-0">thinking</span>
               <span x-show="agentLiveState('{{ ag.agent_id }}') === 'writing'" x-cloak class="cred-chip cred-chip--neutral shrink-0">writing</span>
               <span x-show="agentLiveState('{{ ag.agent_id }}') === 'speaking'" x-cloak class="cred-chip cred-chip--success shrink-0">speaking</span>
               <span x-show="agentLiveState('{{ ag.agent_id }}') === 'listening'" x-cloak class="cred-chip cred-chip--neutral shrink-0">listening</span>
               <span x-show="!agentLiveState('{{ ag.agent_id }}')" class="cred-dot shrink-0" :class="selectedAgent === '{{ ag.agent_id }}' ? 'cred-dot--active' : ''"></span>
             </div>
-            <div class="cred-caption truncate mt-0.5 cred-proper">{{ ag.role }}</div>
+            <div class="text-[11px] text-muted truncate mt-0.5 pl-4 cred-proper">{{ ag.role }}</div>
           </button>
           {% endfor %}
         </div>

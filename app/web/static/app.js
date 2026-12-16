@@ -295,11 +295,7 @@
       const finalUrl = options.pushUrl || (pushHistory ? url : null);
       if (finalUrl) window.history.pushState({ hxUrl: finalUrl }, "", finalUrl);
 
-      if (window.Alpine && swappedRoot) {
-        try {
-          window.Alpine.initTree(swappedRoot);
-        } catch (_) {}
-      }
+      // AlpineJS v3 auto-initializes inserted DOM nodes via MutationObserver; avoid calling initTree twice.
       applyDisplay();
       initCharts();
       window.HGLiveMeeting?.wireHeaderControls();
@@ -657,16 +653,14 @@
     f.querySelector('[name="stt_api_key"]').value = item.api_key || "local-mlx";
   };
 
-  window.applyLocalWebRTCSelection = function (idxStr) {
-    const cache = window._hgLocalCache;
-    if (!cache || !Array.isArray(cache.webrtc_options)) return;
-    const item = cache.webrtc_options[Number(idxStr)];
-    const f = document.getElementById("calling-config-form");
-    if (!item || !f) return;
-    f.querySelector('[name="livekit_url"]').value = item.livekit_url || "";
-    f.querySelector('[name="livekit_public_url"]').value = item.livekit_public_url || "";
-    f.querySelector('[name="livekit_api_key"]').value = item.api_key || "devkey";
-    f.querySelector('[name="livekit_api_secret"]').value = item.api_secret || "secret";
+  window.applyGroqSTTPreset = function () {
+    const f = document.getElementById("stt-config-form");
+    if (!f) return;
+    f.querySelector('[name="stt_base_url"]').value = "https://api.groq.com/openai/v1";
+    f.querySelector('[name="stt_model"]').value = "whisper-large-v3-turbo";
+    const keyInput = f.querySelector('[name="stt_api_key"]');
+    if (keyInput) keyInput.focus();
+    window.showToast("Groq Whisper Loaded", "Paste your Groq API key and click Save STT.", "ok");
   };
 
   function _populateLocalPanels(data, scope) {
@@ -713,26 +707,6 @@
         }
       }
     }
-    if (scope === "all" || scope === "webrtc") {
-      const box = document.getElementById("local-webrtc-box");
-      const statusEl = document.getElementById("local-webrtc-status");
-      const sel = document.getElementById("local-webrtc-picker");
-      if (box && statusEl && sel) {
-        box.classList.remove("hidden");
-        const opts = data.webrtc_options || [];
-        const anyRunning = opts.some((x) => x.running);
-        statusEl.innerHTML = anyRunning
-          ? '<span class="text-ok font-semibold">LiveKit server reachable</span>'
-          : '<span class="text-warn font-semibold">LiveKit stopped · preset loaded (start ./run.sh)</span>';
-        sel.innerHTML = opts
-          .map((o, idx) => `<option value="${idx}">${escapeHtml(o.label)}</option>`)
-          .join("");
-        if (opts.length > 0) {
-          sel.value = "0";
-          window.applyLocalWebRTCSelection("0");
-        }
-      }
-    }
     const cbBadge = document.getElementById("local-chatterbox-status");
     if (cbBadge) {
       cbBadge.textContent = data.chatterbox_running
@@ -750,9 +724,7 @@
         ? document.getElementById("local-llm-status")
         : scope === "stt"
           ? document.getElementById("local-stt-status")
-          : scope === "webrtc"
-            ? document.getElementById("local-webrtc-status")
-            : null;
+          : null;
     if (scope !== "all") {
       const box = document.getElementById(`local-${scope}-box`);
       if (box) box.classList.remove("hidden");
@@ -766,7 +738,7 @@
       if (scope === "all") {
         window.showToast(
           "System Scan Complete",
-          `${(data.llm_models || []).length} local LLM(s) found · STT & LiveKit updated`,
+          `${(data.llm_models || []).length} local LLM(s) found · Local STT updated`,
           "ok",
         );
       }
@@ -803,155 +775,6 @@
       _renderLlmTestBanner(out, resp.ok ? data : { ok: false, error: data?.error?.message || data?.detail || `HTTP ${resp.status}` });
     } catch (err) {
       _renderLlmTestBanner(out, { ok: false, error: String(err) });
-    }
-  };
-
-  window._hgLocalCache = null;
-
-  window.applyLocalLLMSelection = function (idxStr) {
-    const cache = window._hgLocalCache;
-    if (!cache || !Array.isArray(cache.llm_models)) return;
-    const item = cache.llm_models[Number(idxStr)];
-    const f = document.getElementById("llm-config-form");
-    if (!item || !f) return;
-    const provEl = f.querySelector('[name="provider"]');
-    const kindEl = f.querySelector('[name="kind"]');
-    if (provEl) provEl.value = item.provider || "ollama";
-    if (kindEl) kindEl.value = item.kind || "chat";
-    f.querySelector('[name="name"]').value = item.profile_name || "ollama";
-    f.querySelector('[name="model_id"]').value = item.model_id || "";
-    f.querySelector('[name="api_base"]').value = item.api_base || "";
-    const keyEl = f.querySelector('[name="api_key"]');
-    if (keyEl) keyEl.value = "";
-  };
-
-  window.applyLocalSTTSelection = function (idxStr) {
-    const cache = window._hgLocalCache;
-    if (!cache || !Array.isArray(cache.stt_options)) return;
-    const item = cache.stt_options[Number(idxStr)];
-    const f = document.getElementById("stt-config-form");
-    if (!item || !f) return;
-    f.querySelector('[name="stt_base_url"]').value = item.base_url || "";
-    f.querySelector('[name="stt_model"]').value = item.model || "whisper-1";
-    f.querySelector('[name="stt_api_key"]').value = item.api_key || "local-mlx";
-  };
-
-  window.applyLocalWebRTCSelection = function (idxStr) {
-    const cache = window._hgLocalCache;
-    if (!cache || !Array.isArray(cache.webrtc_options)) return;
-    const item = cache.webrtc_options[Number(idxStr)];
-    const f = document.getElementById("calling-config-form");
-    if (!item || !f) return;
-    f.querySelector('[name="livekit_url"]').value = item.livekit_url || "";
-    f.querySelector('[name="livekit_public_url"]').value = item.livekit_public_url || "";
-    f.querySelector('[name="livekit_api_key"]').value = item.api_key || "devkey";
-    f.querySelector('[name="livekit_api_secret"]').value = item.api_secret || "secret";
-  };
-
-  function _populateLocalPanels(data, scope) {
-    window._hgLocalCache = data;
-    if (scope === "all" || scope === "llm") {
-      const box = document.getElementById("local-llm-box");
-      const statusEl = document.getElementById("local-llm-status");
-      const sel = document.getElementById("local-llm-picker");
-      if (box && statusEl && sel) {
-        box.classList.remove("hidden");
-        const list = data.llm_models || [];
-        if (list.length > 0) {
-          statusEl.innerHTML = `<span class="text-ok font-semibold">${list.length} local model(s) detected</span>${data.ollama_url ? ` · Ollama: <span class="font-mono">${escapeHtml(data.ollama_url)}</span>` : ""}`;
-          sel.innerHTML = list
-            .map((m, idx) => `<option value="${idx}">[${escapeHtml(m.kind)}] ${escapeHtml(m.label)}</option>`)
-            .join("");
-          sel.disabled = false;
-          sel.value = "0";
-          window.applyLocalLLMSelection("0");
-        } else {
-          statusEl.innerHTML = `<span class="text-warn font-semibold">No running Ollama/LM Studio detected on :11434 or :1234.</span> <span class="text-muted">Start Ollama &amp; run <code>ollama pull llama3.2</code>, then detect again.</span>`;
-          sel.innerHTML = '<option value="">No local LLM models found</option>';
-          sel.disabled = true;
-        }
-      }
-    }
-    if (scope === "all" || scope === "stt") {
-      const box = document.getElementById("local-stt-box");
-      const statusEl = document.getElementById("local-stt-status");
-      const sel = document.getElementById("local-stt-picker");
-      if (box && statusEl && sel) {
-        box.classList.remove("hidden");
-        const opts = data.stt_options || [];
-        const anyRunning = opts.some((x) => x.running);
-        statusEl.innerHTML = anyRunning
-          ? '<span class="text-ok font-semibold">Local Whisper STT detected and running</span>'
-          : '<span class="text-warn font-semibold">Server stopped · host preset loaded (start ./run-ai.sh)</span>';
-        sel.innerHTML = opts
-          .map((o, idx) => `<option value="${idx}">${escapeHtml(o.label)}</option>`)
-          .join("");
-        if (opts.length > 0) {
-          sel.value = "0";
-          window.applyLocalSTTSelection("0");
-        }
-      }
-    }
-    if (scope === "all" || scope === "webrtc") {
-      const box = document.getElementById("local-webrtc-box");
-      const statusEl = document.getElementById("local-webrtc-status");
-      const sel = document.getElementById("local-webrtc-picker");
-      if (box && statusEl && sel) {
-        box.classList.remove("hidden");
-        const opts = data.webrtc_options || [];
-        const anyRunning = opts.some((x) => x.running);
-        statusEl.innerHTML = anyRunning
-          ? '<span class="text-ok font-semibold">LiveKit server reachable</span>'
-          : '<span class="text-warn font-semibold">LiveKit stopped · preset loaded (start ./run.sh)</span>';
-        sel.innerHTML = opts
-          .map((o, idx) => `<option value="${idx}">${escapeHtml(o.label)}</option>`)
-          .join("");
-        if (opts.length > 0) {
-          sel.value = "0";
-          window.applyLocalWebRTCSelection("0");
-        }
-      }
-    }
-    const cbBadge = document.getElementById("local-chatterbox-status");
-    if (cbBadge) {
-      cbBadge.textContent = data.chatterbox_running
-        ? `Chatterbox Running (${data.chatterbox_url})`
-        : "Chatterbox Offline (Using Edge TTS)";
-      cbBadge.className = data.chatterbox_running
-        ? "pill bg-ok/15 text-ok"
-        : "pill bg-subtle text-muted";
-    }
-  }
-
-  window.detectLocalServices = async function (scope = "all") {
-    const statusTarget =
-      scope === "llm"
-        ? document.getElementById("local-llm-status")
-        : scope === "stt"
-          ? document.getElementById("local-stt-status")
-          : scope === "webrtc"
-            ? document.getElementById("local-webrtc-status")
-            : null;
-    if (scope !== "all") {
-      const box = document.getElementById(`local-${scope}-box`);
-      if (box) box.classList.remove("hidden");
-    }
-    if (statusTarget) statusTarget.innerHTML = '<span class="text-muted">Scanning system services…</span>';
-    try {
-      const resp = await fetch("/api/v1/ai/console/local-detect", { credentials: "same-origin" });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data?.error?.message || data?.detail || `HTTP ${resp.status}`);
-      _populateLocalPanels(data, scope);
-      if (scope === "all") {
-        window.showToast(
-          "System Scan Complete",
-          `${(data.llm_models || []).length} local LLM(s) found · STT & LiveKit updated`,
-          "ok",
-        );
-      }
-    } catch (err) {
-      window.showToast("Local Detect Failed", err?.message || String(err), "bad");
-      if (statusTarget) statusTarget.innerHTML = `<span class="text-bad">${escapeHtml(err?.message || String(err))}</span>`;
     }
   };
 
@@ -1156,6 +979,21 @@
     };
   };
 
+  let activeChatAudioGlobal = null;
+  function stopAllChatAudio() {
+    if (activeChatAudioGlobal) {
+      try {
+        activeChatAudioGlobal.pause();
+      } catch (_) {}
+      activeChatAudioGlobal = null;
+    }
+    if (typeof window.speechSynthesis !== "undefined") {
+      try {
+        window.speechSynthesis.cancel();
+      } catch (_) {}
+    }
+  }
+
   window.aiMeetingRoom = function (config) {
     const cfg = typeof config === "string" ? { agentId: config } : config || {};
     return {
@@ -1170,24 +1008,25 @@
       localAgentStates: {},
       liveAgentStatuses: {},
       writingTimer: null,
-      voiceEnabled: localStorage.getItem("hg-voice-mode") === "1",
-      listening: false,
+      voiceEnabled: localStorage.getItem("hg-text-reply-voice") === "1",
       ttsEnabled: true,
       elapsedSeconds: 0,
       timer: null,
-      recognition: null,
-      mediaRecorder: null,
-      mediaChunks: [],
-      mediaStream: null,
       activeAudio: null,
       liveActive: false,
       liveConnecting: false,
       liveMicEnabled: true,
+      liveCallPhase: "",
+      liveMicLevel: 0,
+      liveStartedAt: 0,
       liveStatus: "Ask anything by voice or text. The right specialist answers.",
       liveSpeaker: "",
       liveUnsub: null,
       liveRenderedCount: 0,
       init() {
+        try {
+          localStorage.removeItem("hg-voice-mode");
+        } catch (_) {}
         this.timer = setInterval(() => {
           this.elapsedSeconds += 1;
         }, 1000);
@@ -1196,24 +1035,39 @@
             this.liveActive = Boolean(st.active);
             this.liveConnecting = Boolean(st.connecting);
             this.liveMicEnabled = Boolean(st.micEnabled);
+            this.liveCallPhase = st.callPhase || "";
+            this.liveMicLevel = Number(st.micLevel || 0);
+            this.liveStartedAt = Number(st.startedAt || 0);
             this.liveSpeaker = st.speakerName || "";
             this.liveAgentStatuses = st.agentStatuses ? { ...st.agentStatuses } : {};
             if (st.routeText) this.liveStatus = st.routeText;
-            if (Array.isArray(st.transcript) && st.transcript.length > this.liveRenderedCount) {
-              for (let i = this.liveRenderedCount; i < st.transcript.length; i += 1) {
-                const item = st.transcript[i];
-                this.messages.push({
-                  role: item.isUser ? "user" : "assistant",
-                  content: item.text || "",
-                  agent: item.isUser ? "You (Voice)" : `${item.name} · ${item.role || ""}`.trim(),
+              if (Array.isArray(st.transcript) && st.transcript.length > this.liveRenderedCount) {
+                for (let i = this.liveRenderedCount; i < st.transcript.length; i += 1) {
+                  const item = st.transcript[i];
+                  if (item.threadId) {
+                    this.threadId = item.threadId;
+                  }
+                  const role = item.isUser ? "user" : "assistant";
+                  const content = item.text || "";
+                  const alreadyInFeed = this.messages.some(
+                    (m) => m.role === role && m.content === content,
+                  );
+                  if (!alreadyInFeed) {
+                    this.messages.push({
+                      role,
+                      content,
+                      agent: item.isUser ? "You (Voice)" : `${item.name} · ${item.role || ""}`.trim(),
+                    });
+                  }
+                }
+                if (st.threadId) this.threadId = st.threadId;
+                this.liveRenderedCount = st.transcript.length;
+                this.refreshConversationsPanel();
+                this.$nextTick(() => {
+                  const box = document.getElementById("chat-messages");
+                  if (box) box.scrollTop = box.scrollHeight;
                 });
               }
-              this.liveRenderedCount = st.transcript.length;
-              this.$nextTick(() => {
-                const box = document.getElementById("chat-messages");
-                if (box) box.scrollTop = box.scrollHeight;
-              });
-            }
           });
         }
       },
@@ -1222,31 +1076,36 @@
         if (this.writingTimer) clearTimeout(this.writingTimer);
         if (this.liveUnsub) this.liveUnsub();
         this.stopPlayback();
-        if (this.mediaRecorder && this.listening) {
-          try {
-            this.mediaRecorder.stop();
-          } catch (_) {}
-        }
-        if (this.recognition) {
-          try {
-            this.recognition.stop();
-          } catch (_) {}
-        }
       },
       stopPlayback() {
+        stopAllChatAudio();
         if (this.activeAudio) {
           try {
             this.activeAudio.pause();
           } catch (_) {}
           this.activeAudio = null;
         }
-        if (typeof window.speechSynthesis !== "undefined") {
-          window.speechSynthesis.cancel();
-        }
+      },
+      async refreshConversationsPanel() {
+        const panel = document.getElementById("meeting-conversations-panel");
+        if (!panel) return;
+        try {
+          const targetTid =
+            this.threadId || Object.values(this.threadMap || {}).find(Boolean) || "";
+          const url = targetTid
+            ? `/ai/meeting?thread_id=${encodeURIComponent(targetTid)}`
+            : "/ai/meeting";
+          const resp = await fetch(url, { credentials: "same-origin" });
+          if (!resp.ok) return;
+          const html = await resp.text();
+          const doc = new DOMParser().parseFromString(html, "text/html");
+          const nextPanel = doc.getElementById("meeting-conversations-panel");
+          if (nextPanel) panel.innerHTML = nextPanel.innerHTML;
+        } catch (_) {}
       },
       async toggleLiveCall() {
         if (!window.HGLiveMeeting) {
-          window.showToast("LiveKit Client Missing", "Live meeting manager failed to load.", "bad");
+          window.showToast("Voice Call Missing", "Realtime voice manager failed to load.", "bad");
           return;
         }
         if (window.HGLiveMeeting.isActive()) {
@@ -1255,23 +1114,39 @@
         }
         this.stopPlayback();
         try {
-          await window.HGLiveMeeting.connect();
+          await window.HGLiveMeeting.connect({
+            mode: this.selectedAgent || "auto",
+            threadId: this.threadId || "",
+          });
         } catch (err) {
-          window.showToast("LiveKit Connection Failed", err?.message || String(err), "bad");
+          window.showToast("Voice Call Failed", err?.message || String(err), "bad");
         }
       },
       toggleLiveMic() {
         window.HGLiveMeeting?.toggleMic();
       },
+      interruptCall() {
+        window.HGLiveMeeting?.interrupt();
+      },
       toggleVoiceMode() {
         this.voiceEnabled = !this.voiceEnabled;
-        localStorage.setItem("hg-voice-mode", this.voiceEnabled ? "1" : "0");
+        try {
+          localStorage.setItem("hg-text-reply-voice", this.voiceEnabled ? "1" : "0");
+        } catch (_) {}
         if (!this.voiceEnabled) this.stopPlayback();
         window.showToast(
-          this.voiceEnabled ? "Voice / Meeting Mode Enabled" : "Default Chat Mode Active",
-          this.voiceEnabled ? "Microphone input and Edge TTS replies enabled." : "Switched to silent text chat mode.",
+          this.voiceEnabled ? "Text Reply Voice ON" : "Text Reply Voice OFF",
+          this.voiceEnabled ? "Typed replies will also be read aloud." : "Silent text chat active (voice runs during Live Call).",
           "ok",
         );
+      },
+      formattedCallTime() {
+        if (!this.liveStartedAt) return "00:00";
+        void this.elapsedSeconds;
+        const secs = Math.max(0, Math.floor((Date.now() - this.liveStartedAt) / 1000));
+        const m = String(Math.floor(secs / 60)).padStart(2, "0");
+        const s = String(secs % 60).padStart(2, "0");
+        return `${m}:${s}`;
       },
       formattedTime() {
         const m = String(Math.floor(this.elapsedSeconds / 60)).padStart(2, "0");
@@ -1280,8 +1155,8 @@
       },
       selectAgent(agentId) {
         this.selectedAgent = agentId;
-        if (agentId !== "auto") {
-          this.threadId = this.threadMap[agentId] || null;
+        if (this.liveActive) {
+          window.HGLiveMeeting?.setMode(agentId || "auto");
         }
       },
       agentLiveState(agentId) {
@@ -1298,8 +1173,8 @@
         if (writing) return "Writing response…";
         const thinking = entries.find(([, st]) => st === "thinking");
         if (thinking || this.sending) return "Thinking…";
-        if (this.liveActive) return "Hands-free Live Voice active · Speak naturally";
-        return "Text chat ready · Click Start Live Call for hands-free voice";
+        if (this.liveActive) return "Live voice active · Speak naturally";
+        return "Text mode · Click Start Live Call for voice";
       },
       async speakReply(text, voice = "", agentId = "") {
         if (!this.voiceEnabled || !this.ttsEnabled || !text) return;
@@ -1315,10 +1190,13 @@
           if (resp.ok) {
             const blob = await resp.blob();
             const url = URL.createObjectURL(blob);
+            stopAllChatAudio();
             const audio = new Audio(url);
+            activeChatAudioGlobal = audio;
             this.activeAudio = audio;
             const clearSpeaking = () => {
               URL.revokeObjectURL(url);
+              if (activeChatAudioGlobal === audio) activeChatAudioGlobal = null;
               if (agentId && this.localAgentStates[agentId] === "speaking") {
                 this.localAgentStates = {};
               }
@@ -1334,85 +1212,13 @@
           window.speechSynthesis.speak(new SpeechSynthesisUtterance(text.slice(0, 400)));
         }
       },
-      async toggleMic() {
-        if (this.listening && this.mediaRecorder) {
-          this.mediaRecorder.stop();
-          this.listening = false;
-          return;
-        }
-        if (navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined") {
-          try {
-            this.stopPlayback();
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            this.mediaStream = stream;
-            this.mediaChunks = [];
-            const rec = new MediaRecorder(stream);
-            this.mediaRecorder = rec;
-            rec.ondataavailable = (ev) => {
-              if (ev.data && ev.data.size > 0) this.mediaChunks.push(ev.data);
-            };
-            rec.onstop = async () => {
-              stream.getTracks().forEach((t) => t.stop());
-              const blob = new Blob(this.mediaChunks, { type: rec.mimeType || "audio/webm" });
-              if (blob.size < 400) return;
-              this.liveStatus = "Transcribing voice…";
-              const fd = new FormData();
-              fd.append("file", blob, "recording.webm");
-              try {
-                const res = await fetch("/api/v1/ai/voice/transcribe", {
-                  method: "POST",
-                  credentials: "same-origin",
-                  body: fd,
-                });
-                const data = await res.json();
-                if (!res.ok) throw new Error(data?.error?.message || "Transcription failed");
-                if (data.text) {
-                  this.prompt = (this.prompt ? `${this.prompt} ` : "") + data.text;
-                  await this.sendMessage();
-                }
-              } catch (err) {
-                window.showToast("Voice Transcription Error", err?.message || String(err), "bad");
-              } finally {
-                this.liveStatus = "Ready";
-              }
-            };
-            rec.start();
-            this.listening = true;
-            this.liveStatus = "Listening… click Stop when done.";
-            return;
-          } catch (_) {}
-        }
-
-        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-        if (!SR) {
-          window.showToast("Voice Input Unavailable", "Allow microphone access or use Chrome/Edge.", "bad");
-          return;
-        }
-        if (this.listening && this.recognition) {
-          this.recognition.stop();
-          this.listening = false;
-          return;
-        }
-        const rec = new SR();
-        rec.lang = "en-US";
-        rec.interimResults = false;
-        rec.onresult = (ev) => {
-          const text = ev.results?.[0]?.[0]?.transcript || "";
-          if (text) {
-            this.prompt = (this.prompt ? `${this.prompt} ` : "") + text;
-            this.sendMessage();
-          }
-        };
-        rec.onend = () => {
-          this.listening = false;
-        };
-        this.recognition = rec;
-        this.listening = true;
-        rec.start();
-      },
       async sendMessage() {
         const text = (this.prompt || "").trim();
         if (!text || this.sending) return;
+        if (this.liveActive && window.HGLiveMeeting?.sendText(text, this.selectedAgent)) {
+          this.prompt = "";
+          return;
+        }
         if (this.writingTimer) clearTimeout(this.writingTimer);
         this.prompt = "";
         this.sending = true;
@@ -1434,77 +1240,49 @@
         });
 
         try {
-          if (this.selectedAgent === "auto" || (!this.threadId && this.selectedAgent === "all")) {
-            const resp = await fetch("/api/v1/ai/meeting/ask", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              credentials: "same-origin",
-              body: JSON.stringify({
-                message: text,
-                mode: this.selectedAgent,
-                thread_map: this.threadMap,
-                last_agent_id: this.lastAgentId,
-              }),
-            });
-            const data = await resp.json();
-            if (!resp.ok) {
-              throw new Error(data?.error?.message || data?.detail || `HTTP ${resp.status}`);
-            }
-            this.liveStatus = data.reason || "Routed";
-            const dispatches = data.dispatches || [];
-            if (dispatches.length === 1) {
-              this.lastAgentId = dispatches[0].agent_id;
-            }
-            const writingMap = {};
-            dispatches.forEach((d) => {
-              if (d.agent_id) writingMap[d.agent_id] = "writing";
-            });
-            this.localAgentStates = writingMap;
-            for (const d of dispatches) {
-              this.threadMap[d.agent_id] = d.thread_id;
-              const replyText = d.reply || "No response received.";
-              this.messages.push({
-                role: "assistant",
-                content: replyText,
-                agent: `${d.agent_name} · ${d.role}`,
-              });
-              if (dispatches.length === 1) {
-                await this.speakReply(replyText, d.voice || "", d.agent_id || "");
-              }
-            }
-            if (!(this.voiceEnabled && this.ttsEnabled && dispatches.length === 1)) {
-              this.writingTimer = setTimeout(() => {
-                this.localAgentStates = {};
-              }, 1100);
-            }
-            return;
-          }
-
-          if (!this.threadId) {
-            const tRes = await fetch("/api/v1/ai/threads", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              credentials: "same-origin",
-              body: JSON.stringify({ agent_id: this.selectedAgent, title: text.slice(0, 48) }),
-            });
-            const tData = await tRes.json();
-            this.threadId = tData.id;
-            this.threadMap[this.selectedAgent] = tData.id;
-          }
-          const mRes = await fetch(`/api/v1/ai/threads/${encodeURIComponent(this.threadId)}/messages`, {
+          const resp = await fetch("/api/v1/ai/meeting/ask", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             credentials: "same-origin",
-            body: JSON.stringify({ content: text }),
+            body: JSON.stringify({
+              message: text,
+              mode: this.selectedAgent || "auto",
+              session_thread_id: this.threadId || "",
+              last_agent_id: this.lastAgentId || "",
+            }),
           });
-          const mData = await mRes.json();
-          const reply = mData?.reply?.content || mData?.error?.message || "No response received.";
-          this.lastAgentId = this.selectedAgent;
-          this.localAgentStates = { [this.selectedAgent]: "writing" };
-          this.messages.push({ role: "assistant", content: reply, agent: this.selectedAgent });
-          if (this.voiceEnabled && this.ttsEnabled) {
-            await this.speakReply(reply, "", this.selectedAgent);
-          } else {
+          const data = await resp.json();
+          if (!resp.ok) {
+            throw new Error(data?.error?.message || data?.detail || `HTTP ${resp.status}`);
+          }
+          this.liveStatus = data.reason || "Routed";
+          const dispatches = data.dispatches || [];
+          const resolvedTid =
+            data.session_thread_id || dispatches[0]?.thread_id || this.threadId || "";
+          if (resolvedTid) {
+            this.threadId = resolvedTid;
+          }
+          if (dispatches.length === 1) {
+            this.lastAgentId = dispatches[0].agent_id;
+          }
+          const writingMap = {};
+          dispatches.forEach((d) => {
+            if (d.agent_id) writingMap[d.agent_id] = "writing";
+          });
+          this.localAgentStates = writingMap;
+          for (const d of dispatches) {
+            const replyText = d.reply || "No response received.";
+            this.messages.push({
+              role: "assistant",
+              content: replyText,
+              agent: `${d.agent_name} · ${d.role}`,
+            });
+            if (dispatches.length === 1) {
+              await this.speakReply(replyText, d.voice || "", d.agent_id || "");
+            }
+          }
+          this.refreshConversationsPanel();
+          if (!(this.voiceEnabled && this.ttsEnabled && dispatches.length === 1)) {
             this.writingTimer = setTimeout(() => {
               this.localAgentStates = {};
             }, 1100);

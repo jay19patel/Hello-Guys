@@ -110,7 +110,7 @@ async def test_ssr_login_bootstrap_all_pages_and_htmx_mutations(
     assert studio_post.status_code == 200
     assert studio_post.headers["hx-redirect"] == "/studio"
 
-    # Enable AI mode from the Hub switch so AI & LiveKit SSR routes are active below.
+    # Enable AI mode from the Hub switch so AI & Realtime Voice SSR routes are active below.
     toggle_resp = await client.post(
         "/web/hub/ai-toggle",
         data={"enabled": "1", "return_to": "/"},

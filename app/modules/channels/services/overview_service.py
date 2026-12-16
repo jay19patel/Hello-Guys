@@ -289,7 +289,7 @@ def assemble_overview_payload(
     for item in by_account:
         item["bar_pct"] = round(item["total"] * 100 / max_acct) if item["total"] else 0
 
-    kpis = [
+    kpis: list[dict[str, Any]] = [
         {
             "key": "awaiting",
             "label": "Awaiting Reply",

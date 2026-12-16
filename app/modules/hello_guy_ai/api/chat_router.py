@@ -11,7 +11,6 @@ from app.core.exceptions import ValidationError
 from app.modules.auth_identity.dependencies import CurrentPrincipalDep, StaffPrincipalDep
 from app.modules.hello_guy_ai.api.schemas import (
     AgentProfileRead,
-    LiveKitTokenRead,
     MeetingAgentRead,
     MeetingAskRead,
     MeetingAskRequest,
@@ -222,18 +221,8 @@ async def meeting_ask(
         mode=payload.mode,
         agent_ids=payload.agent_ids,
         thread_map=payload.thread_map,
+        session_thread_id=payload.session_thread_id,
         last_agent_id=payload.last_agent_id,
         timezone_name=payload.timezone,
     )
     return MeetingAskRead(**res)
-
-
-@router.post("/meeting/token", response_model=LiveKitTokenRead, summary="Issue LiveKit room JWT")
-async def meeting_livekit_token(
-    principal: StaffPrincipalDep,
-    meeting: MeetingServiceDep,
-    room: str = "",
-) -> LiveKitTokenRead:
-    """Issue a LiveKit WebRTC room token for an authenticated staff user."""
-    res = await meeting.issue_livekit_token(actor=principal, room=room)
-    return LiveKitTokenRead(**res)

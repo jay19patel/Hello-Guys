@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Core SaaS launcher for Hello-Guys (NO local AI / NO LiveKit / NO MLX STT):
+# Core SaaS launcher for Hello-Guys (NO local AI / NO MLX STT required):
 #   Default (Docker mode): Starts optional ngrok + `docker compose up --build --remove-orphans`
 #                          (redis, app, worker only)
 #   Local mode (`./run.sh --local`): Starts Redis, Alembic migrations, uvicorn, and arq worker
 #
-# To also start the optional Local AI & Voice stack (LiveKit, LiveKit Agent, MLX STT, Chatterbox),
-# run `./run-ai.sh` in a separate terminal. For cloud/online AI, just enable AI in the Hub and
+# To also start the optional Local Speech & Voice stack (MLX STT, Chatterbox),
+# run `./run-ai.sh` in a separate terminal. For cloud/online AI & Whisper STT, just enable AI in the Hub and
 # enter your provider URL & API key in Settings.
 # Usage: ./run.sh   (Ctrl+C stops cleanly)
 set -euo pipefail
@@ -85,8 +85,8 @@ if [ "$MODE" = "docker" ]; then
   echo "✓ Docker running"
   DOCKER_STARTED=1
   docker compose rm -f >/dev/null 2>&1 || true
-  echo "▶ Starting Core Docker Compose stack (redis, app, worker — no LiveKit/local AI)…"
-  echo "ℹ AI is OFF by default. For local Voice/LiveKit/STT, run ./run-ai.sh separately."
+  echo "▶ Starting Core Docker Compose stack (redis, app, worker)…"
+  echo "ℹ AI is OFF by default. For local MLX STT / Chatterbox voice, run ./run-ai.sh separately."
   echo "✓ Open http://127.0.0.1:$PORT  (Ctrl+C to stop)"
   docker compose build || echo "⚠ Build failed (offline / registry timeout?) — using existing images…"
   docker compose up --remove-orphans
@@ -143,7 +143,7 @@ WORKER_PID=$!
 WEB_PID=$!
 
 echo "✓ Open http://127.0.0.1:$PORT  (Core Manual Mode · Ctrl+C to stop)"
-echo "ℹ To run local Voice/STT/LiveKit alongside this, run ./run-ai.sh --local"
+echo "ℹ To run local MLX STT / Chatterbox voice alongside this, run ./run-ai.sh --local"
 while kill -0 "$WORKER_PID" 2>/dev/null && kill -0 "$WEB_PID" 2>/dev/null; do
   sleep 2
 done

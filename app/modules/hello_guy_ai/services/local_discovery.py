@@ -1,4 +1,4 @@
-"""Auto-discover local Ollama / LM Studio LLMs, MLX/Whisper STT, LiveKit WebRTC, and Chatterbox."""
+"""Auto-discover local Ollama / LM Studio LLMs, MLX/Whisper STT, and Chatterbox."""
 
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ import structlog
 
 from app.core.config import get_settings
 from app.modules.hello_guy_ai.api.schemas import (
-    LocalDiscoveredLiveKit,
     LocalDiscoveredLLM,
     LocalDiscoveredSTT,
     LocalDiscoveryRead,
@@ -223,65 +222,6 @@ async def _probe_stt(client: httpx.AsyncClient) -> list[LocalDiscoveredSTT]:
     return found
 
 
-async def _probe_livekit(client: httpx.AsyncClient) -> list[LocalDiscoveredLiveKit]:
-    in_docker = _in_docker()
-    candidates = (
-        [
-            ("http://livekit:7880", "ws://livekit:7880", "ws://127.0.0.1:7880", "Docker LiveKit"),
-            ("http://127.0.0.1:7880", "ws://127.0.0.1:7880", "ws://127.0.0.1:7880", "Host LiveKit"),
-        ]
-        if in_docker
-        else [
-            (
-                "http://127.0.0.1:7880",
-                "ws://127.0.0.1:7880",
-                "ws://127.0.0.1:7880",
-                "Local LiveKit",
-            ),
-            (
-                "http://livekit:7880",
-                "ws://livekit:7880",
-                "ws://127.0.0.1:7880",
-                "Docker LiveKit",
-            ),
-        ]
-    )
-
-    found: list[LocalDiscoveredLiveKit] = []
-    seen_ws: set[str] = set()
-    for http_url, worker_ws, public_ws, name in candidates:
-        try:
-            resp = await client.get(f"{http_url}/")
-            if resp.status_code < 500:
-                seen_ws.add(worker_ws)
-                found.append(
-                    LocalDiscoveredLiveKit(
-                        label=f"{name} (Running · {worker_ws})",
-                        livekit_url=worker_ws,
-                        livekit_public_url=public_ws,
-                        api_key="devkey",
-                        api_secret="secret",  # noqa: S106
-                        running=True,
-                    )
-                )
-        except Exception as exc:
-            logger.debug("local_livekit_probe_miss", url=http_url, error=str(exc))
-
-    fallback_ws = "ws://livekit:7880" if in_docker else "ws://127.0.0.1:7880"
-    if fallback_ws not in seen_ws:
-        found.append(
-            LocalDiscoveredLiveKit(
-                label=f"Local / Docker LiveKit Preset ({fallback_ws} · Offline — start ./run.sh)",
-                livekit_url=fallback_ws,
-                livekit_public_url="ws://127.0.0.1:7880",
-                api_key="devkey",
-                api_secret="secret",  # noqa: S106
-                running=False,
-            )
-        )
-    return found
-
-
 async def _probe_chatterbox(client: httpx.AsyncClient) -> tuple[bool, str]:
     settings = get_settings()
     env_cb = (
@@ -305,15 +245,14 @@ async def _probe_chatterbox(client: httpx.AsyncClient) -> tuple[bool, str]:
 async def discover_local_services(
     http_client: httpx.AsyncClient | None = None,
 ) -> LocalDiscoveryRead:
-    """Probe local Ollama, LM Studio, MLX Whisper STT, LiveKit, and Chatterbox servers."""
+    """Probe local Ollama, LM Studio, MLX Whisper STT, and Chatterbox servers."""
     owns_client = http_client is None
     client = http_client or httpx.AsyncClient(timeout=_PROBE_TIMEOUT)
     try:
-        ollama_res, lm_res, stt_res, lk_res, cb_res = await asyncio.gather(
+        ollama_res, lm_res, stt_res, cb_res = await asyncio.gather(
             _probe_ollama(client),
             _probe_lm_studio(client),
             _probe_stt(client),
-            _probe_livekit(client),
             _probe_chatterbox(client),
         )
     finally:
@@ -332,7 +271,6 @@ async def discover_local_services(
         lm_studio_url=lm_url,
         llm_models=[*ollama_models, *lm_models],
         stt_options=stt_res,
-        webrtc_options=lk_res,
         chatterbox_running=cb_ok,
         chatterbox_url=cb_url,
     )

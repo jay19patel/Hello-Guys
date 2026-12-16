@@ -11,10 +11,7 @@ from app.modules.conversations.router import ConversationsDep
 from app.modules.google_workspace.dependencies import GoogleOAuthDep
 from app.modules.hello_guy_ai.dependencies import AIConsoleDep, ChatServiceDep
 from app.modules.hello_guy_ai.services.ai_mode import build_hub_ai_status
-from app.modules.hello_guy_ai.services.meeting_service import (
-    resolve_effective_livekit,
-    resolve_effective_stt,
-)
+from app.modules.hello_guy_ai.services.meeting_service import resolve_effective_stt
 from app.modules.hello_guy_ai.services.voice_service import VOICE_CHOICES, language_voices
 from app.modules.webhooks_gateway.dependencies import WebhookGatewayDep
 from app.modules.workspace_ops.dependencies import AuditJobServiceDep, BriefServiceDep
@@ -148,17 +145,22 @@ async def ai_meeting_page(
     raw_messages = (
         await chat.list_messages(active.id, session.principal) if active is not None else []
     )
-    selected_agent = (
-        agent
-        or (active.agent_id if (thread_id and active is not None) else "auto")
-    )
+    selected_agent = agent or "auto"
     active_agent_obj = agent_lookup.get(active.agent_id) if active is not None else None
-    active_agent_label = active_agent_obj.name if active_agent_obj else selected_agent
+
+    def _msg_agent_label(m: Any) -> str:
+        if m.role == "user":
+            return "You"
+        specialist = agent_lookup.get(m.name or "") or active_agent_obj
+        if specialist is not None:
+            return f"{specialist.name} · {specialist.role}" if specialist.role else specialist.name
+        return (m.name or selected_agent).strip() or "Assistant"
+
     serialized_messages = [
         {
             "role": m.role,
             "content": m.content,
-            "agent": "You" if m.role == "user" else active_agent_label,
+            "agent": _msg_agent_label(m),
         }
         for m in raw_messages
         if m.role in ("user", "assistant") and (m.content or "").strip()
@@ -841,7 +843,6 @@ async def settings_page(
         voice_choices=VOICE_CHOICES,
         effective_voices=language_voices(ai_cfg),
         effective_stt=resolve_effective_stt(ai_cfg, cipher),
-        effective_livekit=resolve_effective_livekit(ai_cfg, cipher),
         gstatus={
             "is_connected": bool(acct.refresh_token_encrypted),
             "email": acct.email,
@@ -913,29 +914,6 @@ async def web_save_stt(
         stt_model=stt_model,
         stt_api_key=stt_api_key,
         clear_stt_api_key=bool(clear_stt_api_key),
-    )
-    return redirect_see_other("/settings", request=request)
-
-
-@router.post("/web/settings/calling")
-async def web_save_calling(
-    request: Request,
-    _session: WebAdminDep,
-    console: AIConsoleDep,
-    livekit_url: Annotated[str, Form()] = "",
-    livekit_public_url: Annotated[str, Form()] = "",
-    livekit_api_key: Annotated[str, Form()] = "",
-    livekit_api_secret: Annotated[str, Form()] = "",
-    clear_livekit_api_secret: Annotated[str, Form()] = "",
-) -> Response:
-    if not _session.ai_enabled:
-        return redirect_see_other("/settings", request=request)
-    await console.update_settings(
-        livekit_url=livekit_url,
-        livekit_public_url=livekit_public_url,
-        livekit_api_key=livekit_api_key,
-        livekit_api_secret=livekit_api_secret,
-        clear_livekit_api_secret=bool(clear_livekit_api_secret),
     )
     return redirect_see_other("/settings", request=request)
 

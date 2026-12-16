@@ -472,11 +472,6 @@ class AIConsoleService:
         stt_model: str | None = None,
         stt_api_key: str | None = None,
         clear_stt_api_key: bool = False,
-        livekit_url: str | None = None,
-        livekit_public_url: str | None = None,
-        livekit_api_key: str | None = None,
-        livekit_api_secret: str | None = None,
-        clear_livekit_api_secret: bool = False,
         research_topics: str | None = None,
         youtube_api_key: str | None = None,
         clear_youtube_api_key: bool = False,
@@ -502,16 +497,6 @@ class AIConsoleService:
             cfg.stt_api_key_encrypted = ""
         elif stt_api_key is not None and stt_api_key.strip():
             cfg.stt_api_key_encrypted = self._cipher.encrypt(stt_api_key.strip())
-        if livekit_url is not None:
-            cfg.livekit_url = livekit_url.strip()[:255]
-        if livekit_public_url is not None:
-            cfg.livekit_public_url = livekit_public_url.strip()[:255]
-        if livekit_api_key is not None:
-            cfg.livekit_api_key = livekit_api_key.strip()[:128]
-        if clear_livekit_api_secret:
-            cfg.livekit_api_secret_encrypted = ""
-        elif livekit_api_secret is not None and livekit_api_secret.strip():
-            cfg.livekit_api_secret_encrypted = self._cipher.encrypt(livekit_api_secret.strip())
         if research_topics is not None:
             cfg.research_topics = research_topics.strip()[:2000]
         if clear_youtube_api_key:

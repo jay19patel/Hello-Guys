@@ -244,11 +244,6 @@ class AIConfigUpdate(BaseModel):
     stt_model: str | None = None
     stt_api_key: str | None = None
     clear_stt_api_key: bool = False
-    livekit_url: str | None = None
-    livekit_public_url: str | None = None
-    livekit_api_key: str | None = None
-    livekit_api_secret: str | None = None
-    clear_livekit_api_secret: bool = False
     research_topics: str | None = None
     youtube_api_key: str | None = None
     clear_youtube_api_key: bool = False
@@ -268,9 +263,6 @@ class AIConfigRead(BaseModel):
     tts_voice_gu: str = ""
     stt_base_url: str = ""
     stt_model: str = ""
-    livekit_url: str = ""
-    livekit_public_url: str = ""
-    livekit_api_key: str = ""
     research_topics: str = ""
 
 
@@ -302,6 +294,7 @@ class MeetingAskRequest(BaseModel):
     mode: str = "auto"
     agent_ids: list[str] = Field(default_factory=list)
     thread_map: dict[str, str] = Field(default_factory=dict)
+    session_thread_id: str = ""
     last_agent_id: str = ""
     timezone: str = "Asia/Kolkata"
 
@@ -321,6 +314,7 @@ class MeetingDispatchRead(BaseModel):
 
 class MeetingAskRead(BaseModel):
     reason: str
+    session_thread_id: str = ""
     dispatches: list[MeetingDispatchRead]
 
 
@@ -343,15 +337,6 @@ class LocalDiscoveredSTT(BaseModel):
     running: bool
 
 
-class LocalDiscoveredLiveKit(BaseModel):
-    label: str
-    livekit_url: str
-    livekit_public_url: str
-    api_key: str
-    api_secret: str
-    running: bool
-
-
 class LocalDiscoveryRead(BaseModel):
     in_docker: bool
     ollama_running: bool
@@ -360,12 +345,5 @@ class LocalDiscoveryRead(BaseModel):
     lm_studio_url: str = ""
     llm_models: list[LocalDiscoveredLLM] = Field(default_factory=list)
     stt_options: list[LocalDiscoveredSTT] = Field(default_factory=list)
-    webrtc_options: list[LocalDiscoveredLiveKit] = Field(default_factory=list)
     chatterbox_running: bool = False
     chatterbox_url: str = ""
-
-
-class LiveKitTokenRead(BaseModel):
-    url: str
-    token: str
-    room: str
