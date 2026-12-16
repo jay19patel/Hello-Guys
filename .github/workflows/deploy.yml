@@ -32,15 +32,19 @@ jobs:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_PORT: ${{ secrets.SSH_PORT }}
         run: |
-          if [ -z "${SSH_PRIVATE_KEY:-}" ] || [ -z "${SSH_HOST:-}" ]; then
+          HOST="$(printf '%s' "${SSH_HOST:-}" | tr -d '[:space:]')"
+          PORT="$(printf '%s' "${SSH_PORT:-22}" | tr -d '[:space:]')"
+          PORT="${PORT:-22}"
+          if [ -z "${SSH_PRIVATE_KEY:-}" ] || [ -z "$HOST" ]; then
             echo "Missing SSH_PRIVATE_KEY or SSH_HOST repository secrets." >&2
             exit 1
           fi
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -p "${SSH_PORT:-22}" -H "$SSH_HOST" >> ~/.ssh/known_hosts
+          ssh-keygen -y -f ~/.ssh/id_deploy >/dev/null
+          ssh-keyscan -T 10 -p "$PORT" -H "$HOST" >> ~/.ssh/known_hosts
 
       - name: Deploy latest production branch to nj-studio
         env:
@@ -48,7 +52,13 @@ jobs:
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PORT: ${{ secrets.SSH_PORT }}
         run: |
-          ssh -i ~/.ssh/id_deploy -p "${SSH_PORT:-22}" \
+          HOST="$(printf '%s' "${SSH_HOST:-}" | tr -d '[:space:]')"
+          USER="$(printf '%s' "${SSH_USER:-ubuntu}" | tr -d '[:space:]')"
+          USER="${USER:-ubuntu}"
+          PORT="$(printf '%s' "${SSH_PORT:-22}" | tr -d '[:space:]')"
+          PORT="${PORT:-22}"
+          ssh -i ~/.ssh/id_deploy -p "$PORT" \
             -o StrictHostKeyChecking=yes \
-            "${SSH_USER:-ubuntu}@${SSH_HOST}" \
+            -o ConnectTimeout=15 \
+            "${USER}@${HOST}" \
             "bash -lc 'bash ~/Projects/Hello-Guys/scripts/deploy_prod.sh'"

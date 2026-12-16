@@ -25,5 +25,6 @@ jobs:
     needs: [app]
     steps:
       - uses: actions/checkout@v4
+      - run: test -f .env || cp .env.example .env
       - run: docker compose -f docker-compose.prod.yml config -q
       - run: docker build -t hello-guys-app:ci .
