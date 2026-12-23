@@ -1,0 +1,345 @@
+{% extends "base.html" %}
+{% block content %}
+{% set t = report.totals %}
+{% set qs = 'year=' ~ year ~ ('&month=' ~ month if month else '') ~ ('&category=' ~ category if category else '') ~ ('&scope=' ~ scope if scope else '') ~ ('&customer_id=' ~ customer_id if customer_id else '') ~ ('&deal_id=' ~ deal_id if deal_id else '') %}
+{% set here = '/sales/expenses?' ~ qs %}
+<!-- Header + year switcher -->
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+  <div class="min-w-0">
+    <div class="cred-meta mb-1.5">Money</div>
+    <h1 class="cred-hero-title">Expenses &amp; Profit</h1>
+    <p class="cred-body-copy text-muted mt-2">Write down every rupee you spend. Link it to a <b class="text-ink">customer or deal</b> when you spend it for a client (their server, their ads). Leave it unlinked for your own costs (your server, AI API keys, tools).</p>
+  </div>
+  <div class="inline-flex items-center gap-1 bg-surface rounded-2xl p-1.5 text-[13px] overflow-x-auto max-w-full shrink-0" style="border: 1px solid var(--border-dark);">
+    {% for y in report.years %}
+    <a href="/sales/expenses?year={{ y }}" hx-boost="true" class="px-3.5 min-h-[40px] inline-flex items-center rounded-xl whitespace-nowrap {% if y == year %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ y }}</a>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- KPIs -->
+<div class="cred-hero-card p-6 sm:p-7 space-y-5">
+  <div class="flex items-start justify-between gap-3">
+    <div class="min-w-0">
+      <div class="cred-meta">{{ year }} · income is payments marked paid</div>
+      <h2 class="cred-card-title text-[color:var(--text-dark)] mt-0.5">Profit &amp; Loss</h2>
+    </div>
+    <span class="cred-chip {% if t.profit >= 0 %}cred-chip--success{% else %}cred-chip--danger{% endif %} shrink-0">{{ 'Profit' if t.profit >= 0 else 'Loss' }} {{ (t.profit|abs)|currency }}</span>
+  </div>
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-5">
+    <div class="cred-value-pair">
+      <div class="cred-value text-[color:var(--text-dark)]">{{ t.income|currency }}</div>
+      <div class="cred-caption">Money In · {{ year }}</div>
+    </div>
+    <div class="cred-value-pair">
+      <div class="cred-value text-[color:var(--text-dark)]">{{ t.expenses|currency }}</div>
+      <div class="cred-caption">Money Out · avg {{ t.avg_month|currency }}/month</div>
+    </div>
+    <div class="cred-value-pair">
+      {% if year == today.year %}
+      <div class="cred-value text-[color:var(--text-dark)]">{{ t.this_month|currency }}</div>
+      <div class="cred-caption">Spent in {{ months[today.month - 1] }}{% if today.month > 1 %} · {{ months[today.month - 2] }}: {{ t.last_month|currency }}{% endif %}</div>
+      {% else %}
+      <div class="cred-value text-[color:var(--text-dark)]">{{ report.client_cost|currency }}</div>
+      <div class="cred-caption">Spent for clients</div>
+      {% endif %}
+    </div>
+    <div class="cred-value-pair">
+      <div class="cred-value text-[color:var(--text-dark)]">{{ report.monthly_burn|currency }}</div>
+      <div class="cred-caption">Fixed cost / month · from repeating bills</div>
+    </div>
+  </div>
+</div>
+
+{% if report.recurring_due and year == today.year %}
+<!-- Repeating bills not logged this month -->
+<div class="card p-6 space-y-3">
+  <div>
+    <div class="cred-meta">repeating bills</div>
+    <h2 class="cred-card-title text-[color:var(--text-hero)]">Not logged for {{ months[today.month - 1] }} yet ({{ report.recurring_due|length }})</h2>
+  </div>
+  <div class="cred-list">
+    {% for e in report.recurring_due %}
+    <div class="cred-list-row">
+      <div class="min-w-0 flex-1">
+        <div class="text-[14px] font-semibold text-ink truncate">{{ e.vendor or e.note or categories[e.category][0] }}</div>
+        <div class="text-[12px] text-muted">{{ categories.get(e.category, categories['other'])[0] }} · last {{ e.spent_on.strftime('%d %b') }}</div>
+      </div>
+      <span class="text-[14px] font-bold tabular-nums text-ink">{{ e.amount|currency }}</span>
+      <button type="button" hx-post="/web/expenses/{{ e.id }}/repeat?next={{ here|urlencode }}" hx-target="#app-main" class="btn btn-primary btn-sm px-3.5"><i class="fa-solid fa-rotate-right text-[11px]"></i> Log for today</button>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+  <!-- Record first: add form + the list it feeds -->
+  <div class="lg:col-span-4 card p-6 min-w-0 space-y-4 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto" x-data="{ newCat: false }">
+    <div>
+      <div class="cred-meta">record</div>
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Add Expense</h2>
+    </div>
+    <!-- Create / remove your own categories -->
+    <div x-show="newCat" x-cloak class="rounded-xl p-3.5 space-y-3" style="border: 1px solid var(--border-dark);">
+      <form hx-post="/web/expenses/categories?next={{ here|urlencode }}" hx-target="#app-main" class="flex gap-2">
+        <input type="text" name="label" required maxlength="60" placeholder="New category (e.g. Lunch, IT Assets)" aria-label="New category name" class="hg-input flex-1" x-ref="catName" />
+        <button type="submit" class="btn btn-primary btn-sm px-3.5">Create</button>
+      </form>
+      {% if custom_categories %}
+      <div class="flex flex-wrap gap-1.5">
+        {% for cc in custom_categories %}
+        <span class="cred-chip cred-chip--neutral inline-flex items-center gap-1.5"><i class="fa-solid fa-tag text-[10px]"></i>{{ cc.label }}
+          {% if session.is_admin %}<button type="button" hx-post="/web/expenses/categories/{{ cc.id }}/delete?next={{ here|urlencode }}" hx-target="#app-main" hx-confirm="Delete category '{{ cc.label }}'? Its expenses move to Other and its limits are removed." aria-label="Delete category {{ cc.label }}" class="hover:text-ink"><i class="fa-solid fa-xmark text-[10px]"></i></button>{% endif %}
+        </span>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="text-[12px] text-muted">Your categories show up in every category list.</p>
+      {% endif %}
+    </div>
+    <form hx-post="/web/expenses?next={{ here|urlencode }}" hx-target="#app-main" class="space-y-3">
+      <input type="text" inputmode="decimal" name="amount" required placeholder="Amount (e.g. 1,499) *" class="hg-input" aria-label="Amount" />
+      <div class="flex gap-2">
+        <select name="category" class="hg-select flex-1" aria-label="Category">
+          {% for k, v in categories.items() %}<option value="{{ k }}" {% if k == category %}selected{% endif %}>{{ v[0] }}</option>{% endfor %}
+        </select>
+        <button type="button" @click="newCat = !newCat; $nextTick(() => newCat && $refs.catName.focus())" class="btn btn-ghost btn-sm px-3 shrink-0" title="Create or manage categories" :aria-expanded="newCat"><i class="fa-solid fa-plus text-[11px]"></i> New</button>
+      </div>
+      <input type="text" name="vendor" maxlength="120" placeholder="Paid to (e.g. Hetzner, OpenAI)" class="hg-input" aria-label="Paid to" />
+      <input type="text" name="note" maxlength="255" placeholder="Note (optional)" class="hg-input" aria-label="Note" />
+      <label class="block text-[12px] text-muted">Date
+        <input type="date" name="spent_on" value="{{ today.isoformat() }}" class="hg-input mt-1" />
+      </label>
+      <label class="block text-[12px] text-muted">For whom
+        <select name="customer_id" class="hg-select mt-1">
+          <option value="">My business (own cost)</option>
+          {% for c in customers %}<option value="{{ c.id }}" {% if c.id == customer_id %}selected{% endif %}>{{ c.name }}{% if c.company %} · {{ c.company }}{% endif %}</option>{% endfor %}
+        </select>
+      </label>
+      {% if opportunities %}
+      <label class="block text-[12px] text-muted">Deal (optional, sets the customer)
+        <select name="opportunity_id" class="hg-select mt-1">
+          <option value="">No specific deal</option>
+          {% for o in opportunities %}<option value="{{ o.id }}" {% if o.id == deal_id %}selected{% endif %}>{{ o.title }}{% if customer_names.get(o.customer_id) %} · {{ customer_names[o.customer_id] }}{% endif %}</option>{% endfor %}
+        </select>
+      </label>
+      {% endif %}
+      <label class="block text-[12px] text-muted">Repeats
+        <select name="recurring" class="hg-select mt-1">
+          {% for k, v in recurring_labels.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}
+        </select>
+      </label>
+      <button type="submit" class="btn btn-primary w-full justify-center">Add Expense</button>
+    </form>
+  </div>
+
+  <!-- List with filters -->
+  <div class="lg:col-span-8 card p-6 min-w-0 space-y-4">
+    <div class="inline-flex items-center gap-1 bg-surface rounded-2xl p-1.5 text-[13px] overflow-x-auto max-w-full" style="border: 1px solid var(--border-dark);">
+      {% for k, lbl, amt in [('', 'All', t.expenses), ('own', 'My business', report.own_cost), ('client', 'For clients', report.client_cost)] %}
+      <a href="/sales/expenses?year={{ year }}{% if k %}&scope={{ k }}{% endif %}" hx-boost="true" class="px-3.5 min-h-[40px] inline-flex items-center gap-2 rounded-xl whitespace-nowrap {% if scope == k and not customer_id and not deal_id %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }} <span class="tabular-nums">{{ amt|currency }}</span></a>
+      {% endfor %}
+    </div>
+    <form method="get" action="/sales/expenses" hx-boost="true" class="flex flex-wrap items-center gap-2">
+      <input type="hidden" name="year" value="{{ year }}" />
+      <input type="hidden" name="scope" value="{{ scope }}" />
+      <select name="month" class="hg-select !w-auto" aria-label="Month" onchange="this.form.requestSubmit()">
+        <option value="0">All of {{ year }}</option>
+        {% for m in months %}<option value="{{ loop.index }}" {% if month == loop.index %}selected{% endif %}>{{ m }}</option>{% endfor %}
+      </select>
+      <select name="category" class="hg-select !w-auto" aria-label="Category filter" onchange="this.form.requestSubmit()">
+        <option value="">All categories</option>
+        {% for k, v in categories.items() %}<option value="{{ k }}" {% if category == k %}selected{% endif %}>{{ v[0] }}</option>{% endfor %}
+      </select>
+      {% if scope != 'own' %}
+      <select name="customer_id" class="hg-select !w-auto" aria-label="Customer filter" onchange="this.form.deal_id && (this.form.deal_id.value = '0'); this.form.requestSubmit()">
+        <option value="0">All customers</option>
+        {% for c in customers %}<option value="{{ c.id }}" {% if c.id == customer_id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+      </select>
+      {% set deal_opts = opportunities|selectattr('customer_id', 'equalto', customer_id)|list if customer_id else opportunities %}
+      {% if deal_opts %}
+      <select name="deal_id" class="hg-select !w-auto" aria-label="Deal filter" onchange="this.form.requestSubmit()">
+        <option value="0">All deals</option>
+        {% for o in deal_opts %}<option value="{{ o.id }}" {% if o.id == deal_id %}selected{% endif %}>{{ o.title }}</option>{% endfor %}
+      </select>
+      {% endif %}
+      {% endif %}
+      <noscript><button type="submit" class="btn btn-ghost btn-sm">Filter</button></noscript>
+      <span class="ml-auto text-[13px] text-muted">{{ total_count }} expense{{ '' if total_count == 1 else 's' }} · <b class="text-ink tabular-nums">{{ total_sum|currency }}</b></span>
+    </form>
+    <div class="cred-list" id="expense-list">
+      {% for grp in rows|groupby('expense.spent_on.month')|reverse %}
+      {% set mt = month_totals.get(grp.grouper, (0, 0)) %}
+      <div class="flex items-baseline justify-between gap-3 pt-4 pb-1.5 first:pt-0 border-b border-line">
+        <h3 class="text-[13px] font-semibold text-ink">{{ months[grp.grouper - 1] }} {{ year }}</h3>
+        <span class="text-[12.5px] text-muted tabular-nums">{{ mt[0] }} · <b class="text-ink">{{ mt[1]|currency }}</b></span>
+      </div>
+      {% for r in grp.list %}{% set e = r.expense %}
+      <div class="cred-list-row">
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-[14px] font-semibold text-ink truncate"><i class="fa-solid {{ categories.get(e.category, categories['other'])[1] }} inline-block w-5 shrink-0 text-center text-muted" aria-hidden="true"></i> {{ e.vendor or categories.get(e.category, categories['other'])[0] }}</span>
+            {% if e.recurring %}<span class="cred-chip cred-chip--neutral">{{ recurring_labels[e.recurring]|lower }}</span>{% endif %}
+            {% if r.customer_name %}<a href="/sales/customers/{{ e.customer_id }}" hx-boost="true" class="cred-chip cred-chip--success hover:underline">{{ r.customer_name }}</a>{% endif %}
+          </div>
+          <div class="flex flex-wrap items-center gap-3 mt-1 text-[12px] text-muted">
+            <span>{{ e.spent_on.strftime('%d %b %Y') }}</span>
+            <span>{{ categories.get(e.category, categories['other'])[0] }}</span>
+            {% if r.deal_title %}<a href="/sales/deals/{{ e.opportunity_id }}" hx-boost="true" class="hover:underline">{{ r.deal_title }}</a>{% endif %}
+            {% if e.note %}<span class="truncate">{{ e.note }}</span>{% endif %}
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <span class="text-[14px] font-bold tabular-nums text-ink mr-1">{{ e.amount|currency }}</span>
+          <button type="button" hx-post="/web/expenses/{{ e.id }}/repeat?next={{ here|urlencode }}" hx-target="#app-main" class="btn btn-ghost btn-sm px-3" title="Log the same expense again, dated today" aria-label="Log again today"><i class="fa-solid fa-rotate-right text-[11px]"></i></button>
+          <button type="button" hx-post="/web/expenses/{{ e.id }}/delete?next={{ here|urlencode }}" hx-target="#app-main" hx-confirm="Delete {{ e.amount|currency }} ({{ e.vendor or categories.get(e.category, categories['other'])[0] }})?" class="btn btn-ghost btn-sm px-3" aria-label="Delete expense"><i class="fa-regular fa-trash-can text-[11px]"></i></button>
+        </div>
+      </div>
+      {% endfor %}
+      {% else %}
+      <div class="py-10 text-center text-muted text-[13px]">No expenses here yet. Start with your server, domain and AI API bills.</div>
+      {% endfor %}
+    </div>
+    {% if total_count > rows|length %}
+    <a href="{{ here }}&show={{ show + 25 }}" hx-boost="true" class="btn btn-ghost w-full justify-center">Show more · {{ total_count - rows|length }} left</a>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Analysis: monthly trend + where the money goes -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+  <section class="lg:col-span-8 card p-6 gap-4 min-w-0 flex flex-col">
+    <div>
+      <div class="cred-meta">month by month · {{ year }}</div>
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Money In vs Money Out</h2>
+    </div>
+    <div class="relative flex-1 min-h-[260px]">
+      <canvas id="expensesMonthlyChart" aria-label="Monthly income, expenses and profit for {{ year }}" role="img" data-chart='{{ report.chart()|tojson }}'></canvas>
+    </div>
+  </section>
+  <section class="lg:col-span-4 card p-6 space-y-4 min-w-0">
+    <div>
+      <div class="cred-meta">where it goes</div>
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">By Category</h2>
+    </div>
+    {% if report.by_category %}
+    <div class="relative h-[180px]">
+      <canvas id="expensesCategoryChart" aria-label="Expenses by category" role="img" data-chart='{{ report.chart()|tojson }}'></canvas>
+    </div>
+    <div class="cred-list pt-2 border-t border-line" x-data="{ all: false }">
+      {% set cat_rows = report.by_category|dictsort(by='value', reverse=true) %}
+      {% for k, v in cat_rows %}
+      <a href="/sales/expenses?year={{ year }}&category={{ k }}" hx-boost="true" class="cred-list-row" {% if loop.index > 6 %}x-show="all" x-cloak{% endif %}>
+        <span class="min-w-0 flex-1 text-[13px] text-ink truncate"><i class="fa-solid {{ categories[k][1] }} inline-block w-5 shrink-0 text-center text-muted" aria-hidden="true"></i> {{ categories[k][0] }}</span>
+        <span class="text-[12px] text-muted tabular-nums">{{ (v / t.expenses * 100)|round|int }}%</span>
+        <span class="text-[13px] font-semibold tabular-nums text-ink">{{ v|currency }}</span>
+      </a>
+      {% endfor %}
+      {% if cat_rows|length > 6 %}
+      <button type="button" @click="all = !all" class="btn btn-ghost btn-sm w-full justify-center my-1" x-text="all ? 'Show less' : 'Show all {{ cat_rows|length }} categories'">Show all {{ cat_rows|length }} categories</button>
+      {% endif %}
+      <div class="cred-list-row text-[12.5px] text-muted">
+        <span class="flex-1">Own business {{ report.own_cost|currency }}</span>
+        <span>For clients {{ report.client_cost|currency }}</span>
+      </div>
+    </div>
+    {% else %}
+    <div class="py-8 text-center text-[13px] text-muted">No expenses in {{ year }} yet.</div>
+    {% endif %}
+  </section>
+</div>
+
+<!-- Spending limits -->
+<div class="card p-6 space-y-4">
+  <div class="flex items-start justify-between gap-3 flex-wrap">
+    <div>
+      <div class="cred-meta">limits · you get a notification at 80% and 100%</div>
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Spending Limits</h2>
+    </div>
+  </div>
+  {% if budgets %}
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+    {% for b in budgets %}
+    {% set color = 'var(--danger,#E5484D)' if b.level == 'over' else ('#F59E0B' if b.level == 'near' else 'var(--tile-green,#1F9D6B)') %}
+    <div class="rounded-xl p-3.5 space-y-2" style="border: 1px solid var(--border-dark);">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[13.5px] font-semibold text-ink truncate">{{ b.label }}</span>
+        <span class="flex items-center gap-1.5 shrink-0">
+          <span class="cred-chip {% if b.level == 'over' %}cred-chip--danger{% elif b.level == 'near' %}cred-chip--neutral{% else %}cred-chip--success{% endif %}">{{ b.pct }}%</span>
+          {% if session.is_admin %}<button type="button" hx-post="/web/expenses/limits/{{ b.budget.id }}/delete?next={{ here|urlencode }}" hx-target="#app-main" hx-confirm="Remove this limit?" class="btn btn-ghost btn-sm px-2" aria-label="Remove limit"><i class="fa-solid fa-xmark text-[11px]"></i></button>{% endif %}
+        </span>
+      </div>
+      <div class="h-2 rounded-full bg-subtle overflow-hidden" role="progressbar" aria-valuenow="{{ b.pct }}" aria-valuemin="0" aria-valuemax="100" aria-label="{{ b.label }}">
+        <div class="h-full rounded-full" style="width: {{ [b.pct, 100]|min }}%; background: {{ color }};"></div>
+      </div>
+      <div class="text-[12px] text-muted tabular-nums">{{ b.spent|currency }} of {{ b.budget.amount|currency }} {{ 'today' if b.budget.period == 'daily' else 'this month' }}{% if b.level == 'over' %} · <b class="text-ink">{{ (b.spent - b.budget.amount)|currency }} over</b>{% else %} · {{ (b.budget.amount - b.spent)|currency }} left{% endif %}</div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="text-[13px] text-muted">No limits yet. Example: Monthly total ₹50,000, Daily #lunch ₹500, Monthly AI &amp; API ₹5,000.</p>
+  {% endif %}
+  {% if session.is_admin %}
+  <form hx-post="/web/expenses/limits?next={{ here|urlencode }}" hx-target="#app-main" class="grid grid-cols-2 sm:grid-cols-12 gap-2.5">
+    <select name="period" aria-label="Period" class="hg-select sm:col-span-2">
+      {% for k, v in periods.items() %}<option value="{{ k }}" {% if k == 'monthly' %}selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+    <input type="text" inputmode="decimal" name="amount" required placeholder="Limit amount *" aria-label="Limit amount" class="hg-input sm:col-span-3" />
+    <select name="category" aria-label="Category" class="hg-select sm:col-span-5">
+      <option value="">All categories</option>
+      {% for k, v in categories.items() %}<option value="{{ k }}">{{ v[0] }}</option>{% endfor %}
+    </select>
+    <button type="submit" class="btn btn-primary sm:col-span-2 justify-center">Add Limit</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if report.by_deal %}
+<!-- Client costs per deal -->
+<div class="card p-6 space-y-4">
+  <div>
+    <div class="cred-meta">client costs · {{ year }}</div>
+    <h2 class="cred-card-title text-[color:var(--text-hero)]">Spent per Deal</h2>
+  </div>
+  <div class="cred-list">
+    {% for d in report.by_deal %}
+    <a href="/sales/expenses?year={{ year }}&customer_id={{ d.customer_id }}&deal_id={{ d.id }}" hx-boost="true" class="cred-list-row {% if d.id == deal_id %}bg-subtle{% endif %}">
+      <span class="min-w-0 flex-1"><span class="text-[13.5px] font-semibold text-ink truncate">{{ d.title }}</span> <span class="text-[12px] text-muted">· {{ d.customer_name }}</span></span>
+      <span class="text-[13.5px] font-bold tabular-nums text-ink">{{ d.cost|currency }}</span>
+    </a>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% if report.clients %}
+<!-- Per-client profit -->
+<div class="card p-6 space-y-4">
+  <div>
+    <div class="cred-meta">client profit · {{ year }}</div>
+    <h2 class="cred-card-title text-[color:var(--text-hero)]">What Each Client Earns You</h2>
+  </div>
+  <div class="overflow-x-auto">
+    <table class="w-full text-[13px]">
+      <thead><tr class="text-left text-muted border-b border-line">
+        <th class="py-2 font-medium">Customer</th>
+        <th class="py-2 font-medium text-right">Received</th>
+        <th class="py-2 font-medium text-right">Spent on them</th>
+        <th class="py-2 font-medium text-right">Profit</th>
+      </tr></thead>
+      <tbody>
+        {% for c in report.clients %}
+        <tr class="border-b border-line last:border-0">
+          <td class="py-2"><a href="/sales/customers/{{ c.id }}" hx-boost="true" class="text-ink font-semibold hover:underline">{{ c.name }}</a></td>
+          <td class="py-2 text-right tabular-nums">{{ c.revenue|currency }}</td>
+          <td class="py-2 text-right tabular-nums"><a href="/sales/expenses?year={{ year }}&customer_id={{ c.id }}" hx-boost="true" class="hover:underline" title="See these expenses">{{ c.cost|currency }}</a></td>
+          <td class="py-2 text-right tabular-nums font-semibold {% if c.margin < 0 %}text-[color:var(--danger,#f87171)]{% endif %}">{{ c.margin|currency }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

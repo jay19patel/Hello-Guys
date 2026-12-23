@@ -1,7 +1,8 @@
 """CRM billing (Proposals & PaymentMilestones) and pipeline analytics service."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -95,17 +96,52 @@ class BillingService:
             raise NotFoundError(
                 f"Milestone {milestone_id} not found.", code="crm.milestone_not_found"
             )
+        if ms.status == "paid":
+            return ms  # idempotent: a double-click must not move paid_at
         ms.status = "paid"
         ms.paid_at = datetime.now(UTC)
         await self._uow.commit()
         return ms
 
+    async def mark_invoiced(self, milestone_id: int) -> None:
+        ms = await self._milestones.get_by_id(milestone_id)
+        if ms is not None and ms.status == "pending":
+            ms.status = "invoiced"
+            await self._uow.commit()
+
+    async def list_payments(
+        self, *, open_only: bool = False, overdue_on: date | None = None, limit: int = 100
+    ) -> list[tuple[PaymentMilestone, Opportunity, Customer]]:
+        return await self._milestones.list_with_context(
+            open_only=open_only or overdue_on is not None, due_before=overdue_on, limit=limit
+        )
+
+    async def get_payment(
+        self, milestone_id: int
+    ) -> tuple[PaymentMilestone, Opportunity, Customer]:
+        rows = await self._milestones.list_with_context(milestone_id=milestone_id, limit=1)
+        if not rows:
+            raise NotFoundError(
+                f"Milestone {milestone_id} not found.", code="crm.milestone_not_found"
+            )
+        return rows[0]
+
+    async def list_stalled_deals(
+        self, *, idle_days: int = 7, limit: int = 10
+    ) -> list[tuple[Opportunity, Customer]]:
+        before = datetime.now(UTC) - timedelta(days=idle_days)
+        return await self._opps.list_stalled(before=before, limit=limit)
+
 
 class CrmAnalyticsService:
     """Computes pipeline stage counts, totals, and active meeting counts."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self, session: AsyncSession, *, base_currency: str = "INR", timezone: str = "Asia/Kolkata"
+    ) -> None:
         self._session = session
+        self._currency = base_currency.upper()
+        self._tz = ZoneInfo(timezone)
 
     async def get_summary(self) -> dict[str, object]:
         total_customers = int(
@@ -125,9 +161,21 @@ class CrmAnalyticsService:
                     Opportunity.status,
                     func.count(Opportunity.id),
                     func.coalesce(func.sum(effective), 0),
-                ).group_by(Opportunity.status)
+                )
+                .where(func.upper(Opportunity.currency) == self._currency)
+                .group_by(Opportunity.status)
             )
         ).all()
+        other_currency_deals = int(
+            (
+                await self._session.execute(
+                    select(func.count(Opportunity.id)).where(
+                        func.upper(Opportunity.currency) != self._currency
+                    )
+                )
+            ).scalar_one()
+        )
+        today = datetime.now(self._tz).date()
         open_ms = PaymentMilestone.status.in_(("pending", "invoiced"))
         pay = (
             await self._session.execute(
@@ -139,11 +187,11 @@ class CrmAnalyticsService:
                     func.coalesce(func.sum(PaymentMilestone.amount).filter(open_ms), 0),
                     func.coalesce(
                         func.sum(PaymentMilestone.amount).filter(
-                            open_ms, PaymentMilestone.due_date < date.today()
+                            open_ms, PaymentMilestone.due_date < today
                         ),
                         0,
                     ),
-                )
+                ).where(func.upper(PaymentMilestone.currency) == self._currency)
             )
         ).one()
         scheduled_meetings = int(
@@ -163,6 +211,8 @@ class CrmAnalyticsService:
         }
         return {
             "total_customers": total_customers,
+            "currency": self._currency,
+            "other_currency_deals": other_currency_deals,
             "scheduled_meetings": scheduled_meetings,
             "pipeline_by_stage": stages,
             "payments": {

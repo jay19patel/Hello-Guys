@@ -3,17 +3,13 @@
 <!-- Header + Pill Tab Switcher -->
 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
   <div class="min-w-0">
-    <div class="cred-meta mb-1.5">CRM · Customers, Deals &amp; Meetings</div>
-    <h1 class="cred-hero-title">CRM Pipeline</h1>
-    <p class="cred-body-copy text-muted mt-2">Lifecycle stages, contact metadata, opportunity progression, and Google Meet scheduling.</p>
-  </div>
-  <div class="inline-flex items-center gap-1 bg-surface rounded-2xl p-1.5 text-[13px] overflow-x-auto max-w-full shrink-0 cred-lower" style="border: 1px solid var(--border-dark);">
-    {% for k, lbl in [('overview','Overview'), ('customers','Customers (' ~ (customers|length) ~ ')'), ('opportunities','Deals (' ~ (opportunities|length) ~ ')'), ('meetings','Meetings (' ~ (meetings|length) ~ ')')] %}
-    <a href="/crm?tab={{ k }}" hx-boost="true" class="px-3.5 min-h-[40px] inline-flex items-center rounded-xl whitespace-nowrap transition-colors {% if tab == k %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
-    {% endfor %}
+    <div class="cred-meta mb-1.5">Sales</div>
+    <h1 class="cred-hero-title">{{ {'customers': 'Customers', 'opportunities': 'Deals', 'payments': 'Payments'}.get(tab, 'Sales Dashboard') }}</h1>
+    <p class="cred-body-copy text-muted mt-2">A <b class="text-ink">customer</b> is a person or company. A <b class="text-ink">deal</b> is work you want to sell them. Add a deal and the customer is created for you.</p>
   </div>
 </div>
 
+{% if tab == 'overview' %}
 <!-- White Hero Focus Card: 2x2 Value-over-Caption KPIs + One Primary CTA -->
 <div class="cred-hero-card p-6 sm:p-7 space-y-5">
   <div class="flex items-start justify-between gap-3">
@@ -21,7 +17,7 @@
       <div class="cred-meta">Revenue &amp; Directory</div>
       <h2 class="cred-card-title text-[color:var(--text-dark)] mt-0.5">Pipeline Snapshot</h2>
     </div>
-    <span class="cred-chip cred-chip--success shrink-0 cred-proper">${{ '{:,.0f}'.format(analytics.won_revenue or 0) }} Won</span>
+    <span class="cred-chip cred-chip--success shrink-0 cred-proper">{{ (analytics.won_revenue or 0)|currency(analytics.currency or 'INR') }} Won</span>
   </div>
 
   <div class="grid grid-cols-2 lg:grid-cols-4 gap-5">
@@ -30,28 +26,21 @@
       <div class="cred-caption">Total Customers · Active Directory</div>
     </div>
     <div class="cred-value-pair">
-      <div class="cred-value text-[color:var(--text-dark)] cred-proper">${{ '{:,.0f}'.format(analytics.pipeline_value or 0) }}</div>
-      <div class="cred-caption">Open Pipeline · {{ analytics.total_opportunities or 0 }} Deals</div>
+      <div class="cred-value text-[color:var(--text-dark)] cred-proper">{{ (analytics.pipeline_value or 0)|currency(analytics.currency or 'INR') }}</div>
+      <div class="cred-caption">Open Pipeline · {{ analytics.open_opportunities or 0 }} open deal{{ '' if (analytics.open_opportunities or 0) == 1 else 's' }}{% if analytics.other_currency_deals %} · {{ analytics.other_currency_deals }} in other currencies not included{% endif %}</div>
     </div>
     <div class="cred-value-pair">
-      <div class="cred-value text-[color:var(--text-dark)] cred-proper">${{ '{:,.0f}'.format(analytics.won_revenue or 0) }}</div>
+      <div class="cred-value text-[color:var(--text-dark)] cred-proper">{{ (analytics.won_revenue or 0)|currency(analytics.currency or 'INR') }}</div>
       <div class="cred-caption">Won Revenue · Closed-Won</div>
     </div>
     <div class="cred-value-pair">
-      <div class="cred-value text-[color:var(--text-dark)]" data-countup="{{ analytics.scheduled_meetings or meetings|length }}">{{ analytics.scheduled_meetings or meetings|length }}</div>
-      <div class="cred-caption">Meetings · Calendar + Meet</div>
+      <div class="cred-value text-[color:var(--text-dark)]" data-countup="{{ meetings|length }}">{{ meetings|length }}</div>
+      <div class="cred-caption"><a href="/google/meetings" hx-boost="true" class="underline">Upcoming Customer Meetings</a></div>
     </div>
   </div>
 
-  {% if tab == 'overview' %}
-  <div class="flex flex-wrap items-center gap-3 pt-1">
-    <a href="/crm?tab=opportunities" hx-boost="true" class="btn btn-primary">Manage Deals →</a>
-    <a href="/crm?tab=customers" hx-boost="true" class="btn btn-ghost btn-sm">Customers</a>
-  </div>
-  {% endif %}
 </div>
 
-{% if tab == 'overview' %}
 <!-- Overview Bento: Stage Breakdown + Recent Customer Profiles (Dark Cards) -->
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
   <div class="lg:col-span-6 card p-6 min-w-0 space-y-4">
@@ -60,22 +49,22 @@
         <div class="cred-meta">stages</div>
         <h2 class="cred-card-title text-[color:var(--text-hero)]">Pipeline by Stage</h2>
       </div>
-      <a href="/crm?tab=opportunities" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Deals →</a>
+      <a href="/sales/deals" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Deals →</a>
     </div>
     <div class="cred-list">
       {% for st_name, st_info in analytics.stages.items() %}
       <div class="cred-list-row">
         <div class="flex items-center gap-3 min-w-0">
-          <span class="cred-chip cred-chip--neutral shrink-0">{{ st_name }}</span>
-          <span class="text-[13.5px] font-medium text-ink truncate cred-lower">{{ st_info.count or 0 }} deals</span>
+          <span class="cred-chip cred-chip--neutral shrink-0">{{ st_name|deal_stage }}</span>
+          <span class="text-[13.5px] font-medium text-ink truncate cred-lower">{{ st_info.count or 0 }} deal{{ '' if (st_info.count or 0) == 1 else 's' }}</span>
         </div>
         <div class="cred-value-pair text-right shrink-0">
-          <span class="cred-value-md text-ink cred-proper">${{ '{:,.0f}'.format((st_info.estimated_value or 0)|float) }}</span>
+          <span class="cred-value-md text-ink cred-proper">{{ (st_info.estimated_value or 0)|currency(analytics.currency or 'INR') }}</span>
           <span class="cred-caption">stage value</span>
         </div>
       </div>
       {% else %}
-      <div class="py-8 text-center text-[13px] text-muted cred-lower">No opportunities created yet.</div>
+      <div class="py-8 text-center text-[13px] text-muted cred-lower">No deals yet. <a href="/sales/deals" hx-boost="true" class="underline text-ink">Add your first deal</a>.</div>
       {% endfor %}
     </div>
   </div>
@@ -86,11 +75,11 @@
         <div class="cred-meta">contacts</div>
         <h2 class="cred-card-title text-[color:var(--text-hero)]">Recent Customer Profiles</h2>
       </div>
-      <a href="/crm?tab=customers" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Directory →</a>
+      <a href="/sales/customers" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Directory →</a>
     </div>
     <div class="cred-list">
       {% for c in customers[:6] %}
-      <div class="cred-list-row">
+      <a href="/sales/customers/{{ c.id }}" hx-boost="true" class="cred-list-row hover:bg-subtle">
         <div class="flex items-center gap-3 min-w-0 flex-1">
           <span class="cred-row-icon font-semibold text-[12px] cred-proper">{{ (c.name or 'C')[:2]|upper }}</span>
           <div class="min-w-0 flex-1">
@@ -99,27 +88,38 @@
           </div>
         </div>
         <span class="cred-chip {% if c.lifecycle_stage in ('vip', 'customer') %}cred-chip--success{% else %}cred-chip--neutral{% endif %} shrink-0">{{ (c.lifecycle_stage or 'lead')|lower }}</span>
-      </div>
+      </a>
       {% else %}
-      <div class="py-8 text-center text-[13px] text-muted cred-lower">No customers yet.</div>
+      <div class="py-8 text-center text-[13px] text-muted cred-lower">No customers yet. Add a deal or a customer to start.</div>
       {% endfor %}
     </div>
+  </div>
+</div>
+
+<div class="card p-6 min-w-0 space-y-4">
+  <div class="flex items-center justify-between gap-2">
+    <h2 class="cred-card-title text-[color:var(--text-hero)]">Customer Meetings</h2>
+    <a href="/google/meetings" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">All meetings →</a>
+  </div>
+  <div class="cred-list">
+    {% for m in meetings[:5] %}{% include "_meeting_row.html" %}{% else %}
+    <div class="py-6 text-center text-[13px] text-muted">No customer meetings coming up. A calendar event with a customer's email appears here by itself.</div>
+    {% endfor %}
   </div>
 </div>
 
 {% elif tab == 'customers' %}
 <!-- Search + Lifecycle Filter + Add Customer Drawer -->
 <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 card p-5">
-  <form hx-get="/crm" hx-target="#app-main" class="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
-    <input type="hidden" name="tab" value="customers" />
+  <form hx-get="/sales/customers" hx-target="#app-main" class="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
     <div class="relative flex-1 min-w-[180px] max-w-xs">
       <i class="fa-solid fa-magnifying-glass text-muted text-[12px] absolute left-3.5 top-1/2 -translate-y-1/2"></i>
       <input type="search" name="q" value="{{ q or '' }}" placeholder="Search customers, company, tags…" class="hg-input pl-10 cred-proper" />
     </div>
     <select name="stage" class="hg-select w-auto min-w-[140px]">
-      <option value="" {% if not stage %}selected{% endif %}>All Stages</option>
-      {% for st in ['lead', 'prospect', 'customer', 'vip', 'churned'] %}
-      <option value="{{ st }}" {% if stage == st %}selected{% endif %}>{{ st|upper if st == 'vip' else st|title }}</option>
+      <option value="" {% if not stage %}selected{% endif %}>All customers</option>
+      {% for st, lbl in [('lead','New lead'), ('prospect','Talking'), ('customer','Paying customer'), ('vip','VIP'), ('churned','Lost / inactive')] %}
+      <option value="{{ st }}" {% if stage == st %}selected{% endif %}>{{ lbl }}</option>
       {% endfor %}
     </select>
     <button type="submit" class="btn btn-ghost btn-sm">Apply</button>
@@ -128,19 +128,20 @@
   <div x-data="{ open: false }" class="relative shrink-0">
     <button type="button" @click="open = !open" class="btn btn-primary btn-sm"><i class="fa-solid fa-user-plus"></i> Add Customer</button>
     <div x-show="open" x-transition x-cloak @click.outside="open = false" class="card p-5 absolute right-0 mt-2 w-96 max-w-[92vw] z-40">
-      <div class="cred-card-title text-[color:var(--text-hero)] mb-3">New Customer Profile</div>
+      <div class="cred-card-title text-[color:var(--text-hero)] mb-1">New Customer</div>
+      <p class="text-[12px] text-muted mb-3">Only the name is required. Add a phone number to send WhatsApp reminders.</p>
       <form hx-post="/web/crm/customers" hx-target="#app-main" @submit="open = false" class="grid grid-cols-2 gap-2.5">
         <input type="text" name="name" required placeholder="Full Name *" class="hg-input col-span-2 cred-proper" />
         <input type="text" name="job_title" placeholder="Job Title (e.g. Head of Growth)" class="hg-input col-span-1 cred-proper" />
         <input type="text" name="company" placeholder="Company" class="hg-input col-span-1 cred-proper" />
         <input type="email" name="email" placeholder="Email" class="hg-input col-span-1 cred-proper" />
-        <input type="text" name="phone" placeholder="Phone" class="hg-input col-span-1 cred-proper" />
+        <input type="tel" name="phone" placeholder="Phone / WhatsApp" class="hg-input col-span-1" />
         <input type="text" name="industry" placeholder="Industry (e.g. SaaS)" class="hg-input col-span-1 cred-proper" />
         <input type="text" name="country" placeholder="Country" class="hg-input col-span-1 cred-proper" />
         <select name="lifecycle_stage" class="hg-select col-span-1">
-          <option value="lead">Lead</option>
-          <option value="prospect">Prospect</option>
-          <option value="customer">Customer</option>
+          <option value="lead">New lead</option>
+          <option value="prospect">Talking</option>
+          <option value="customer">Paying customer</option>
           <option value="vip">VIP</option>
         </select>
         <input type="text" name="tags" placeholder="Tags (comma separated)" class="hg-input col-span-1 cred-proper" />
@@ -159,25 +160,26 @@
         <span class="cred-row-icon font-semibold text-[12px] cred-proper">{{ (c.name or 'C')[:2]|upper }}</span>
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="text-[14.5px] font-semibold text-ink truncate cred-proper">{{ c.name }}</span>
+            <a href="/sales/customers/{{ c.id }}" hx-boost="true" class="text-[14.5px] font-semibold text-ink truncate hover:underline">{{ c.name }}</a>
             <span class="cred-chip {% if c.lifecycle_stage in ('vip', 'customer') %}cred-chip--success{% elif c.lifecycle_stage == 'churned' %}cred-chip--danger{% else %}cred-chip--neutral{% endif %}">{{ (c.lifecycle_stage or 'lead')|lower }}</span>
           </div>
           <div class="text-[12px] text-muted truncate cred-proper mt-0.5">
-            {{ c.job_title or '—' }} · {{ c.company or '—' }} · {{ c.industry or 'General' }}, {{ c.country or 'Global' }}
+            {{ [c.job_title, c.company]|select|join(' · ') or 'No company added' }}
           </div>
-          <div class="text-[12px] text-muted truncate cred-proper">{{ c.email or c.phone or '—' }}</div>
+          <div class="text-[12px] text-muted truncate">{{ [c.phone, c.email]|select|join(' · ') or 'No phone or email' }}</div>
         </div>
       </div>
 
       <form hx-post="/web/crm/customers/{{ c.id }}/update" hx-target="#app-main" class="flex items-center gap-2 shrink-0">
         <select name="lifecycle_stage" class="hg-select w-32 text-[12.5px]">
           {% for st in ['lead', 'prospect', 'customer', 'vip', 'churned'] %}
-          <option value="{{ st }}" {% if c.lifecycle_stage == st %}selected{% endif %}>{{ st|upper }}</option>
+          <option value="{{ st }}" {% if c.lifecycle_stage == st %}selected{% endif %}>{{ {'lead':'New lead','prospect':'Talking','customer':'Paying customer','vip':'VIP','churned':'Lost / inactive'}[st] }}</option>
           {% endfor %}
         </select>
         <input type="hidden" name="job_title" value="{{ c.job_title or '' }}" />
         <input type="hidden" name="tags" value="{{ c.tags or '' }}" />
-        <button type="submit" class="btn btn-ghost btn-sm px-4">Update</button>
+        <button type="submit" class="btn btn-ghost btn-sm px-4">Save</button>
+        <a href="/sales/customers/{{ c.id }}" hx-boost="true" class="btn btn-ghost btn-sm px-3">Open <i class="fa-solid fa-chevron-right text-[10px]"></i></a>
       </form>
     </div>
     {% else %}
@@ -191,14 +193,17 @@
   <div class="lg:col-span-4 card p-6 min-w-0 space-y-4">
     <div>
       <div class="cred-meta">new deal</div>
-      <h2 class="cred-card-title text-[color:var(--text-hero)]">Create Deal Opportunity</h2>
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Add a Deal</h2>
+      <p class="text-[12px] text-muted mt-1">Type an existing customer's name to link it, or a new name to create the customer too.</p>
     </div>
     <form hx-post="/web/crm/opportunities" hx-target="#app-main" class="space-y-3">
-      <input type="text" name="customer_name" required placeholder="Customer Name *" class="hg-input cred-proper" />
-      <input type="text" name="title" required placeholder="Deal Title *" class="hg-input cred-proper" />
+      <input type="text" name="customer_name" required list="crm-customer-names" value="{{ request.query_params.get('customer', '') }}" placeholder="Customer name *" class="hg-input" />
+      <datalist id="crm-customer-names">{% for c in customers %}<option value="{{ c.name }}"></option>{% endfor %}</datalist>
+      <input type="text" name="title" required placeholder="What are you selling? e.g. Website redesign *" class="hg-input" />
+      <input type="tel" name="phone" placeholder="WhatsApp number (for reminders)" class="hg-input" />
       <input type="email" name="email" placeholder="Contact Email" class="hg-input cred-proper" />
-      <input type="number" step="0.01" name="estimated_value" placeholder="Estimated Value ($)" class="hg-input" />
-      <button type="submit" class="btn btn-primary w-full justify-center">Create Opportunity</button>
+      <input type="text" inputmode="decimal" name="estimated_value" placeholder="Estimated value (₹)" class="hg-input" />
+      <button type="submit" class="btn btn-primary w-full justify-center">Add Deal</button>
     </form>
   </div>
 
@@ -208,21 +213,26 @@
       <div class="cred-list-row flex-col sm:flex-row sm:items-center items-stretch">
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="text-[14.5px] font-semibold text-ink truncate cred-proper">{{ opp.title }}</span>
-            <span class="cred-chip {% if opp.status == 'won' %}cred-chip--success{% elif opp.status == 'lost' %}cred-chip--danger{% else %}cred-chip--neutral{% endif %}">{{ opp.status }}</span>
+            <a href="/sales/deals/{{ opp.id }}" hx-boost="true" class="text-[14.5px] font-semibold text-ink truncate hover:underline">{{ opp.title }}</a>
+            <span class="cred-chip {% if opp.status == 'won' %}cred-chip--success{% elif opp.status == 'lost' %}cred-chip--danger{% else %}cred-chip--neutral{% endif %}">{{ opp.status|deal_stage }}</span>
           </div>
           <div class="flex items-center gap-3 mt-1">
-            <span class="text-[14px] font-bold tabular-nums text-ink cred-proper">${{ '{:,.0f}'.format((opp.estimated_value or 0)|float) }}</span>
-            <span class="cred-caption">{{ opp.source or 'crm' }}</span>
+            <span class="text-[14px] font-bold tabular-nums text-ink cred-proper">{{ (opp.estimated_value or 0)|currency(opp.currency) }}</span>
+            {% if customer_names.get(opp.customer_id) %}<a href="/sales/customers/{{ opp.customer_id }}" hx-boost="true" class="text-[12px] text-muted hover:underline"><i class="fa-regular fa-user text-[10px]"></i> {{ customer_names[opp.customer_id] }}</a>{% endif %}
+            {% if opp.source and opp.source not in ('manual', 'crm') %}<span class="cred-caption">from {{ opp.source }}</span>{% endif %}
+            {% set idle_days = ((now_utc - opp.updated_at).days) if (now_utc and opp.updated_at) else 0 %}
+            {% if opp.status not in ('won', 'lost') and idle_days >= 7 %}
+            <span class="cred-chip cred-chip--danger">no update in {{ idle_days }}d</span>
+            {% endif %}
           </div>
         </div>
         <form hx-post="/web/crm/opportunities/{{ opp.id }}/status" hx-target="#app-main" class="flex items-center gap-2 shrink-0">
           <select name="status" class="hg-select w-32 text-[12.5px]">
             {% for s in ['new', 'contacted', 'qualified', 'proposal', 'won', 'lost'] %}
-            <option value="{{ s }}" {% if opp.status == s %}selected{% endif %}>{{ s|title }}</option>
+            <option value="{{ s }}" {% if opp.status == s %}selected{% endif %}>{{ s|deal_stage }}</option>
             {% endfor %}
           </select>
-          <button type="submit" class="btn btn-ghost btn-sm px-4">Move</button>
+          <button type="submit" class="btn btn-ghost btn-sm px-4">Save</button>
         </form>
       </div>
       {% else %}
@@ -232,49 +242,42 @@
   </div>
 </div>
 
-{% else %}
+{% elif tab == 'payments' %}
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
   <div class="lg:col-span-4 card p-6 min-w-0 space-y-4">
     <div>
-      <div class="cred-meta">calendar sync</div>
-      <h2 class="cred-card-title text-[color:var(--text-hero)]">Schedule Meeting + Meet</h2>
+      <div class="cred-meta">billing</div>
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Add Payment Due</h2>
     </div>
-    <form hx-post="/web/crm/meetings" hx-target="#app-main" class="space-y-3">
-      <input type="text" name="title" required placeholder="Meeting Title *" class="hg-input cred-proper" />
-      <div>
-        <label class="caps block mb-1">Starts At</label>
-        <input type="datetime-local" name="start_at" required class="hg-input" />
-      </div>
-      <div>
-        <label class="caps block mb-1">Ends At</label>
-        <input type="datetime-local" name="end_at" required class="hg-input" />
-      </div>
-      <input type="text" name="attendees" placeholder="Attendees (comma emails)" class="hg-input cred-proper" />
-      <button type="submit" class="btn btn-primary w-full justify-center">Schedule &amp; Create Meet</button>
+    {% if opportunities %}
+    <form hx-post="/web/crm/payments" hx-target="#app-main" class="space-y-3">
+      <select name="opportunity_id" required class="hg-select">
+        {% for opp in opportunities %}
+        <option value="{{ opp.id }}">{{ opp.title }}</option>
+        {% endfor %}
+      </select>
+      <input type="text" inputmode="decimal" name="amount" required placeholder="Amount (e.g. 50,000)" class="hg-input" />
+      <label class="block text-[12px] text-muted">Due date
+        <input type="date" name="due_date" class="hg-input mt-1" />
+      </label>
+      <input type="text" name="invoice_number" placeholder="Invoice no. (e.g. NJ-2026-014)" class="hg-input" />
+      <button type="submit" class="btn btn-primary w-full justify-center">Add Payment</button>
     </form>
+    {% else %}
+    <p class="text-[13px] text-muted">Create a deal first, then add its payment milestones here.</p>
+    {% endif %}
   </div>
 
-  <div class="lg:col-span-8 card p-6 min-w-0 space-y-4">
-    <div>
-      <div class="cred-meta">upcoming</div>
-      <h2 class="cred-card-title text-[color:var(--text-hero)]">Scheduled Meetings ({{ meetings|length }})</h2>
-    </div>
+  <div class="lg:col-span-8 card p-6 min-w-0">
     <div class="cred-list">
-      {% for m in meetings %}
-      <div class="cred-list-row flex-col sm:flex-row sm:items-center items-stretch">
-        <div class="min-w-0 flex-1">
-          <div class="text-[14.5px] font-semibold text-ink truncate cred-proper">{{ m.title }}</div>
-          <div class="text-[12px] text-muted truncate cred-proper">{{ m.start_at.strftime('%d %b %Y, %H:%M') if m.start_at else 'Unscheduled' }} · {{ m.status }}</div>
-        </div>
-        {% if m.meet_url %}
-        <a href="{{ m.meet_url }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm shrink-0">Join Meet ↗</a>
-        {% endif %}
-      </div>
+      {% for ms, opp, cust in payments %}
+      {% set back = '/sales/payments' %}{% include "_payment_row.html" %}
       {% else %}
-      <div class="py-8 text-center text-[13px] text-muted cred-lower">No meetings scheduled yet.</div>
+      <div class="py-10 text-center text-muted text-[13px]">No payments yet. Add the first payment due on the left.</div>
       {% endfor %}
     </div>
   </div>
 </div>
+
 {% endif %}
 {% endblock %}

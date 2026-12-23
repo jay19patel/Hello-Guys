@@ -1,88 +1,150 @@
 {% extends "base.html" %}
+{% from "_task_tree.html" import task_node %}
+{% from "_tracking.html" import status_bar, legend, task_rows, workload %}
 {% block content %}
-<!-- Header + View Switcher -->
-<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-  <div class="min-w-0">
-    <div class="cred-meta mb-1.5">Projects (PMS) · Timeline &amp; Kanban Delivery</div>
-    <h1 class="cred-hero-title">Project Delivery Timeline</h1>
-    <p class="cred-body-copy text-muted mt-2">Track client deliverables, health indicators, Gantt schedules, milestones, and time logs.</p>
+{% set sp = selected_project %}
+{% set health = {'on_track': ('On track', 'success'), 'at_risk': ('At risk', 'warn'), 'delayed': ('Delayed', 'danger'), 'completed': ('Completed', 'neutral')} %}
+{% set state = {'on_hold': 'On hold', 'completed': 'Completed', 'archived': 'Archived'} %}
+<div class="min-w-0 space-y-2">
+  <h1 class="cred-hero-title break-words cred-proper">{{ sp.name }}</h1>
+  <div class="flex flex-wrap items-center gap-2">
+    {% set label, tone = health.get(sp.health, (sp.health, 'neutral')) %}<span class="cred-chip cred-chip--{{ tone }}">{{ label }}</span>
+    {% if sp.status in state %}<span class="cred-chip cred-chip--neutral">{{ state[sp.status] }}</span>{% endif %}
+    {% if linked_customer %}<a href="/sales/customers/{{ linked_customer.id }}" hx-boost="true" class="cred-chip cred-chip--neutral hover:underline">Customer: {{ linked_customer.name }}</a>{% endif %}
+    {% if sp.opportunity_id %}<a href="/sales/deals/{{ sp.opportunity_id }}" hx-boost="true" class="cred-chip cred-chip--neutral hover:underline">Open deal</a>{% endif %}
+    <span class="text-[12.5px] text-muted">{{ tr.done }} of {{ tr.total }} tasks done{% if sp.due_date %} · due {{ sp.due_date.strftime('%d %b %Y') }}{% endif %}</span>
   </div>
-  <div class="flex flex-wrap items-center gap-2.5 shrink-0">
-    <div class="inline-flex items-center gap-1 bg-surface rounded-2xl p-1.5 text-[13px] cred-lower" style="border: 1px solid var(--border-dark);">
-      {% for v, lbl in [('timeline','Timeline'), ('board','Kanban Board'), ('milestones','Milestones')] %}
-      <a href="/pms?{% if selected_project %}project_id={{ selected_project.id }}&{% endif %}view={{ v }}" hx-boost="true" class="px-3.5 min-h-[40px] inline-flex items-center rounded-xl transition-colors {% if view == v %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
-      {% endfor %}
-    </div>
-    <div x-data="{ open: false }" class="relative">
-      <button type="button" @click="open = !open" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus"></i> New Project</button>
-      <div x-show="open" x-transition x-cloak @click.outside="open = false" class="card p-5 absolute right-0 mt-2 w-80 max-w-[92vw] z-40">
-        <div class="cred-card-title text-[color:var(--text-hero)] mb-3">Create Project</div>
-        <form hx-post="/web/pms/projects" hx-target="#app-main" @submit="open = false" class="space-y-3">
-          <input type="text" name="name" required placeholder="Project Name *" class="hg-input cred-proper" />
-          <select name="customer_id" class="hg-select">
-            <option value="">No linked customer</option>
-            {% for c in customers %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
-          </select>
-          <div class="grid grid-cols-2 gap-2">
-            <input type="number" name="budget" placeholder="Budget ($)" class="hg-input" />
-            <select name="health" class="hg-select">
-              <option value="on_track">On Track</option>
-              <option value="at_risk">At Risk</option>
-              <option value="delayed">Delayed</option>
-              <option value="completed">Completed</option>
-            </select>
+</div>
+
+<nav aria-label="Project pages" class="flex items-center gap-1 bg-surface rounded-2xl p-1.5 text-[13px] overflow-x-auto no-scrollbar max-w-full w-fit" style="border: 1px solid var(--border-dark);">
+  {% for k, lbl in [('overview', 'Overview'), ('tasks', 'Tasks'), ('board', 'Board'), ('timeline', 'Timeline'), ('meetings', 'Meetings (' ~ meetings|length ~ ')')] %}
+  <a href="/projects/{{ sp.id }}/{{ k }}" hx-boost="true" {% if view == k %}aria-current="page"{% endif %} class="px-3.5 min-h-[40px] inline-flex items-center rounded-xl whitespace-nowrap {% if view == k %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
+  {% endfor %}
+</nav>
+
+{% macro add_milestone() %}
+<form hx-post="/web/pms/projects/{{ selected_project.id }}/milestones?view={{ view }}" hx-target="#app-main" class="flex flex-wrap items-center gap-2">
+  <input type="text" name="title" required maxlength="200" aria-label="Milestone name" placeholder="New milestone, e.g. Beta launch" class="hg-input flex-1 min-w-[180px]" />
+  <input type="date" name="due_date" aria-label="Milestone date" class="hg-input w-auto" />
+  <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-flag" aria-hidden="true"></i> Add milestone</button>
+</form>
+{% endmacro %}
+
+{% if view == 'overview' %}
+<section class="card p-6 min-w-0 space-y-4" aria-label="Progress">
+  <div class="flex flex-wrap items-end justify-between gap-3">
+    <div><div class="text-[34px] leading-none font-semibold text-ink tabular-nums">{{ tr.pct }}%</div><div class="text-[13px] text-muted mt-1">{{ tr.left }} task{{ '' if tr.left == 1 else 's' }} left of {{ tr.total }}</div></div>
+    {% if time_used is not none and sp.status == 'active' and tr.left %}
+    {% set days = (sp.due_date - today).days %}
+    <p class="text-[13px] text-muted sm:text-right">{% if days < 0 %}<b class="text-bad">Deadline passed {{ -days }} day{{ '' if days == -1 else 's' }} ago</b>{% else %}<b class="text-ink">{{ days }} day{{ '' if days == 1 else 's' }} left</b>{% endif %}<br />{{ time_used }}% of the time used{% if time_used > tr.pct + 15 %} · <span class="text-bad font-semibold">work is behind</span>{% endif %}</p>
+    {% endif %}
+  </div>
+  {{ status_bar(tr, True) }}
+  {{ legend(tr) }}
+</section>
+{% set stats = [('Overdue tasks', tr.late|length, '/projects/' ~ sp.id ~ '/board'), ('Due in 7 days', tr.due_soon|length, '/projects/' ~ sp.id ~ '/timeline'), ('Done in the last 7 days', tr.done_this_week, '/projects/' ~ sp.id ~ '/tasks'), ('Hours spent of planned', '%g / %g'|format(tr.hours_spent, tr.hours_expected), '/projects/' ~ sp.id ~ '/tasks')] %}
+{% include "_stats.html" %}
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+  <div class="lg:col-span-7 card p-6 min-w-0 space-y-3">
+    <h2 class="cred-card-title text-[color:var(--text-hero)]">Needs Attention</h2>
+    <div class="cred-list">{% if tr.late or tr.due_soon %}{{ task_rows(tr.late + tr.due_soon, people, today) }}{% else %}<p class="py-3 text-[13px] text-muted">Nothing is late or due in the next 7 days.</p>{% endif %}</div>
+  </div>
+  <div class="lg:col-span-5 card p-6 min-w-0 space-y-3">
+    <h2 class="cred-card-title text-[color:var(--text-hero)]">Who Has What</h2>
+    <div class="cred-list">{{ workload(tr, people) }}</div>
+  </div>
+</div>
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+  <div class="lg:col-span-7 stack min-w-0">
+    <div class="card p-6 min-w-0 space-y-4">
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Milestones</h2>
+      {% if session.is_staff %}{{ add_milestone() }}{% endif %}
+      <div class="cred-list">
+        {% for branch in tree if branch.milestone %}
+        {% set ms = branch.milestone %}
+        <div class="py-3 border-b border-line last:border-0 space-y-2">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <i class="fa-solid fa-flag text-[12px] {{ 'text-ok' if ms.done else 'text-muted' }}" aria-hidden="true"></i>
+            <span class="min-w-0 flex-1 truncate text-[14px] font-semibold text-ink cred-proper">{{ ms.title }}</span>
+            <span class="text-[12.5px] text-muted">{{ branch.done }} of {{ branch.total }} done</span>
+            {% if ms.due_date %}<span class="text-[12.5px] tabular-nums {{ 'text-bad font-semibold' if ms.due_date < today and not ms.done else 'text-muted' }}">{{ ms.due_date.strftime('%d %b') }}</span>{% endif %}
+            {% if session.is_staff %}<button type="button" hx-post="/web/pms/milestones/{{ ms.id }}/done?view=overview&done={{ 'false' if ms.done else 'true' }}" class="btn btn-ghost btn-sm">{{ 'Reopen' if ms.done else 'Mark reached' }}</button>{% endif %}
           </div>
-          <textarea name="description" rows="2" placeholder="Scope summary…" class="hg-textarea cred-proper"></textarea>
-          <button type="submit" class="btn btn-ghost w-full justify-center">Create Project</button>
-        </form>
+          {% if branch.total %}<div class="pl-6">{{ status_bar(ms_tracking[ms.id]) }}</div>{% endif %}
+          {% if session.is_staff %}
+          <details class="text-[12.5px] pl-6">
+            <summary class="cursor-pointer text-muted hover:text-ink w-fit">Edit</summary>
+            <form hx-post="/web/pms/milestones/{{ ms.id }}/edit" hx-target="#app-main" class="flex flex-wrap items-center gap-2 mt-2">
+              <input type="text" name="title" required maxlength="200" value="{{ ms.title }}" aria-label="Milestone name" class="hg-input flex-1 min-w-[160px]" />
+              <input type="date" name="due_date" value="{{ ms.due_date or '' }}" aria-label="Milestone date" class="hg-input w-auto" />
+              <button type="submit" class="btn btn-ghost btn-sm">Save</button>
+              <button type="button" hx-post="/web/pms/milestones/{{ ms.id }}/delete" hx-confirm="Delete this milestone? Its tasks are kept." class="btn btn-ghost btn-sm">Delete</button>
+            </form>
+          </details>
+          {% endif %}
+        </div>
+        {% else %}
+        <p class="py-4 text-[13px] text-muted">No milestones yet. A milestone is a big step, like "Design approved"; tasks go inside it.</p>
+        {% endfor %}
       </div>
     </div>
-  </div>
-</div>
-
-<!-- Project Switcher Chips -->
-<div class="flex flex-wrap items-center gap-2.5">
-  {% for p in projects %}
-  <a href="/pms?project_id={{ p.id }}&view={{ view }}" hx-boost="true" class="card px-4 min-h-[44px] inline-flex items-center gap-2.5 text-[13.5px] transition-colors {% if selected_project and selected_project.id == p.id %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">
-    <span class="cred-dot {% if p.health not in ('at_risk', 'delayed') %}cred-dot--ok{% endif %}"></span>
-    <span class="truncate max-w-[200px] cred-proper">{{ p.name }}</span>
-  </a>
-  {% else %}
-  <div class="card p-5 text-[13.5px] text-muted w-full cred-lower">No projects yet. Click <strong>New Project</strong> above to begin.</div>
-  {% endfor %}
-</div>
-
-{% if selected_project %}
-<!-- White Hero Focus Card: Selected Project Overview (Value over Caption) -->
-<div class="cred-hero-card p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-  <div class="min-w-0 space-y-2">
-    <div class="flex flex-wrap items-center gap-2">
-      <span class="cred-meta">active project</span>
-      <span class="cred-chip {% if selected_project.health == 'delayed' or selected_project.health == 'at_risk' %}cred-chip--danger{% else %}cred-chip--success{% endif %}">{{ (selected_project.health or 'on_track')|replace('_',' ')|lower }}</span>
-      {% if linked_customer %}<span class="cred-chip cred-chip--neutral cred-proper">{{ linked_customer.name }}</span>{% endif %}
+    <div class="card p-6 min-w-0 space-y-3">
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">People</h2>
+      <p class="text-[12.5px] text-muted">Only Admins and these people can open this project.</p>
+      <div class="cred-list">
+        {% for uid in ([sp.owner_id] if sp.owner_id else []) + member_ids|reject('equalto', sp.owner_id)|list %}
+        <form hx-post="/web/pms/projects/{{ sp.id }}/members" hx-target="#app-main" class="cred-list-row m-0">
+          <span class="min-w-0 flex-1 truncate text-[13.5px] text-ink cred-proper">{{ people.get(uid, 'Former team member') }}</span>
+          {% if uid == sp.owner_id %}<span class="cred-chip cred-chip--neutral">Owner</span>
+          {% elif session.is_staff %}<input type="hidden" name="user_id" value="{{ uid }}" /><input type="hidden" name="member" value="false" /><button type="submit" class="btn btn-ghost btn-sm">Remove</button>{% endif %}
+        </form>
+        {% endfor %}
+      </div>
+      {% set others = people.items()|rejectattr(0, 'in', member_ids + [sp.owner_id])|list %}
+      {% if session.is_staff and others %}
+      <form hx-post="/web/pms/projects/{{ sp.id }}/members" hx-target="#app-main" class="flex items-center gap-2">
+        <select name="user_id" aria-label="Person" class="hg-select flex-1 min-w-0">{% for id, name in others %}<option value="{{ id }}">{{ name }}</option>{% endfor %}</select>
+        <button type="submit" class="btn btn-ghost btn-sm">Add person</button>
+      </form>
+      {% endif %}
     </div>
-    <h2 class="cred-card-title text-[color:var(--text-dark)] text-[22px] truncate cred-proper">{{ selected_project.name }}</h2>
-    {% if selected_project.description %}<p class="cred-body-copy text-[color:var(--text-dark-2)] break-words cred-proper">{{ selected_project.description }}</p>{% endif %}
   </div>
-  <div class="cred-value-pair sm:text-right shrink-0">
-    <div class="cred-value text-[color:var(--text-dark)] cred-proper">${{ '{:,.0f}'.format(selected_project.budget or 0) }}</div>
-    <div class="cred-caption">project budget</div>
-  </div>
+  <form hx-post="/web/pms/projects/{{ sp.id }}/edit" hx-target="#app-main" class="lg:col-span-5 card p-6 min-w-0 space-y-3">
+    <h2 class="cred-card-title text-[color:var(--text-hero)]">Project Details</h2>
+    <fieldset class="space-y-3 border-0 p-0 m-0 min-w-0" {% if not session.is_staff %}disabled{% endif %}>
+      <label class="block text-[12px] text-muted">Name<input type="text" name="name" required maxlength="200" value="{{ sp.name }}" class="hg-input mt-1" /></label>
+      <label class="block text-[12px] text-muted">Description<textarea name="description" rows="4" maxlength="5000" class="hg-textarea mt-1">{{ sp.description }}</textarea></label>
+      <div class="grid grid-cols-2 gap-3">
+        <label class="block text-[12px] text-muted">Status<select name="status" class="hg-select mt-1">{% for k, lbl in [('active', 'Active'), ('on_hold', 'On hold'), ('completed', 'Completed'), ('archived', 'Archived')] %}<option value="{{ k }}" {% if sp.status == k %}selected{% endif %}>{{ lbl }}</option>{% endfor %}</select></label>
+        <label class="block text-[12px] text-muted">Budget (₹)<input type="text" inputmode="decimal" name="budget" value="{{ sp.budget or 0 }}" class="hg-input mt-1" /></label>
+        <label class="block text-[12px] text-muted">Start<input type="date" name="start_date" value="{{ sp.start_date or '' }}" class="hg-input mt-1" /></label>
+        <label class="block text-[12px] text-muted">Deadline<input type="date" name="due_date" value="{{ sp.due_date or '' }}" class="hg-input mt-1" /></label>
+      </div>
+      {% if sp.opportunity_id %}<p class="text-[12.5px] text-muted">Customer comes from the linked deal.</p>
+      {% else %}<label class="block text-[12px] text-muted">Customer<select name="customer_id" class="hg-select mt-1"><option value="">No customer (own work)</option>{% if linked_customer and linked_customer.id not in customers|map(attribute='id')|list %}<option value="{{ linked_customer.id }}" selected>{{ linked_customer.name }}</option>{% endif %}{% for c in customers %}<option value="{{ c.id }}" {% if c.id == sp.customer_id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></label>{% endif %}
+      {% if session.is_staff %}<button type="submit" class="btn btn-primary">Save</button>{% endif %}
+      <p class="text-[12px] text-muted">Archiving hides the project from the sidebar. Nothing is deleted.</p>
+    </fieldset>
+  </form>
 </div>
+{% endif %}
 
+{% if view in ('board', 'timeline') and session.is_staff %}
 <!-- Add Task Bar (Dark Card) -->
 <form hx-post="/web/pms/projects/{{ selected_project.id }}/tasks?view={{ view }}" hx-target="#app-main" class="card p-5 flex flex-wrap items-center gap-3">
-  <input type="text" name="title" required placeholder="Add task to {{ selected_project.name }}…" class="hg-input flex-1 min-w-[200px] cred-proper" />
-  <select name="priority" class="hg-select w-auto min-w-[120px]">
+  <input type="text" name="title" required placeholder="Add a task" class="hg-input flex-1 min-w-[200px] cred-proper" />
+  <select name="priority" aria-label="Priority" class="hg-select w-auto min-w-[120px]">
     <option value="medium">Medium</option>
     <option value="high">High</option>
     <option value="urgent">Urgent</option>
     <option value="low">Low</option>
   </select>
-  <input type="date" name="due_date" class="hg-input w-auto" />
-  <input type="number" step="0.5" name="expected_hours" value="4" class="hg-input w-24" title="Estimated hours" />
+  <select name="milestone_id" aria-label="Milestone" class="hg-select w-auto max-w-[200px]"><option value="">No milestone</option>{% for ms in milestones %}<option value="{{ ms.id }}">{{ ms.title }}</option>{% endfor %}</select>
+  <input type="date" name="due_date" aria-label="Due date" class="hg-input w-auto" />
+  <input type="number" step="0.5" min="0" name="expected_hours" value="4" aria-label="Estimated hours" class="hg-input w-24" title="Estimated hours" />
   <button type="submit" class="btn btn-ghost btn-sm shrink-0">Add Task</button>
 </form>
+{% endif %}
 
 {% if view == 'timeline' %}
 <!-- 14-Day Gantt Delivery Timeline -->
@@ -107,13 +169,11 @@
         {% for row in timeline_rows %}
         <div class="grid grid-cols-12 items-center hover:bg-subtle/30 rounded-xl">
           <div class="col-span-4 px-4 py-3.5 min-w-0">
-            <div class="text-[13.5px] font-semibold text-ink truncate cred-proper">{{ row.task.title }}</div>
-            <div class="cred-caption">{{ row.task.status|replace('_',' ') }} · {{ row.task.priority }}</div>
+            <a href="/projects/tasks/{{ row.task.id }}" hx-boost="true" class="block text-[13.5px] font-semibold text-ink truncate cred-proper hover:underline">{{ row.task.title }}</a>
+            <div class="cred-caption truncate">{% if row.task.parent_id in tasks %}{{ tasks[row.task.parent_id].title }} · {% elif row.task.milestone_id in milestone_names %}{{ milestone_names[row.task.milestone_id] }} · {% endif %}{{ {'open': 'To do', 'working': 'In progress', 'review': 'Review', 'done': 'Done'}.get(row.task.status, row.task.status) }}</div>
           </div>
           <div class="col-span-8 relative h-12 flex items-center px-1">
-            <div class="h-7 rounded-lg px-3 flex items-center text-[11.5px] font-semibold text-white truncate cred-proper" style="margin-left: {{ row.left_pct }}%; width: {{ row.width_pct }}%; background: {% if row.task.status == 'done' %}var(--tile-green){% elif row.task.status == 'review' %}var(--tile-teal){% elif row.task.status == 'in_progress' %}var(--tile-indigo){% else %}var(--tile-slate){% endif %};">
-              {{ row.task.title }}
-            </div>
+            <a href="/projects/tasks/{{ row.task.id }}" hx-boost="true" title="{{ row.task.title }}" class="h-7 rounded-lg px-3 flex items-center text-[11.5px] font-semibold text-white truncate cred-proper" style="margin-left: {{ row.left_pct }}%; width: {{ row.width_pct }}%; background: {% if row.task.status == 'done' %}var(--tile-green){% elif row.task.status == 'review' %}var(--tile-teal){% elif row.task.status == 'working' %}var(--tile-indigo){% else %}var(--tile-slate){% endif %};">{{ row.task.title }}</a>
           </div>
         </div>
         {% else %}
@@ -127,23 +187,30 @@
 {% elif view == 'board' %}
 <!-- 4-Column Kanban Board -->
 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-  {% for col in ['backlog', 'in_progress', 'review', 'done'] %}
+  {% set col_names = {'open': 'To do', 'working': 'In progress', 'review': 'Review', 'done': 'Done'} %}
+  {% for col, col_label in col_names.items() %}
   <div class="card p-5 min-w-0 flex flex-col gap-3">
     <div class="flex items-center justify-between">
-      <span class="caps text-[color:var(--text-hero)]">{{ col|replace('_', ' ') }}</span>
+      <span class="caps text-[color:var(--text-hero)]">{{ col_label }}</span>
       <span class="cred-chip cred-chip--neutral">{{ (board.get(col) or [])|length }}</span>
     </div>
     <div class="space-y-2.5">
       {% for t in board.get(col) or [] %}
       <div class="card-raised p-4 min-w-0 space-y-2.5">
-        <div class="text-[14px] font-semibold text-ink break-words cred-proper">{{ t.title }}</div>
+        <div class="text-[11.5px] text-muted truncate cred-proper">{% if t.milestone_id in milestone_names %}{{ milestone_names[t.milestone_id] }}{% else %}No milestone{% endif %}{% if t.parent_id in tasks %} › {{ tasks[t.parent_id].title }}{% endif %}</div>
+        <a href="/projects/tasks/{{ t.id }}" hx-boost="true" class="block text-[14px] font-semibold text-ink break-words cred-proper hover:underline">{{ t.title }}</a>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
+          {% if t.due_date %}<span class="{{ 'text-bad font-semibold' if t.due_date < today and t.status != 'done' }}"><i class="fa-regular fa-clock" aria-hidden="true"></i> {{ t.due_date.strftime('%d %b') }}</span>{% endif %}
+          {% if t.assignee_id in people %}<span class="truncate max-w-[140px]"><i class="fa-regular fa-user" aria-hidden="true"></i> {{ people[t.assignee_id] }}</span>{% endif %}
+          {% if meeting_counts.get(t.id) %}<span><i class="fa-regular fa-calendar" aria-hidden="true"></i> {{ meeting_counts[t.id] }}</span>{% endif %}
+        </div>
         <div class="flex items-center justify-between gap-2">
           <span class="cred-chip {% if t.priority in ('urgent', 'high') %}cred-chip--danger{% else %}cred-chip--neutral{% endif %}">{{ t.priority }}</span>
           <span class="cred-caption tabular-nums">{{ t.expected_hours or 0 }}h</span>
         </div>
         <div class="flex flex-wrap gap-1.5 pt-1">
-          {% for nxt in ['backlog', 'in_progress', 'review', 'done'] if nxt != col %}
-          <button type="button" hx-post="/web/pms/tasks/{{ t.id }}/status?status={{ nxt }}&project_id={{ selected_project.id }}&view=board" hx-target="#app-main" class="text-[11px] px-2.5 min-h-[32px] rounded-lg bg-surface hover:bg-bg text-muted hover:text-ink transition-colors cred-lower">→ {{ nxt|replace('_',' ') }}</button>
+          {% for nxt, nxt_label in col_names.items() if nxt != col %}
+          <button type="button" hx-post="/web/pms/tasks/{{ t.id }}/status?status={{ nxt }}&project_id={{ selected_project.id }}&view=board" hx-target="#app-main" class="text-[11px] px-2.5 min-h-[32px] rounded-lg bg-surface hover:bg-bg text-muted hover:text-ink transition-colors cred-lower">{{ nxt_label }}</button>
           {% endfor %}
         </div>
       </div>
@@ -155,40 +222,45 @@
   {% endfor %}
 </div>
 
-{% else %}
-<!-- Milestones & Time Logs -->
-<div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-  <div class="lg:col-span-5 card p-6 min-w-0 space-y-4">
-    <div>
-      <div class="cred-meta">target date</div>
-      <h2 class="cred-card-title text-[color:var(--text-hero)]">Add Milestone</h2>
-    </div>
-    <form hx-post="/web/pms/projects/{{ selected_project.id }}/milestones" hx-target="#app-main" class="space-y-3">
-      <input type="text" name="title" required placeholder="Milestone title (e.g. Beta Launch)" class="hg-input cred-proper" />
-      <input type="date" name="due_date" class="hg-input" />
-      <button type="submit" class="btn btn-ghost w-full justify-center">Create Milestone</button>
-    </form>
-  </div>
-  <div class="lg:col-span-7 card p-6 min-w-0 space-y-4">
-    <div>
-      <div class="cred-meta">deliverables</div>
-      <h2 class="cred-card-title text-[color:var(--text-hero)]">Milestones ({{ milestones|length }})</h2>
-    </div>
-    <div class="cred-list">
-      {% for ms in milestones %}
-      <div class="cred-list-row">
-        <div class="min-w-0">
-          <div class="text-[14px] font-semibold text-ink truncate cred-proper">{{ ms.title }}</div>
-          <div class="cred-caption cred-proper">{{ ms.due_date or 'No target date' }}</div>
-        </div>
-        <span class="cred-chip cred-chip--neutral shrink-0">{{ (ms.status or 'planned')|lower }}</span>
-      </div>
-      {% else %}
-      <div class="py-6 text-center text-[13px] text-muted cred-lower">No milestones defined for this project yet.</div>
-      {% endfor %}
-    </div>
+{% elif view == 'meetings' %}
+<div class="card p-6 min-w-0 space-y-4">
+  {% set subject = 'project_id=' ~ sp.id %}{% set heading = 'Meetings (' ~ meetings|length ~ ')' %}{% set next_url = '/projects/' ~ sp.id ~ '/meetings' %}
+  {% include "_meeting_actions.html" %}
+  <div class="cred-list">
+    {% set ctx = 'project' %}
+    {% for m in meetings %}{% include "_meeting_row.html" %}{% else %}
+    <div class="py-8 text-center text-[13px] text-muted">No meetings for this project yet.</div>
+    {% endfor %}
   </div>
 </div>
-{% endif %}
+
+{% elif view == 'tasks' %}
+<!-- Milestone > task > subtask -->
+{% if session.is_staff %}<div class="card p-4">{{ add_milestone() }}</div>{% endif %}
+{% for branch in tree %}
+{% set ms = branch.milestone %}
+<details open class="card p-5 min-w-0">
+  <summary class="flex flex-wrap items-center gap-3 cursor-pointer">
+    <i class="fa-solid fa-flag text-[13px] {{ 'text-ok' if ms and ms.done else 'text-muted' }}" aria-hidden="true"></i>
+    <h2 class="cred-card-title text-[color:var(--text-hero)] min-w-0 truncate cred-proper">{{ ms.title if ms else 'No milestone' }}</h2>
+    <span class="cred-chip {{ 'cred-chip--success' if ms and ms.done else 'cred-chip--neutral' }}">{{ branch.done }} of {{ branch.total }} done</span>
+    {% if ms and ms.due_date %}<span class="text-[12.5px] tabular-nums {{ 'text-bad font-semibold' if ms.due_date < today and not ms.done else 'text-muted' }}">due {{ ms.due_date.strftime('%d %b') }}</span>{% endif %}
+    {% if ms and session.is_staff %}<button type="button" hx-post="/web/pms/milestones/{{ ms.id }}/done?done={{ 'false' if ms.done else 'true' }}" class="btn btn-ghost btn-sm ml-auto">{{ 'Reopen' if ms.done else 'Mark reached' }}</button>{% endif %}
+  </summary>
+  <ul class="mt-3">
+    {% for node in branch.nodes %}{{ task_node(node, people, meeting_counts, today) }}{% else %}
+    <li class="py-4 px-2 text-[13px] text-muted">No tasks here yet.</li>
+    {% endfor %}
+  </ul>
+  {% if session.is_staff %}
+  <form hx-post="/web/pms/projects/{{ selected_project.id }}/tasks?view=tasks" hx-target="#app-main" class="flex items-center gap-2 mt-2">
+    <input type="hidden" name="milestone_id" value="{{ ms.id if ms else '' }}" />
+    <input type="text" name="title" required maxlength="240" aria-label="New task{% if ms %} in {{ ms.title }}{% endif %}" placeholder="Add a task" class="hg-input flex-1 min-w-0" />
+    <input type="date" name="due_date" aria-label="Due date" class="hg-input w-auto hidden sm:block" />
+    <button type="submit" class="btn btn-ghost btn-sm">Add</button>
+  </form>
+  {% endif %}
+</details>
+{% endfor %}
 {% endif %}
 {% endblock %}

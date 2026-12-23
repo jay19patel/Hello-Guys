@@ -3,12 +3,12 @@
 <!-- Header -->
 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
   <div class="min-w-0">
-    <div class="cred-meta mb-1.5">Core · Workspace Analytics</div>
-    <h1 class="cred-hero-title">Overview</h1>
-    <p class="cred-body-copy text-muted mt-2">Live pipeline conversion, execution velocity, follow-up throughput, and operational health.</p>
+    <div class="cred-meta mb-1.5">Reports</div>
+    <h1 class="cred-hero-title">Reports</h1>
+    <p class="cred-body-copy text-muted mt-2">How your sales and follow-ups are going this week.</p>
   </div>
   <div class="flex flex-wrap items-center gap-2 shrink-0">
-    <a href="/core/today" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-regular fa-sun"></i> My Day</a>
+    <a href="/my-day/dash" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-regular fa-sun"></i> My Day</a>
   </div>
 </div>
 
@@ -16,7 +16,7 @@
 <div class="cred-hero-card p-6 sm:p-7 space-y-6">
   <div class="flex items-start justify-between gap-3">
     <div class="min-w-0">
-      <div class="cred-meta">Executive Pulse</div>
+      <div class="cred-meta">At a glance</div>
       <h2 class="cred-card-title text-[color:var(--text-dark)] mt-0.5">Workspace Metrics</h2>
     </div>
     <span class="cred-chip cred-chip--success shrink-0">
@@ -30,8 +30,8 @@
       <div class="cred-caption">Active Customers · {{ crm_stats.scheduled_meetings or 0 }} Meetings</div>
     </div>
     <div class="cred-value-pair">
-      <div class="cred-value text-[color:var(--text-dark)] cred-proper">${{ '{:,.0f}'.format(crm_stats.pipeline_value or 0) }}</div>
-      <div class="cred-caption">Open Pipeline · {{ crm_stats.total_opportunities or 0 }} Deals</div>
+      <div class="cred-value text-[color:var(--text-dark)] cred-proper">{{ (crm_stats.pipeline_value or 0)|currency(crm_stats.currency or 'INR') }}</div>
+      <div class="cred-caption">Open Pipeline · {{ crm_stats.open_opportunities or 0 }} open deal{{ '' if (crm_stats.open_opportunities or 0) == 1 else 's' }}</div>
     </div>
     <div class="cred-value-pair">
       <div class="cred-value text-[color:var(--text-dark)]" data-countup="{{ fu_stats.pending or 0 }}">{{ fu_stats.pending or 0 }}</div>
@@ -44,8 +44,8 @@
   </div>
 
   <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
-    <a href="/crm?tab=opportunities" hx-boost="true" class="btn btn-primary"><i class="fa-solid fa-filter"></i> Open Pipeline</a>
-    <a href="/follow-ups" hx-boost="true" class="btn btn-ghost btn-sm">Open Queue →</a>
+    <a href="/sales/deals" hx-boost="true" class="btn btn-primary"><i class="fa-solid fa-filter"></i> Open Pipeline</a>
+    <a href="/my-day/follow-ups" hx-boost="true" class="btn btn-ghost btn-sm">Open Queue →</a>
   </div>
 </div>
 
@@ -54,10 +54,10 @@
   <div class="lg:col-span-8 card p-6 min-w-0 flex flex-col justify-between gap-5">
     <div class="flex items-start justify-between gap-3">
       <div class="min-w-0">
-        <div class="cred-meta">Zentra Sales Funnel</div>
+        <div class="cred-meta">Sales Funnel</div>
         <h2 class="cred-card-title text-[color:var(--text-hero)] truncate">Pipeline Funnel</h2>
       </div>
-      <a href="/crm?tab=opportunities" hx-boost="true" class="cred-chip cred-chip--neutral shrink-0">{{ crm_stats.total_opportunities or 0 }} deals</a>
+      <a href="/sales/deals" hx-boost="true" class="cred-chip cred-chip--neutral shrink-0">{{ crm_stats.total_opportunities or 0 }} deal{{ '' if (crm_stats.total_opportunities or 0) == 1 else 's' }}</a>
     </div>
 
     <div class="grid grid-cols-5 gap-3 items-end pt-4 h-56">
@@ -80,7 +80,7 @@
       <div class="cred-meta">Revenue Snapshot</div>
       <h2 class="cred-card-title text-[color:var(--text-hero)] truncate">Gross Volume</h2>
       <div class="cred-value-pair mt-3">
-        <div class="text-[30px] font-bold tracking-tight tabular-nums text-ink cred-proper">${{ '{:,.0f}'.format(crm_stats.won_revenue or 0) }}</div>
+        <div class="text-[30px] font-bold tracking-tight tabular-nums text-ink cred-proper">{{ (crm_stats.won_revenue or 0)|currency(crm_stats.currency or 'INR') }}</div>
         <div class="cred-caption">closed-won deal value across workspace crm</div>
       </div>
     </div>
@@ -97,7 +97,7 @@
       </div>
       <div>
         <div class="flex items-center justify-between text-[12px] mb-1.5">
-          <span class="font-medium text-ink cred-lower">Follow-up SLA Score</span>
+          <span class="font-medium text-ink cred-lower">Follow-ups done on time</span>
           <span class="font-mono text-muted">{{ volume_bars.insights_pct }}%</span>
         </div>
         <div class="h-2.5 rounded-full bg-subtle overflow-hidden">
@@ -136,7 +136,7 @@
     <div class="flex items-center justify-between">
       <div>
         <div class="cred-meta">Activity Cadence</div>
-        <h2 class="cred-card-title text-[color:var(--text-hero)]">Weekly Dot-Matrix</h2>
+        <h2 class="cred-card-title text-[color:var(--text-hero)]">Activity this week</h2>
       </div>
       <span class="cred-chip cred-chip--success">peak: {{ dot_matrix.peak_day }}</span>
     </div>
@@ -161,7 +161,7 @@
     </div>
     <div class="cred-value-pair mt-4">
       <div class="text-[42px] font-bold tracking-tight leading-none tabular-nums text-white">{{ volume_bars.insights_pct }}%</div>
-      <div class="text-[12.5px] text-white/80 mt-2 leading-relaxed cred-lower">Workspace momentum index based on closed follow-ups and pipeline velocity.</div>
+      <div class="text-[12.5px] text-white/80 mt-2 leading-relaxed cred-lower">How much got done: finished follow-ups plus deals moving forward.</div>
     </div>
   </div>
 </div>
@@ -171,7 +171,7 @@
   <div class="lg:col-span-6 card p-6 min-w-0 space-y-4">
     <div class="flex items-center justify-between gap-2">
       <h2 class="cred-card-title text-[color:var(--text-hero)] truncate">Pinned Brief &amp; Strategy</h2>
-      <a href="/ops?tab=briefs" hx-boost="true" class="btn btn-ghost btn-sm px-3.5 shrink-0">All Briefs →</a>
+      <a href="/my-day/briefs" hx-boost="true" class="btn btn-ghost btn-sm px-3.5 shrink-0">All Briefs →</a>
     </div>
     {% if featured_brief %}
     <div class="card-raised p-4">
@@ -186,16 +186,16 @@
   <div class="lg:col-span-6 card p-6 min-w-0 space-y-4">
     <div class="flex items-center justify-between gap-2">
       <h2 class="cred-card-title text-[color:var(--text-hero)] truncate">Open Follow-ups ({{ followups|length }})</h2>
-      <a href="/follow-ups" hx-boost="true" class="btn btn-ghost btn-sm px-3.5 shrink-0">Open Queue →</a>
+      <a href="/my-day/follow-ups" hx-boost="true" class="btn btn-ghost btn-sm px-3.5 shrink-0">Open Queue →</a>
     </div>
     <div class="cred-list">
       {% for fu in followups[:5] %}
       <div class="cred-list-row">
         <div class="min-w-0 flex-1">
           <div class="text-[13.5px] font-semibold text-ink truncate cred-proper">{{ fu.title }}</div>
-          <div class="text-[12px] text-muted truncate cred-lower">{{ fu.priority }} · {{ fu.source or 'manual' }}</div>
+          <div class="text-[12px] text-muted truncate cred-lower">{{ fu.priority }}{% if fu.due_at %} · due {{ fu.due_at|dt('%d %b, %H:%M') }}{% endif %}</div>
         </div>
-        <button type="button" hx-post="/web/follow-ups/{{ fu.id }}/action?action=done&return_to=/core" hx-target="#app-main" class="btn btn-ghost btn-sm px-3.5 shrink-0">Done</button>
+        <button type="button" hx-post="/web/follow-ups/{{ fu.id }}/action?action=done&return_to=/my-day/reports" hx-target="#app-main" class="btn btn-ghost btn-sm px-3.5 shrink-0">Done</button>
       </div>
       {% else %}
       <p class="text-[13px] text-muted py-4 cred-lower">All caught up on follow-ups.</p>

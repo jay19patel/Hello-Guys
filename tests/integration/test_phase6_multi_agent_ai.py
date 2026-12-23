@@ -4,30 +4,14 @@ import json
 
 import httpx
 import respx
+from tests.helpers import auth_headers, connect_google
 
 
 async def _setup_admin_and_google(client: httpx.AsyncClient) -> dict[str, str]:
-    await client.post(
-        "/api/v1/auth/register",
-        json={"username": "aiadmin", "password": "StrongPassword!123"},
-    )
-    login = await client.post(
-        "/api/v1/auth/login",
-        json={"username": "aiadmin", "password": "StrongPassword!123"},
-    )
-    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    headers = await auth_headers(client, "aiadmin")
     await client.patch("/api/v1/ai/console/settings", headers=headers, json={"ai_enabled": True})
 
-    await client.put(
-        "/api/v1/google/config",
-        headers=headers,
-        json={
-            "client_id": "test-google-client-id",
-            "client_secret": "test-google-secret",
-            "refresh_token": "test-refresh-token",
-            "email": "ops@helloguys.ai",
-        },
-    )
+    await connect_google(client, "aiadmin")
     await client.post(
         "/api/v1/ai/console/models",
         headers=headers,

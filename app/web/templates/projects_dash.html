@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% from "_tracking.html" import status_bar, legend, task_rows, workload %}
+{% block content %}
+{% set health = {'on_track': ('On track', 'success'), 'at_risk': ('At risk', 'warn'), 'delayed': ('Delayed', 'danger'), 'completed': ('Completed', 'neutral')} %}
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+  <div class="min-w-0">
+    <h1 class="cred-hero-title">Projects Dashboard</h1>
+    <p class="cred-body-copy text-muted mt-2">All your projects, milestones and tasks in one place.</p>
+  </div>
+  {% if session.is_staff %}<a href="/projects/new" hx-boost="true" class="btn btn-primary btn-sm shrink-0"><i class="fa-solid fa-plus" aria-hidden="true"></i> New project</a>{% endif %}
+</div>
+
+{% if running %}
+<section class="card p-6 min-w-0 space-y-4" aria-label="Progress of all projects">
+  <div><div class="text-[34px] leading-none font-semibold text-ink tabular-nums">{{ overall.pct }}%</div><div class="text-[13px] text-muted mt-1">{{ overall.left }} task{{ '' if overall.left == 1 else 's' }} left of {{ overall.total }}, across {{ running|length }} project{{ '' if running|length == 1 else 's' }}</div></div>
+  {{ status_bar(overall, True) }}
+  {{ legend(overall) }}
+</section>
+{% set stats = [('Overdue tasks', overall.late|length, '#late'), ('Due in 7 days', overall.due_soon|length, '#late'), ('Done in the last 7 days', overall.done_this_week, '#projects'), ('Projects behind or at risk', running|selectattr('health', 'in', ['delayed', 'at_risk'])|list|length, '#projects')] %}
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+  {% for label, value, href in stats %}<a href="{{ href }}" class="card p-5 min-w-0 hover:bg-subtle transition-colors"><div class="cred-value truncate {{ 'text-bad' if value and loop.index in (1, 4) else 'text-ink' }}">{{ value }}</div><div class="cred-caption mt-1">{{ label }}</div></a>{% endfor %}
+</div>
+{% endif %}
+
+<div id="projects" class="card p-6 min-w-0 space-y-3">
+  <h2 class="cred-card-title text-[color:var(--text-hero)]">Projects</h2>
+  <div class="cred-list">
+    {% for p in running %}
+    {% set tr = tracking[p.id] %}
+    {% set nexts = milestones|selectattr('project_id', 'equalto', p.id)|rejectattr('done')|list %}
+    <a href="/projects/{{ p.id }}/overview" hx-boost="true" class="cred-list-row hover:bg-subtle flex-wrap lg:flex-nowrap">
+      <div class="min-w-0 basis-full lg:basis-[30%]">
+        <div class="text-[14px] font-semibold text-ink truncate cred-proper">{{ p.name }}</div>
+        <div class="text-[12px] text-muted truncate cred-proper">{% if nexts %}Next: {{ nexts[0].title }}{% if nexts[0].due_date %}, {{ nexts[0].due_date.strftime('%d %b') }}{% endif %}{% else %}No open milestone{% endif %}</div>
+      </div>
+      <div class="min-w-0 flex-1 basis-[180px] space-y-1.5">{{ status_bar(tr) }}<div class="text-[12px] text-muted tabular-nums">{{ tr.pct }}% · {{ tr.left }} left{% if tr.late %} · <span class="text-bad font-semibold">{{ tr.late|length }} late</span>{% endif %}{% if time_used[p.id] is not none and tr.left and time_used[p.id] > tr.pct + 15 %} · {{ time_used[p.id] }}% of time used{% endif %}</div></div>
+      <span class="text-[12.5px] tabular-nums w-[84px] shrink-0 text-right {{ 'text-bad font-semibold' if p.due_date and p.due_date < today and tr.left else 'text-muted' }}">{{ p.due_date.strftime('%d %b') if p.due_date else 'No deadline' }}</span>
+      {% set label, tone = health.get(p.health, (p.health, 'neutral')) %}<span class="cred-chip cred-chip--{{ tone }} shrink-0">{{ 'On hold' if p.status == 'on_hold' else label }}</span>
+    </a>
+    {% else %}
+    <div class="py-8 text-center text-[13px] text-muted">No projects yet.{% if session.is_staff %} <a href="/projects/new" hx-boost="true" class="underline text-ink">Create one</a>{% endif %}</div>
+    {% endfor %}
+  </div>
+  {% set archived = projects|selectattr('status', 'equalto', 'archived')|list %}
+  {% if archived %}
+  <details class="text-[13px]"><summary class="cursor-pointer text-muted hover:text-ink">Archived ({{ archived|length }})</summary>
+    <div class="cred-list mt-2">{% for p in archived %}<a href="/projects/{{ p.id }}/overview" hx-boost="true" class="cred-list-row hover:bg-subtle text-ink cred-proper">{{ p.name }}</a>{% endfor %}</div>
+  </details>
+  {% endif %}
+</div>
+
+{% if running %}
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+  <div id="late" class="lg:col-span-7 card p-6 min-w-0 space-y-3">
+    <h2 class="cred-card-title text-[color:var(--text-hero)]">Late and Due Soon</h2>
+    <div class="cred-list">{% if overall.late or overall.due_soon %}{{ task_rows(overall.late + overall.due_soon, people, today, names) }}{% else %}<p class="py-3 text-[13px] text-muted">Nothing is late or due in the next 7 days.</p>{% endif %}</div>
+  </div>
+  <div class="lg:col-span-5 stack min-w-0">
+    <div class="card p-6 min-w-0 space-y-3">
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Open Milestones</h2>
+      <div class="cred-list">
+        {% for ms in (milestones|rejectattr('done')|list)[:8] %}
+        <a href="/projects/{{ ms.project_id }}/tasks" hx-boost="true" class="cred-list-row hover:bg-subtle">
+          <div class="min-w-0 flex-1 space-y-1.5"><div class="flex items-baseline justify-between gap-2"><span class="text-[13.5px] font-medium text-ink truncate cred-proper">{{ ms.title }}</span><span class="text-[12px] tabular-nums shrink-0 {{ 'text-bad font-semibold' if ms.due_date and ms.due_date < today else 'text-muted' }}">{{ ms.due_date.strftime('%d %b') if ms.due_date else '' }}</span></div>
+            {{ status_bar(ms_tracking[ms.id]) }}
+            <div class="text-[12px] text-muted truncate cred-proper">{{ names[ms.project_id] }} · {{ ms_tracking[ms.id].done }} of {{ ms_tracking[ms.id].total }} done</div></div>
+        </a>
+        {% else %}<p class="py-3 text-[13px] text-muted">No open milestones.</p>{% endfor %}
+      </div>
+    </div>
+    <div class="card p-6 min-w-0 space-y-3">
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Who Has What</h2>
+      <div class="cred-list">{{ workload(overall, people) }}</div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

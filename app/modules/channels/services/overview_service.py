@@ -43,7 +43,7 @@ def _delta_pct(current: int, previous: int) -> int | None:
 
 
 def _summarize_period(
-    rows: list[tuple[int, int, str, str, datetime]],
+    rows: list[tuple[int, int, str, str, datetime, int]],
     start: datetime,
     end: datetime,
     acct_platform: dict[int, str],
@@ -53,28 +53,29 @@ def _summarize_period(
     daily_counts: dict[tuple[Any, str], int] = {}
     per_acct: dict[int, dict[str, Any]] = {}
 
-    for aid, cid, direction, mtype, raw_dt in rows:
+    # Rows are UTC-day buckets (midnight timestamps) with a message count.
+    for aid, cid, direction, mtype, raw_dt, n in rows:
         dt = _as_utc(raw_dt)
         if not (start <= dt < end):
             continue
-        kpis["total"] += 1
+        kpis["total"] += n
         plat = acct_platform.get(aid, "whatsapp")
         if plat == "messenger":
             plat = "facebook"
-        daily_counts[(dt.date(), plat)] = daily_counts.get((dt.date(), plat), 0) + 1
+        daily_counts[(dt.date(), plat)] = daily_counts.get((dt.date(), plat), 0) + n
         acct_row = per_acct.setdefault(
             aid, {"received": 0, "sent": 0, "comments": 0, "people": set()}
         )
         acct_row["people"].add(cid)
         if mtype == "comment":
-            kpis["comments"] += 1
-            acct_row["comments"] += 1
+            kpis["comments"] += n
+            acct_row["comments"] += n
         elif direction == "incoming":
-            kpis["received"] += 1
-            acct_row["received"] += 1
+            kpis["received"] += n
+            acct_row["received"] += n
         elif direction == "outgoing":
-            kpis["sent"] += 1
-            acct_row["sent"] += 1
+            kpis["sent"] += n
+            acct_row["sent"] += n
 
     return kpis, daily_counts, per_acct
 
@@ -223,7 +224,7 @@ def assemble_overview_payload(
     *,
     days: int,
     accounts: list[ChannelAccount],
-    window_rows: list[tuple[int, int, str, str, datetime]],
+    window_rows: list[tuple[int, int, str, str, datetime, int]],
     non_comment_rows: list[tuple[int, int, str, str, str, datetime]],
     directory_rows: list[tuple[ChannelContact, ChannelAccount, int]],
     recent_rows: list[tuple[Any, ChannelContact, ChannelAccount]],

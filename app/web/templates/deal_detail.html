@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+{% set here = '/sales/deals/' ~ opp.id %}
+{% set steps = ['new', 'contacted', 'qualified', 'proposal', 'won'] %}
+{% block content %}
+<div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+  <div class="min-w-0">
+    <a href="/sales/customers/{{ c.id }}" hx-boost="true" class="cred-meta mb-1.5 inline-flex items-center gap-1.5 hover:text-ink"><i class="fa-solid fa-chevron-left text-[9px]"></i> {{ c.name }}</a>
+    <div class="flex flex-wrap items-center gap-2.5">
+      <h1 class="cred-hero-title">{{ opp.title }}</h1>
+      <span class="cred-chip {% if opp.status == 'won' %}cred-chip--success{% elif opp.status == 'lost' %}cred-chip--danger{% else %}cred-chip--neutral{% endif %}">{{ opp.status|deal_stage }}</span>
+    </div>
+    <p class="cred-body-copy text-muted mt-2">
+      Deal for <a href="/sales/customers/{{ c.id }}" hx-boost="true" class="text-ink underline">{{ c.name }}</a>
+      {% if opp.service_id and p.services.get(opp.service_id) %} · {{ p.services[opp.service_id] }}{% endif %}
+      {% if opp.source and opp.source not in ('manual', 'crm') %} · from {{ opp.source }}{% endif %}
+      · {{ opp.reference }} · opened {{ opp.created_at|dt('%d %b %Y') }}
+    </p>
+  </div>
+  {% if session.is_staff %}
+  <form hx-post="/web/crm/opportunities/{{ opp.id }}/status?next={{ here|urlencode }}" hx-target="#app-main" class="flex items-center gap-2 shrink-0">
+    <select name="status" class="hg-select w-40">
+      {% for s in steps + ['lost'] %}<option value="{{ s }}" {% if opp.status == s %}selected{% endif %}>{{ s|deal_stage }}</option>{% endfor %}
+    </select>
+    <button type="submit" class="btn btn-primary btn-sm">Update stage</button>
+  </form>
+  {% endif %}
+</div>
+
+<!-- Stage path: where this deal is -->
+<div class="card p-4 overflow-x-auto">
+  <div class="flex items-center gap-2 min-w-max text-[12.5px]">
+    {% set cur = steps.index(opp.status) if opp.status in steps else -1 %}
+    {% for s in steps %}
+    <span class="px-3 py-1.5 rounded-full {% if loop.index0 == cur %}bg-[color:var(--text-hero)] text-[color:var(--bg,#0b0d12)] font-semibold{% elif loop.index0 < cur %}bg-subtle text-ink{% else %}text-muted{% endif %}" style="border: 1px solid var(--border-dark);">{{ loop.index }}. {{ s|deal_stage }}</span>
+    {% if not loop.last %}<i class="fa-solid fa-chevron-right text-[9px] text-muted"></i>{% endif %}
+    {% endfor %}
+    {% if opp.status == 'lost' %}<span class="cred-chip cred-chip--danger ml-2">Lost{% if opp.lost_reason %}: {{ opp.lost_reason }}{% endif %}</span>{% endif %}
+  </div>
+</div>
+
+<div class="cred-hero-card p-6 sm:p-7">
+  <div class="grid grid-cols-2 sm:grid-cols-4 gap-5">
+    <div class="cred-value-pair"><span class="cred-value-md">{{ (opp.won_value if opp.status == 'won' and opp.won_value else opp.estimated_value or 0)|currency(opp.currency) }}</span><span class="cred-caption">{{ 'Won value' if opp.status == 'won' else 'Deal value' }}</span></div>
+    <div class="cred-value-pair"><span class="cred-value-md">{{ (p.totals.paid + p.totals.due)|currency(opp.currency) }}</span><span class="cred-caption">Billed</span></div>
+    <div class="cred-value-pair"><span class="cred-value-md">{{ p.totals.paid|currency(opp.currency) }}</span><span class="cred-caption">Received</span></div>
+    <div class="cred-value-pair"><span class="cred-value-md">{{ p.totals.due|currency(opp.currency) }}</span><span class="cred-caption">Still to collect</span></div>
+  </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+  <div class="lg:col-span-8 stack min-w-0">
+    <!-- Payments for this deal -->
+    <div class="card p-6 space-y-4">
+      <div><div class="cred-meta">money</div><h2 class="cred-card-title text-[color:var(--text-hero)]">Payments ({{ p.payments|length }})</h2></div>
+      <div class="cred-list">
+        {% for ms in p.payments %}
+        {% set cust = c %}{% set back = here %}
+        {% include "_payment_row.html" %}
+        {% else %}
+        <div class="py-2 text-[13px] text-muted">No payments yet. Add the first one below (e.g. 50% advance).</div>
+        {% endfor %}
+      </div>
+      {% if session.is_staff %}
+      <form hx-post="/web/crm/payments?next={{ here|urlencode }}" hx-target="#app-main" class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+        <input type="hidden" name="opportunity_id" value="{{ opp.id }}" />
+        <input type="text" inputmode="decimal" name="amount" required placeholder="Amount *" class="hg-input sm:col-span-4" />
+        <input type="date" name="due_date" class="hg-input sm:col-span-3" title="Due date" />
+        <input type="text" name="invoice_number" placeholder="Invoice no." class="hg-input sm:col-span-3" />
+        <button type="submit" class="btn btn-primary sm:col-span-2 justify-center">Add</button>
+      </form>
+      {% endif %}
+    </div>
+
+    <!-- Project + meetings -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div class="card p-6 space-y-3">
+        <div><div class="cred-meta">delivery</div><h2 class="cred-card-title text-[color:var(--text-hero)]">Project</h2></div>
+        {% for pr in p.projects %}
+        <a href="/projects/{{ pr.id }}/tasks" hx-boost="true" class="cred-list-row hover:bg-subtle">
+          <div class="min-w-0 flex-1">
+            <div class="text-[13.5px] font-semibold text-ink truncate">{{ pr.name }}</div>
+            <div class="text-[12px] text-muted">{{ pr.status|replace('_',' ') }} · {{ pr.health|replace('_',' ') }}{% if pr.due_date %} · due {{ pr.due_date.strftime('%d %b') }}{% endif %}</div>
+          </div>
+          <i class="fa-solid fa-chevron-right text-[11px] text-muted"></i>
+        </a>
+        {% else %}
+        {% if session.is_staff %}
+        <p class="text-[12.5px] text-muted">{{ 'Deal won? Start the work here.' if opp.status == 'won' else 'Start a project when the deal is won.' }}</p>
+        <form hx-post="/web/pms/projects" hx-target="#app-main" class="space-y-2">
+          <input type="hidden" name="customer_id" value="{{ c.id }}" />
+          <input type="hidden" name="opportunity_id" value="{{ opp.id }}" />
+          <input type="text" name="name" required value="{{ opp.title }}" class="hg-input" />
+          <label class="block text-[12px] text-muted">Deadline<input type="date" name="due_date" class="hg-input mt-1" /></label>
+          <input type="hidden" name="budget" value="{{ opp.won_value or opp.estimated_value or 0 }}" />
+          <button type="submit" class="btn {% if opp.status == 'won' %}btn-primary{% else %}btn-ghost{% endif %} btn-sm w-full justify-center">Create project</button>
+        </form>
+        {% else %}
+        <p class="text-[12.5px] text-muted">No project yet.</p>
+        {% endif %}
+        {% endfor %}
+      </div>
+
+      <div class="card p-6 space-y-3">
+        <div><div class="cred-meta">calendar</div><h2 class="cred-card-title text-[color:var(--text-hero)]">Meetings ({{ meetings|length }})</h2></div>
+        {% set ctx = 'deal' %}<div class="cred-list">{% for m in meetings %}{% include "_meeting_row.html" %}{% else %}<div class="text-[12.5px] text-muted">No meetings yet.</div>{% endfor %}</div>
+        {% if session.is_staff %}
+        <details class="text-[13px]">
+          <summary class="cursor-pointer text-muted hover:text-ink">+ Schedule a meeting</summary>
+          <form hx-post="/web/crm/meetings?next={{ here|urlencode }}" hx-target="#app-main" class="space-y-2 mt-3">
+            <input type="hidden" name="customer_id" value="{{ c.id }}" />
+            <input type="hidden" name="opportunity_id" value="{{ opp.id }}" />
+            {% set meeting_title = opp.title ~ ': call with ' ~ c.name %}{% set meeting_guests = c.email %}
+            {% include "_meeting_form.html" %}
+            <button type="submit" class="btn btn-primary btn-sm w-full justify-center">Schedule</button>
+          </form>
+        </details>
+        {% endif %}
+      </div>
+    </div>
+
+    {% for wc in p.website_chats %}
+    <div class="card p-6 space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="cred-card-title text-[color:var(--text-hero)]"><i class="fa-solid fa-globe text-[13px]"></i> Website chat</h2>
+        <a href="/chats/inbox?kind=chat&amp;selected_id={{ wc.thread.id }}" hx-boost="true" class="btn btn-ghost btn-sm">Open chat ↗</a>
+      </div>
+      {% for m in wc.messages %}
+      <div class="flex {% if m.role != 'user' %}justify-end{% endif %}">
+        <div class="max-w-[85%] rounded-[10px] px-3 py-1.5 text-[12.5px] {% if m.role != 'user' %}bg-[color:var(--text-hero)]/15{% else %}bg-surface{% endif %} text-ink">{{ m.content|truncate(400) }}</div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="lg:col-span-4 stack min-w-0">
+    {% if opp.details %}
+    <div class="card p-6 space-y-2"><div class="cred-meta">what they asked for</div><div class="text-[13px] text-ink whitespace-pre-line">{{ opp.details }}</div></div>
+    {% endif %}
+    <div class="card p-6 space-y-3">
+      <div class="cred-meta">follow-ups</div>
+      {% for f in p.followups %}
+      <div class="cred-list-row">
+        <div class="min-w-0 flex-1">
+          <div class="text-[13px] {% if f.status == 'pending' %}text-ink font-medium{% else %}text-muted line-through{% endif %}">{{ f.title }}</div>
+          <div class="text-[11.5px] text-muted">{{ f.due_at|dt('%d %b, %H:%M', 'no date') }}</div>
+        </div>
+      </div>
+      {% else %}
+      <div class="text-[12.5px] text-muted">Nothing planned.</div>
+      {% endfor %}
+      <form hx-post="/web/crm/customers/{{ c.id }}/followup?next={{ here|urlencode }}" hx-target="#app-main" class="space-y-2">
+        <input type="hidden" name="opportunity_id" value="{{ opp.id }}" />
+        <input type="text" name="title" required placeholder="Remind me to… e.g. Send quote" class="hg-input" />
+        <div class="flex gap-2">
+          <input type="datetime-local" name="due_at" class="hg-input flex-1" title="Empty = tomorrow 10:00" />
+          <button type="submit" class="btn btn-ghost btn-sm shrink-0">Add</button>
+        </div>
+      </form>
+    </div>
+    <div class="card p-6 space-y-3">
+      <div class="cred-meta">notes &amp; history</div>
+      {% if session.is_staff %}
+      <form hx-post="/web/crm/customers/{{ c.id }}/note?next={{ here|urlencode }}" hx-target="#app-main" class="space-y-2">
+        <input type="hidden" name="opportunity_id" value="{{ opp.id }}" />
+        <textarea name="body" rows="2" required placeholder="Add a note about this deal" class="hg-textarea"></textarea>
+        <button type="submit" class="btn btn-ghost btn-sm w-full justify-center">Save note</button>
+      </form>
+      {% endif %}
+      {% for a in p.activities %}
+      <div class="text-[12.5px]">
+        <div class="{% if a.kind == 'note' %}text-ink{% else %}text-muted{% endif %} whitespace-pre-line">{{ a.body }}</div>
+        <div class="text-[11px] text-muted">{{ a.created_at|dt('%d %b %Y, %H:%M') }}</div>
+      </div>
+      {% else %}
+      <div class="text-[12.5px] text-muted">No history yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}

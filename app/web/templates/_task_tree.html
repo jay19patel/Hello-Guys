@@ -1,0 +1,21 @@
+{# Recursive tree of TaskNode. Needs people, meeting_counts, today; optional current_id. #}
+{% macro task_node(node, people, meeting_counts, today, current_id=0) %}
+{% set t = node.task %}
+{% set names = {'open': 'To do', 'working': 'In progress', 'review': 'Review', 'done': 'Done', 'cancelled': 'Cancelled'} %}
+<li>
+  <div class="flex items-center gap-2.5 min-h-[44px] px-2 rounded-xl hover:bg-subtle/60 {% if t.id == current_id %}bg-subtle{% endif %}">
+    <i class="{{ 'fa-regular fa-folder-open' if node.children else ('fa-solid fa-circle-check text-ok' if t.status == 'done' else 'fa-regular fa-circle') }} text-muted text-[13px] w-4 text-center shrink-0" aria-hidden="true"></i>
+    <a href="/projects/tasks/{{ t.id }}" hx-boost="true" {% if t.id == current_id %}aria-current="true"{% endif %} class="min-w-0 flex-1 truncate text-[14px] hover:underline cred-proper {% if t.status in ('done', 'cancelled') and not node.children %}text-muted line-through{% else %}text-ink{% endif %} {% if node.children %}font-semibold{% endif %}">{{ t.title }}</a>
+    {% if meeting_counts.get(t.id) %}<span class="text-[12px] text-muted shrink-0" title="{{ meeting_counts[t.id] }} meeting(s)"><i class="fa-regular fa-calendar" aria-hidden="true"></i> {{ meeting_counts[t.id] }}<span class="sr-only"> meetings</span></span>{% endif %}
+    {% if t.assignee_id in people %}<span class="hidden sm:inline text-[12px] text-muted truncate max-w-[120px] shrink-0">{{ people[t.assignee_id] }}</span>{% endif %}
+    {% if t.due_date %}<span class="text-[12px] tabular-nums shrink-0 {{ 'text-bad font-semibold' if t.due_date < today and t.status not in ('done', 'cancelled') and not node.children else 'text-muted' }}">{{ t.due_date.strftime('%d %b') }}</span>{% endif %}
+    {% if node.children %}<span class="cred-chip cred-chip--neutral shrink-0">{{ node.done }}/{{ node.total }}</span>
+    {% else %}<span class="cred-chip {{ {'done': 'cred-chip--success', 'working': 'cred-chip--accent', 'review': 'cred-chip--accent'}.get(t.status, 'cred-chip--neutral') }} shrink-0">{{ names.get(t.status, t.status) }}</span>{% endif %}
+  </div>
+  {% if node.children %}
+  <ul class="ml-4 pl-3 border-l border-line">
+    {% for child in node.children %}{{ task_node(child, people, meeting_counts, today, current_id) }}{% endfor %}
+  </ul>
+  {% endif %}
+</li>
+{% endmacro %}

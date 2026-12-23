@@ -10,13 +10,12 @@ from fastapi import Depends, Request
 from app.core.dependencies import (
     CacheDep,
     JwtProviderDep,
-    PasswordHasherDep,
     SettingsDep,
     UnitOfWorkDep,
 )
 from app.core.exceptions import ForbiddenError, UnauthorizedError
 from app.core.permissions import AuthenticatedPrincipal, RoleGuard, UserRole
-from app.core.security import oauth2_scheme
+from app.core.security import bearer_token
 from app.modules.auth_identity.repositories.user_repository import (
     RefreshTokenRepository,
     UserRepository,
@@ -30,7 +29,6 @@ def get_user_repository(uow: UnitOfWorkDep) -> UserRepository:
 
 def get_auth_service(
     uow: UnitOfWorkDep,
-    hasher: PasswordHasherDep,
     jwt_provider: JwtProviderDep,
     settings: SettingsDep,
 ) -> AuthService:
@@ -38,15 +36,17 @@ def get_auth_service(
         uow=uow,
         users=UserRepository(uow.session),
         tokens=RefreshTokenRepository(uow.session),
-        hasher=hasher,
         jwt_provider=jwt_provider,
         refresh_ttl_days=settings.refresh_token_expire_days,
+        admin_emails=settings.admin_email_set,
+        # On a public server "first visitor becomes Admin" is a race; ADMIN_EMAILS decides there.
+        open_first_admin=settings.app_env != "production",
     )
 
 
 async def get_current_principal(
     request: Request,
-    token: Annotated[str | None, Depends(oauth2_scheme)],
+    token: Annotated[str | None, Depends(bearer_token)],
     jwt_provider: JwtProviderDep,
     uow: UnitOfWorkDep,
     cache: CacheDep,
@@ -71,6 +71,7 @@ async def get_current_principal(
             data = json.loads(cached.decode("utf-8"))
             if not data.get("is_active", True):
                 raise ForbiddenError("User account is inactive.", code="auth.inactive_user")
+            request.state.user_id = user_id  # whose Google account this request uses
             return AuthenticatedPrincipal(
                 user_id=int(data["user_id"]),
                 username=str(data["username"]),
@@ -89,6 +90,7 @@ async def get_current_principal(
     if not user.is_active:
         raise ForbiddenError("User account is inactive.", code="auth.inactive_user")
 
+    request.state.user_id = user_id
     principal = AuthenticatedPrincipal(
         user_id=user.id,
         username=user.username,

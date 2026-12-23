@@ -47,7 +47,7 @@ SignatureFailureFn = Callable[[str], Awaitable[None]]
 
 
 class WebhookGatewayService(BaseService):
-    """Unified front door for all inbound/outbound SaaS, messaging, and payment webhooks."""
+    """Unified front door for all inbound/outbound SaaS, and messaging webhooks."""
 
     def __init__(
         self,

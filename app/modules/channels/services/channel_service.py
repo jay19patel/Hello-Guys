@@ -501,7 +501,7 @@ class ChannelService(BaseService):
 
         accounts = list(await self._accounts.list(limit=100))
         window_rows = await self._messages.list_window_rows(prev_start)
-        non_comment_rows = await self._messages.list_recent_non_comment_rows(limit=2500)
+        non_comment_rows = await self._messages.list_recent_non_comment_rows()
         directory_rows = await self._contacts.list_directory_with_counts(limit=500)
         recent_rows = await self._messages.list_recent_global(limit=12)
         new_cur = await self._contacts.count_created_between(start, now + timedelta(seconds=1))
@@ -510,8 +510,7 @@ class ChannelService(BaseService):
             start, now + timedelta(seconds=1)
         )
         dm_prev = await self._autorules.count_logs_by_status_between(prev_start, start)
-        pending = list(await self._pending.list(limit=100))
-        pending_count = sum(1 for p in pending if p.status == "pending")
+        pending_count = await self._pending.count_pending()
 
         return assemble_overview_payload(
             days=clean_days,

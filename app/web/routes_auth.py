@@ -1,25 +1,35 @@
 """SSR & HTMX routes for Auth, Hub (/), Core (/core, /core/today), and Workspace Ops."""
 
 import contextlib
+import hmac
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated, Any
+from urllib.parse import urlencode, urlsplit
 
+import structlog
 from fastapi import APIRouter, Form, Request, Response
 from fastapi.responses import RedirectResponse
+from sqlalchemy import func, select
 
 from app.core.cache import safe_bump_namespace_version
 from app.core.dependencies import CacheDep, CipherDep, UnitOfWorkDep
 from app.core.exceptions import AppError
-from app.core.permissions import UserRole
-from app.modules.auth_identity.api.schemas import UserCreate
-from app.modules.auth_identity.dependencies import AuthServiceDep, UserRepositoryDep
+from app.core.rate_limit import RateLimiter
+from app.modules.auth_identity.dependencies import AuthServiceDep
+from app.modules.auth_identity.services.auth_service import GoogleIdentity
+from app.modules.channels.models.channel_models import ChannelAccount
+from app.modules.cms.dependencies import CmsStudioDep
 from app.modules.crm.dependencies import (
+    BillingServiceDep,
+    CalendarSyncDep,
     CrmAnalyticsDep,
     CustomerServiceDep,
-    MeetingServiceDep,
 )
+from app.modules.crm.models.crm_models import Service
 from app.modules.google_workspace.dependencies import GoogleOAuthDep
+from app.modules.google_workspace.exceptions import GoogleOAuthError
+from app.modules.google_workspace.services.oauth_service import GOOGLE_PERMISSIONS, Purpose
 from app.modules.hello_guy_ai.services.ai_mode import build_hub_ai_status
 from app.modules.workspace_ops.dependencies import (
     AuditJobServiceDep,
@@ -28,18 +38,26 @@ from app.modules.workspace_ops.dependencies import (
     NotificationServiceDep,
     PortalServiceDep,
 )
+from app.modules.workspace_ops.services.followup_service import local_tz
 from app.shared.schemas import PageParams
 from app.web.deps import (
     REFRESH_COOKIE,
     WebSession,
     WebSessionDep,
     clear_auth_cookies,
+    external_base_url,
+    is_https,
     redirect_see_other,
     render_page,
+    safe_next,
     set_auth_cookies,
 )
 
+logger = structlog.get_logger(__name__)
 router = APIRouter()
+
+OAUTH_STATE_COOKIE = "hg_oauth_state"
+_web_login_limiter = RateLimiter(scope="auth_login", max_requests=20, window_seconds=60)
 
 
 def enrich_crm_summary(raw: dict[str, Any]) -> dict[str, Any]:
@@ -47,18 +65,17 @@ def enrich_crm_summary(raw: dict[str, Any]) -> dict[str, Any]:
     stages: dict[str, dict[str, Any]] = dict(raw.get("pipeline_by_stage") or {})
     total_opps = sum(int(v.get("count", 0)) for v in stages.values())
     won_rev = Decimal(str((stages.get("won") or {}).get("estimated_value", "0") or "0"))
+    # Open pipeline = deals still in play; won money is shown separately as won revenue.
+    open_stages = {k: v for k, v in stages.items() if k not in ("won", "lost")}
     pipe_val = sum(
-        (
-            Decimal(str(v.get("estimated_value", "0") or "0"))
-            for k, v in stages.items()
-            if k != "lost"
-        ),
+        (Decimal(str(v.get("estimated_value", "0") or "0")) for v in open_stages.values()),
         Decimal("0.00"),
     )
     return {
         **raw,
         "stages": stages,
         "total_opportunities": total_opps,
+        "open_opportunities": sum(int(v.get("count", 0)) for v in open_stages.values()),
         "won_revenue": won_rev,
         "pipeline_value": pipe_val,
     }
@@ -70,11 +87,11 @@ def _build_analytics_visuals(
 ) -> dict[str, Any]:
     stages_map: dict[str, dict[str, Any]] = crm_summary.get("stages", {})
     ordered_stages = [
-        ("new", "New Leads"),
-        ("contacted", "Contacted"),
-        ("qualified", "Qualified"),
-        ("proposal", "Proposal"),
-        ("won", "Won Deals"),
+        ("new", "New"),
+        ("contacted", "In talks"),
+        ("qualified", "Interested"),
+        ("proposal", "Quote sent"),
+        ("won", "Won"),
     ]
     counts = [int((stages_map.get(k) or {}).get("count", 0)) for k, _ in ordered_stages]
     max_count = max([*counts, 1])
@@ -133,64 +150,155 @@ def _build_analytics_visuals(
 
 
 @router.get("/login")
-async def login_page(
-    request: Request,
-    users: UserRepositoryDep,
-    next: str = "/",
+async def login_page(request: Request, oauth: GoogleOAuthDep, next: str = "/") -> Response:
+    return await _render_login(request, oauth, next_url=next)
+
+
+async def _render_login(
+    request: Request, oauth: GoogleOAuthDep, *, next_url: str = "/", error: str = ""
 ) -> Response:
-    user_count = await users.count()
     return render_page(
         request,
         "login.html",
         page_title="Sign In",
-        needs_bootstrap=user_count == 0,
-        next_url=next,
-        error="",
+        google_ready=await oauth.is_configured(),
+        next_url=safe_next(next_url),
+        error=error,
     )
 
 
-@router.post("/login")
-async def login_submit(
+async def start_google_oauth(
     request: Request,
-    auth: AuthServiceDep,
-    users: UserRepositoryDep,
-    username: Annotated[str, Form()],
-    password: Annotated[str, Form()],
-    mode: Annotated[str, Form()] = "login",
-    email: Annotated[str, Form()] = "",
-    full_name: Annotated[str, Form()] = "",
-    next: Annotated[str, Form()] = "/",
+    oauth: GoogleOAuthDep,
+    *,
+    purpose: Purpose = "login",
+    next_url: str = "/",
+    force_consent: bool = True,
 ) -> Response:
-    user_count = await users.count()
+    """Send the browser to Google; every flow returns to the one /auth/google/callback URL."""
+    url, state = await oauth.build_auth_url(
+        redirect_uri=external_base_url(request) + "/auth/google/callback",
+        purpose=purpose,
+        next_url=safe_next(next_url),
+        force_consent=force_consent,
+    )
+    resp = RedirectResponse(url=url, status_code=303)
+    # Ties the sign-in to this browser, so nobody can finish their login in someone else's.
+    resp.set_cookie(
+        OAUTH_STATE_COOKIE,
+        state,
+        httponly=True,
+        secure=is_https(request),
+        samesite="lax",
+        path="/auth/google",
+        max_age=600,
+    )
+    return resp
+
+
+@router.get("/auth/google/login")
+async def google_login_start(
+    request: Request,
+    oauth: GoogleOAuthDep,
+    cache: CacheDep,
+    next: str = "/",
+    consent: bool = False,
+) -> Response:
     try:
-        if mode == "bootstrap" and user_count == 0:
-            await auth.create_user(
-                UserCreate(
-                    username=username,
-                    email=email or f"{username}@helloguys.local",
-                    full_name=full_name or "Workspace Admin",
-                    password=password,
-                    role=UserRole.ADMIN,
+        await _web_login_limiter.enforce(request, cache)
+        return await start_google_oauth(request, oauth, next_url=next, force_consent=consent)
+    except AppError as exc:
+        return await _render_login(request, oauth, next_url=next, error=exc.message)
+
+
+@router.get("/auth/google/callback")
+async def google_login_callback(
+    request: Request,
+    oauth: GoogleOAuthDep,
+    auth: AuthServiceDep,
+    cache: CacheDep,
+    code: str = "",
+    state: str = "",
+) -> Response:
+    error = "Google sign-in was cancelled. Please try again."
+    if code and state:
+        try:
+            await _web_login_limiter.enforce(request, cache)
+            expected = request.cookies.get(OAUTH_STATE_COOKIE, "")
+            if not hmac.compare_digest(expected.encode(), state.encode()):
+                raise GoogleOAuthError("This sign-in link expired. Please try again.")
+            if state.startswith("business."):
+                # Not a login: the Admin-only route finishes it (and re-checks state and purpose).
+                query = urlencode({"code": code, "state": state})
+                return RedirectResponse(f"/web/settings/google/finish?{query}", status_code=303)
+            login = await oauth.finish_login(code=code, state=state)
+            info = login.profile
+            user, first = await auth.resolve_google_user(
+                GoogleIdentity(
+                    sub=str(info.get("sub", "")),
+                    email=str(info.get("email", "")),
+                    email_verified=info.get("email_verified") is True,
+                    name=str(info.get("name", "")),
+                    picture=_google_photo(info.get("picture")),
                 )
             )
-        pair = await auth.authenticate(username=username.strip(), password=password)
-    except AppError as exc:
-        return render_page(
-            request,
-            "login.html",
-            page_title="Sign In",
-            needs_bootstrap=user_count == 0,
-            next_url=next,
-            username=username,
-            email=email,
-            full_name=full_name,
-            error=exc.message,
-        )
+            if not await oauth.save_user_connection(user.id, login):
+                # Known Google account but no saved token here: ask on the consent screen once.
+                return await start_google_oauth(request, oauth, next_url=login.next_url)
+            pair = await auth.start_session(user)
+            target = "/profile" if first and login.next_url == "/" else login.next_url
+            resp = RedirectResponse(url=safe_next(target), status_code=303)
+            set_auth_cookies(resp, pair.access_token, pair.refresh_token, secure=is_https(request))
+            resp.delete_cookie(OAUTH_STATE_COOKIE, path="/auth/google")
+            return resp
+        except AppError as exc:
+            error = exc.message
+        except Exception:
+            logger.exception("google_login_failed")
+            error = "Could not reach Google. Please try again."
+    return await _render_login(request, oauth, error=error)
 
-    target = next if next.startswith("/") else "/"
-    resp = RedirectResponse(url=target, status_code=303)
-    set_auth_cookies(resp, pair.access_token, pair.refresh_token)
-    return resp
+
+def _google_photo(url: Any) -> str:
+    """Only accept Google's own image host, since the URL is rendered on every page."""
+    parts = urlsplit(str(url or ""))
+    ok = parts.scheme == "https" and (parts.hostname or "").endswith(".googleusercontent.com")
+    return str(url)[:500] if ok else ""
+
+
+@router.get("/profile")
+async def profile_page(
+    request: Request, session: WebSessionDep, oauth: GoogleOAuthDep, saved: bool = False
+) -> Response:
+    acct = await oauth.get_status()
+    granted = set(acct.scopes_json or []) if acct.refresh_token_encrypted else set()
+    return render_page(
+        request,
+        "profile.html",
+        session=session,
+        active_module="profile",
+        active_nav="profile",
+        page_title="My Profile",
+        saved=saved,
+        google_connected=bool(acct.refresh_token_encrypted),
+        permissions=[(label, icon, scope in granted) for scope, label, icon in GOOGLE_PERMISSIONS],
+    )
+
+
+@router.post("/web/profile")
+async def web_save_profile(
+    request: Request,
+    session: WebSessionDep,
+    auth: AuthServiceDep,
+    full_name: Annotated[str, Form(min_length=1, max_length=200)],
+    phone: Annotated[str, Form(max_length=32)] = "",
+    job_title: Annotated[str, Form(max_length=120)] = "",
+    about: Annotated[str, Form(max_length=500)] = "",
+) -> Response:
+    await auth.update_profile(
+        session.user.id, full_name=full_name, phone=phone, job_title=job_title, about=about
+    )
+    return redirect_see_other("/profile?saved=1", request=request)
 
 
 @router.post("/logout")
@@ -213,8 +321,10 @@ async def hub_portal_page(
     portal_svc: PortalServiceDep,
     crm_analytics: CrmAnalyticsDep,
     customers_svc: CustomerServiceDep,
-    meetings_svc: MeetingServiceDep,
+    calendar: CalendarSyncDep,
     google_oauth: GoogleOAuthDep,
+    billing: BillingServiceDep,
+    studio: CmsStudioDep,
 ) -> Response:
     """Workspace Hub (Launchpad + AI Mode Switch/Status + Upcoming Schedule + Recent Customers)."""
     modules = await portal_svc.get_overview(session.principal)
@@ -224,7 +334,8 @@ async def hub_portal_page(
     recent_cust = await customers_svc.list_customers(
         query="", params=PageParams(page=1, page_size=4)
     )
-    upcoming_meets = await meetings_svc.list_meetings(params=PageParams(page=1, page_size=4))
+    agenda = await calendar.agenda(session.user.id)
+    today = datetime.now(local_tz()).date()
     ai_status = await build_hub_ai_status(
         uow.session,
         cipher=cipher,
@@ -239,8 +350,27 @@ async def hub_portal_page(
         "pending_approvals": (
             int(wm.get("pending_ai_replies", 0) or 0) if session.ai_enabled else 0
         ),
-        "meetings_today": int(wm.get("meetings_today", 0) or 0),
+        "meetings_today": sum(m.start_at.astimezone(local_tz()).date() == today for m in agenda),
+        "overdue_payments": len(
+            await billing.list_payments(overdue_on=datetime.now(local_tz()).date(), limit=99)
+        ),
     }
+
+    # First-run checklist: disappears once every step is done.
+    site = await studio.get_site_settings()
+    service_count = (await uow.session.execute(select(func.count(Service.id)))).scalar_one()
+    channel_count = (await uow.session.execute(select(func.count(ChannelAccount.id)))).scalar_one()
+    setup_steps = [
+        ("Set your company name", site.brand_name not in ("", "Hello-Guys"), "/website/brand"),
+        ("Add the services you sell", service_count > 0, "/website/solutions"),
+        (
+            "Add your first customer",
+            int(crm_stats.get("total_customers", 0) or 0) > 0,
+            "/sales/customers",
+        ),
+        ("Connect WhatsApp or Instagram", channel_count > 0, "/chats/accounts"),
+        ("Connect Google Calendar", bool(g_acct.refresh_token_encrypted), "/profile"),
+    ]
 
     return render_page(
         request,
@@ -252,9 +382,10 @@ async def hub_portal_page(
         attention=attention,
         ai_status=ai_status,
         google_connected=bool(g_acct.refresh_token_encrypted),
-        crm_count=int(crm_stats.get("total_opportunities", 0) or 0),
+        crm_count=int(crm_stats.get("open_opportunities", 0) or 0),
         recent_customers=recent_cust.items,
-        upcoming_meetings=upcoming_meets.items,
+        upcoming_meetings=agenda[:4],
+        setup_steps=setup_steps,
     )
 
 
@@ -263,7 +394,7 @@ async def _load_core_context(
     session: WebSession,
     portal_svc: PortalServiceDep,
     followups: FollowUpServiceDep,
-    meetings_svc: MeetingServiceDep,
+    calendar: CalendarSyncDep,
     crm_analytics: CrmAnalyticsDep,
     briefs_svc: BriefServiceDep,
     audit_jobs: AuditJobServiceDep,
@@ -277,7 +408,6 @@ async def _load_core_context(
         status="pending",
         params=PageParams(page=1, page_size=8),
     )
-    meetings_page = await meetings_svc.list_meetings(params=PageParams(page=1, page_size=5))
     briefs_page = await briefs_svc.list_briefs(params=PageParams(page=1, page_size=3))
     modules = await portal_svc.get_overview(session.principal)
     crm_stats = enrich_crm_summary(await crm_analytics.get_summary())
@@ -300,7 +430,7 @@ async def _load_core_context(
         "metrics": modules.get("workspace_metrics", {}),
         "fu_stats": fu_stats,
         "followups": fu_page.items,
-        "meetings": meetings_page.items,
+        "meetings": await calendar.agenda(session.user.id, limit=5),
         "featured_brief": featured_brief,
         "crm_stats": crm_stats,
         "job_stats": job_stats,
@@ -309,13 +439,13 @@ async def _load_core_context(
     }
 
 
-@router.get("/core")
+@router.get("/my-day/reports")
 async def core_overview_page(
     request: Request,
     session: WebSessionDep,
     portal_svc: PortalServiceDep,
     followups: FollowUpServiceDep,
-    meetings_svc: MeetingServiceDep,
+    calendar: CalendarSyncDep,
     crm_analytics: CrmAnalyticsDep,
     briefs_svc: BriefServiceDep,
     audit_jobs: AuditJobServiceDep,
@@ -325,7 +455,7 @@ async def core_overview_page(
         session,
         portal_svc,
         followups,
-        meetings_svc,
+        calendar,
         crm_analytics,
         briefs_svc,
         audit_jobs,
@@ -336,32 +466,36 @@ async def core_overview_page(
         session=session,
         active_module="core",
         active_nav="overview",
-        page_title="Overview",
+        page_title="Reports",
         **ctx,
     )
 
 
-@router.get("/core/today")
+@router.get("/my-day/dash")
 async def core_today_page(
     request: Request,
     session: WebSessionDep,
     portal_svc: PortalServiceDep,
     followups: FollowUpServiceDep,
-    meetings_svc: MeetingServiceDep,
+    calendar: CalendarSyncDep,
     crm_analytics: CrmAnalyticsDep,
     briefs_svc: BriefServiceDep,
     audit_jobs: AuditJobServiceDep,
+    billing: BillingServiceDep,
 ) -> Response:
     ctx = await _load_core_context(
         request,
         session,
         portal_svc,
         followups,
-        meetings_svc,
+        calendar,
         crm_analytics,
         briefs_svc,
         audit_jobs,
     )
+    today = datetime.now(local_tz()).date()
+    ctx["overdue_payments"] = await billing.list_payments(overdue_on=today, limit=6)
+    ctx["stalled_deals"] = await billing.list_stalled_deals(idle_days=7, limit=6)
     return render_page(
         request,
         "core_today.html",
@@ -374,7 +508,7 @@ async def core_today_page(
     )
 
 
-@router.get("/follow-ups")
+@router.get("/my-day/follow-ups")
 async def followups_page(
     request: Request,
     session: WebSessionDep,
@@ -423,7 +557,7 @@ async def web_quick_add_followup(
     followups: FollowUpServiceDep,
     cache: CacheDep,
     text: Annotated[str, Form()],
-    return_to: Annotated[str, Form()] = "/follow-ups",
+    return_to: Annotated[str, Form()] = "/my-day/follow-ups",
 ) -> Response:
     await followups.quick_add(text=text, actor=session.principal)
     await safe_bump_namespace_version(cache, "portal")
@@ -440,13 +574,19 @@ async def web_create_followup(
     priority: Annotated[str, Form()] = "normal",
     recurrence: Annotated[str, Form()] = "none",
     note: Annotated[str, Form()] = "",
-    return_to: Annotated[str, Form()] = "/follow-ups",
+    due_at: Annotated[str, Form()] = "",
+    return_to: Annotated[str, Form()] = "/my-day/follow-ups",
 ) -> Response:
+    try:
+        due = datetime.fromisoformat(due_at) if due_at else None  # naive = workspace time
+    except ValueError:
+        due = None
     await followups.create_follow_up(
         title=title,
         note=note,
         priority=priority,
         recurrence=recurrence,
+        due_at=due,
         assigned_to_id=session.principal.user_id,
         created_by_id=session.principal.user_id,
     )
@@ -462,7 +602,7 @@ async def web_followup_action(
     followups: FollowUpServiceDep,
     cache: CacheDep,
     action: str = "done",
-    return_to: str = "/follow-ups",
+    return_to: str = "/my-day/follow-ups",
 ) -> Response:
     await followups.apply_action(
         followup_id=followup_id, action=action, actor=session.principal, snooze_minutes=60
@@ -478,14 +618,14 @@ async def web_delete_followup(
     session: WebSessionDep,
     followups: FollowUpServiceDep,
     cache: CacheDep,
-    return_to: str = "/follow-ups",
+    return_to: str = "/my-day/follow-ups",
 ) -> Response:
     await followups.delete_follow_up(followup_id, actor=session.principal)
     await safe_bump_namespace_version(cache, "portal")
     return redirect_see_other(return_to, request=request)
 
 
-@router.get("/notifications")
+@router.get("/my-day/notifications")
 async def notifications_page(
     request: Request,
     session: WebSessionDep,
@@ -526,7 +666,7 @@ async def web_mark_all_read(
     session: WebSessionDep,
     notifications: NotificationServiceDep,
     cache: CacheDep,
-    return_to: str = "/notifications",
+    return_to: str = "/my-day/notifications",
 ) -> Response:
     await notifications.mark_read(session.principal.user_id, ids=None)
     await safe_bump_namespace_version(cache, "portal")
@@ -540,7 +680,7 @@ async def web_mark_one_read(
     session: WebSessionDep,
     notifications: NotificationServiceDep,
     cache: CacheDep,
-    return_to: str = "/notifications",
+    return_to: str = "/my-day/notifications",
 ) -> Response:
     await notifications.mark_read(session.principal.user_id, ids=[notif_id])
     await safe_bump_namespace_version(cache, "portal")

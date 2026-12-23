@@ -2,15 +2,11 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request, status
-from fastapi.security import OAuth2PasswordRequestForm
+from fastapi import APIRouter, Query, Request, status
 
-from app.core.dependencies import CacheDep, JwtProviderDep, UnitOfWorkDep
-from app.core.permissions import RoleGuard, UserRole
+from app.core.dependencies import CacheDep
 from app.core.rate_limit import RateLimiter
-from app.core.security import oauth2_scheme
 from app.modules.auth_identity.api.schemas import (
-    LoginRequest,
     RefreshRequest,
     TokenPairRead,
     UserCreate,
@@ -22,40 +18,20 @@ from app.modules.auth_identity.dependencies import (
     AuthServiceDep,
     CurrentPrincipalDep,
     UserRepositoryDep,
-    get_current_principal,
 )
 from app.modules.workspace_ops.dependencies import AuditJobServiceDep
 from app.shared.schemas import AckResponse, Page, PageParams
 
 router = APIRouter(tags=["Auth & Users"])
 
-_auth_limiter = RateLimiter(scope="auth_login", max_requests=20, window_seconds=60)
-
-
-@router.post("/auth/token", response_model=TokenPairRead, summary="Login with OAuth2 form")
-async def login_form(
-    request: Request,
-    form: Annotated[OAuth2PasswordRequestForm, Depends()],
-    auth: AuthServiceDep,
-    cache: CacheDep,
-) -> TokenPairRead:
-    await _auth_limiter.enforce(request, cache)
-    return await auth.authenticate(username=form.username, password=form.password)
-
-
-@router.post("/auth/login", response_model=TokenPairRead, summary="Login with JSON payload")
-async def login_json(
-    request: Request,
-    payload: LoginRequest,
-    auth: AuthServiceDep,
-    cache: CacheDep,
-) -> TokenPairRead:
-    await _auth_limiter.enforce(request, cache)
-    return await auth.authenticate(username=payload.username, password=payload.password)
+_refresh_limiter = RateLimiter(scope="auth_refresh", max_requests=60, window_seconds=60)
 
 
 @router.post("/auth/refresh", response_model=TokenPairRead, summary="Rotate refresh token")
-async def refresh_token(payload: RefreshRequest, auth: AuthServiceDep) -> TokenPairRead:
+async def refresh_token(
+    request: Request, payload: RefreshRequest, auth: AuthServiceDep, cache: CacheDep
+) -> TokenPairRead:
+    await _refresh_limiter.enforce(request, cache)
     return await auth.refresh(payload.refresh_token)
 
 
@@ -63,34 +39,6 @@ async def refresh_token(payload: RefreshRequest, auth: AuthServiceDep) -> TokenP
 async def logout(payload: RefreshRequest, auth: AuthServiceDep) -> AckResponse:
     await auth.logout(payload.refresh_token)
     return AckResponse(message="Logged out successfully.")
-
-
-@router.post(
-    "/auth/register",
-    response_model=UserRead,
-    status_code=status.HTTP_201_CREATED,
-    summary="Create team account (open for first Admin bootstrap, Admin-only afterwards)",
-)
-async def register_user(
-    request: Request,
-    payload: UserCreate,
-    auth: AuthServiceDep,
-    users_repo: UserRepositoryDep,
-    uow: UnitOfWorkDep,
-    jwt_provider: JwtProviderDep,
-    cache: CacheDep,
-    token: Annotated[str | None, Depends(oauth2_scheme)],
-) -> UserRead:
-    """Allow bootstrapping the very first user as Admin; enforce Admin thereafter."""
-    existing_count = await users_repo.count()
-    if existing_count > 0:
-        principal = await get_current_principal(
-            request=request, token=token, jwt_provider=jwt_provider, uow=uow, cache=cache
-        )
-        RoleGuard(UserRole.ADMIN).verify(principal)
-    else:
-        payload = payload.model_copy(update={"role": UserRole.ADMIN})
-    return UserRead.model_validate(await auth.create_user(payload))
 
 
 @router.get("/auth/me", response_model=UserRead, summary="Get current authenticated user")
@@ -123,7 +71,7 @@ async def list_users(
     "/users",
     response_model=UserRead,
     status_code=status.HTTP_201_CREATED,
-    summary="Admin creates user",
+    summary="Admin invites a user by Google email",
 )
 async def admin_create_user(
     payload: UserCreate,
@@ -135,7 +83,7 @@ async def admin_create_user(
     await audit.log_action(
         actor_id=admin.user_id,
         app="core",
-        action="user_created",
+        action="user_invited",
         target_label=f"{created.username} ({created.role})",
         target_url="/settings",
     )
@@ -153,11 +101,11 @@ async def admin_update_user(
 ) -> UserRead:
     updated = await auth.update_user(user_id, payload, actor_id=admin.user_id)
     await cache.delete(f"auth:principal:{user_id}")
-    changed = sorted(k for k in payload.model_dump(exclude_unset=True) if k != "password")
+    changed = sorted(k for k in payload.model_dump(exclude_unset=True))
     await audit.log_action(
         actor_id=admin.user_id,
         app="core",
-        action="password_reset" if payload.password else "user_updated",
+        action="user_updated",
         target_label=f"{updated.username} ({updated.role}, active={updated.is_active})",
         target_url="/settings",
         metadata={"fields": changed},

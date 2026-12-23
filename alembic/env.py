@@ -11,7 +11,6 @@ from app.core.database import Base, create_sqlite_engine
 from app.modules.auth_identity import models as _auth_models  # noqa: F401
 from app.modules.channels import models as _channel_models  # noqa: F401
 from app.modules.cms import models as _cms_models  # noqa: F401
-from app.modules.creative_studio import models as _studio_models  # noqa: F401
 from app.modules.crm import models as _crm_models  # noqa: F401
 from app.modules.google_workspace import models as _google_models  # noqa: F401
 from app.modules.hello_guy_ai import models as _ai_models  # noqa: F401

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="min-w-0">
+  <h1 class="cred-hero-title">Google Dashboard</h1>
+  <p class="cred-body-copy text-muted mt-2">Your next meetings, latest mail and recent files. Only you see your mail and files.</p>
+</div>
+
+{% include "_calendar_sync.html" %}
+
+<div class="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
+  <div class="card p-6 min-w-0 space-y-3 xl:col-span-2">
+    <div class="flex items-center justify-between gap-2"><h2 class="cred-card-title text-[color:var(--text-hero)]">Next Meetings</h2><a href="/google/meetings" hx-boost="true" class="btn btn-ghost btn-sm">All meetings</a></div>
+    <div class="cred-list">{% for m in meetings %}{% include "_meeting_row.html" %}{% else %}<div class="py-6 text-center text-[13px] text-muted">Nothing coming up.</div>{% endfor %}</div>
+  </div>
+  <div class="card p-6 min-w-0 space-y-3">
+    <div class="flex items-center justify-between gap-2"><h2 class="cred-card-title text-[color:var(--text-hero)]">Latest Mail</h2><a href="/google/mail" hx-boost="true" class="btn btn-ghost btn-sm">Open mail</a></div>
+    <div class="cred-list">{% for m in emails %}{% include "_mail_row.html" %}{% else %}<div class="py-6 text-center text-[13px] text-muted">{{ mail_error or 'No mail to show.' }}</div>{% endfor %}</div>
+  </div>
+  <div class="card p-6 min-w-0 space-y-3">
+    <div class="flex items-center justify-between gap-2"><h2 class="cred-card-title text-[color:var(--text-hero)]">Recent Files</h2><a href="/google/files" hx-boost="true" class="btn btn-ghost btn-sm">All files</a></div>
+    <div class="cred-list">{% for f in files %}{% include "_file_row.html" %}{% else %}<div class="py-6 text-center text-[13px] text-muted">{{ files_error or 'No files to show.' }}</div>{% endfor %}</div>
+  </div>
+</div>
+{% endblock %}

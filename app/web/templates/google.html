@@ -1,68 +1,82 @@
 {% extends "base.html" %}
 {% block content %}
+{% set reconnect = '/auth/google/login?consent=true&next=/google/' ~ tab %}
 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
   <div class="min-w-0">
-    <div class="cred-meta mb-1.5">Google Workspace · Drive, Sheets &amp; Meet</div>
-    <h1 class="cred-hero-title">Google Workspace</h1>
-    <p class="cred-body-copy text-muted mt-2">Live Google Calendar / Meet events, Sheets automation, and Drive file indexing.</p>
+    <h1 class="cred-hero-title">{{ 'Mail' if tab == 'mail' else 'Drive & Sheets' }}</h1>
+    <p class="cred-body-copy text-muted mt-2">{{ 'Your own Gmail inbox. Nobody else on the team can see it.' if tab == 'mail' else 'Your latest Google files. Open one to edit it in Google.' }}</p>
   </div>
-  <div class="flex items-center gap-2.5 shrink-0">
-    <span class="cred-chip {% if gstatus.is_connected %}cred-chip--success{% else %}cred-chip--danger{% endif %} cred-proper">{{ 'Connected: ' ~ (gstatus.email or 'Active') if gstatus.is_connected else 'Not Connected' }}</span>
-    {% if session.is_admin %}<a href="/settings" hx-boost="true" class="btn btn-ghost btn-sm">OAuth Settings ↗</a>{% endif %}
-  </div>
+  {% if connected %}<a href="/profile" hx-boost="true" class="cred-chip cred-chip--success cred-proper shrink-0">{{ email or 'Connected' }}</a>
+  {% else %}<a href="{{ reconnect }}" class="btn btn-primary btn-sm shrink-0">Connect Google</a>{% endif %}
 </div>
 
+{% if tab == 'mail' %}
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-  <!-- Create Meeting (White Focus Card) + Create Sheet (Dark Card) -->
-  <div class="lg:col-span-5 stack min-w-0">
-    <div class="cred-hero-card p-6 sm:p-7 min-w-0 space-y-4">
-      <div>
-        <div class="cred-meta">calendar &amp; meet</div>
-        <h2 class="cred-card-title text-[color:var(--text-dark)]">Book Google Meet Event</h2>
-      </div>
-      <form hx-post="/web/google/meetings" hx-target="#app-main" class="space-y-3">
-        <input type="text" name="title" required placeholder="Sync Meeting Title *" class="hg-input cred-proper" />
-        <input type="datetime-local" name="start_at" required class="hg-input" />
-        <input type="datetime-local" name="end_at" required class="hg-input" />
-        <input type="text" name="attendees" placeholder="Attendee emails (comma separated)" class="hg-input cred-proper" />
-        <button type="submit" class="btn btn-primary w-full justify-center">Create Calendar Event</button>
-      </form>
-    </div>
-
-    <div class="card p-6 min-w-0 space-y-4">
-      <div>
-        <div class="cred-meta">spreadsheet</div>
-        <h2 class="cred-card-title text-[color:var(--text-hero)]">Create Google Sheet</h2>
-      </div>
-      <form hx-post="/web/google/sheets" hx-target="#app-main" class="space-y-3">
-        <input type="text" name="title" required placeholder="Spreadsheet Title *" class="hg-input cred-proper" />
-        <input type="text" name="headers" placeholder="Headers (Name, Email, Deal Stage)" class="hg-input cred-proper" />
-        <button type="submit" class="btn btn-ghost w-full justify-center">Create Sheet</button>
-      </form>
-    </div>
-  </div>
-
-  <!-- Indexed Drive Files -->
-  <div class="lg:col-span-7 card p-6 min-w-0 space-y-4">
-    <div>
-      <div class="cred-meta">drive index</div>
-      <h2 class="cred-card-title text-[color:var(--text-hero)]">Indexed Drive Files ({{ files|length }})</h2>
-    </div>
+  <div class="{{ 'lg:col-span-8' if session.is_staff else 'lg:col-span-12' }} card p-6 min-w-0 space-y-4">
+    <form hx-get="/google/{{ tab }}" class="flex items-center gap-2 m-0">
+      <input type="search" name="q" value="{{ q }}" aria-label="Search mail" placeholder="Search mail, e.g. from:client invoice" class="hg-input flex-1 min-w-0" />
+      <button type="submit" class="btn btn-ghost btn-sm">Search</button>
+    </form>
+    {% if state != 'ok' %}
+    <div class="py-6 text-[13px] text-muted">{{ message }} <a href="{{ reconnect }}" class="text-[color:var(--text-hero)] underline">Reconnect Google</a></div>
+    {% else %}
     <div class="cred-list">
-      {% for f in files %}
-      <div class="cred-list-row">
-        <div class="min-w-0 flex-1">
-          <div class="text-[14px] font-semibold text-ink truncate cred-proper">{{ f.name or f.title }}</div>
-          <div class="cred-caption font-mono truncate cred-proper">{{ f.mime_type or 'file' }} · {{ f.external_id or '' }}</div>
-        </div>
-        {% if f.web_view_link %}
-        <a href="{{ f.web_view_link }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm shrink-0">Open ↗</a>
-        {% endif %}
-      </div>
+      {% for m in emails %}
+      {% include "_mail_row.html" %}
       {% else %}
-      <div class="py-8 text-center text-[13px] text-muted cred-lower">No Drive files indexed yet. Connect Google OAuth in Settings to sync files.</div>
+      <div class="py-6 text-center text-[13px] text-muted">{{ 'No emails match this search.' if q else 'Inbox is empty.' }}</div>
       {% endfor %}
     </div>
+    {% endif %}
   </div>
+
+  {% if session.is_staff %}
+  <div class="lg:col-span-4 card p-6 min-w-0 space-y-4">
+    <h2 class="cred-card-title text-[color:var(--text-hero)]">Send Email</h2>
+    <form hx-post="/web/google/email" hx-target="#app-main" class="space-y-3">
+      <input type="text" name="to" required aria-label="To" placeholder="To (comma separated)" class="hg-input" />
+      <input type="text" name="subject" required aria-label="Subject" placeholder="Subject" class="hg-input" />
+      <textarea name="body" rows="7" required aria-label="Message" placeholder="Message" class="hg-textarea"></textarea>
+      <button type="submit" class="btn btn-primary w-full justify-center" {% if not connected %}disabled{% endif %}>Send</button>
+    </form>
+  </div>
+  {% endif %}
 </div>
+
+{% else %}
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+  <div class="{{ 'lg:col-span-8' if session.is_staff else 'lg:col-span-12' }} card p-6 min-w-0 space-y-4">
+    <form hx-get="/google/{{ tab }}" class="flex flex-wrap items-center gap-2 m-0">
+      <input type="search" name="q" value="{{ q }}" aria-label="Search files" placeholder="Search by file name" class="hg-input flex-1 min-w-[180px]" />
+      <select name="kind" aria-label="File type" class="hg-select w-auto">{% for k, lbl in [('', 'All files'), ('sheet', 'Sheets'), ('doc', 'Docs'), ('slides', 'Slides'), ('pdf', 'PDFs')] %}<option value="{{ k }}" {% if kind == k %}selected{% endif %}>{{ lbl }}</option>{% endfor %}</select>
+      <button type="submit" class="btn btn-ghost btn-sm">Search</button>
+    </form>
+    {% if connected and not can_list %}
+    <div class="card-raised rounded-2xl p-4 text-[13px] text-ink">Only files made by this app are shown. <a href="{{ reconnect }}" class="text-[color:var(--text-hero)] underline">Allow "see file names"</a> to list all your Drive files and Sheets.</div>
+    {% endif %}
+    {% if state != 'ok' %}
+    <div class="py-6 text-[13px] text-muted">{{ message }} <a href="{{ reconnect }}" class="text-[color:var(--text-hero)] underline">Reconnect Google</a></div>
+    {% else %}
+    <div class="cred-list">
+      {% for f in files %}
+      {% include "_file_row.html" %}
+      {% else %}
+      <div class="py-8 text-center text-[13px] text-muted">{{ 'No files match.' if q or kind else 'No files yet.' }}</div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+
+  {% if session.is_staff %}
+  <div class="lg:col-span-4 card p-6 min-w-0 space-y-4">
+    <h2 class="cred-card-title text-[color:var(--text-hero)]">New Google Sheet</h2>
+    <form hx-post="/web/google/sheets" hx-target="#app-main" class="space-y-3">
+      <input type="text" name="title" required aria-label="Sheet name" placeholder="Sheet name" class="hg-input" />
+      <input type="text" name="headers" aria-label="Columns" placeholder="Columns, e.g. Name, Email, Stage" class="hg-input" />
+      <button type="submit" class="btn btn-primary w-full justify-center" {% if not connected %}disabled{% endif %}>Create Sheet</button>
+    </form>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
 {% endblock %}

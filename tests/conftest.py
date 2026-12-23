@@ -16,7 +16,7 @@ from app.core.database import Base, create_session_factory, create_sqlite_engine
 from app.core.events import InProcessEventBus
 from app.core.http_client import ExternalHttpClient
 from app.core.realtime import RealtimeHub
-from app.core.security import CipherService, HybridArgon2Hasher, PyJWTProvider
+from app.core.security import CipherService, PyJWTProvider
 from app.core.storage import LocalStorageAdapter
 from app.core.unit_of_work import SQLAlchemyUnitOfWork
 from app.main import create_app, wire_event_subscribers
@@ -40,6 +40,9 @@ def test_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AppSetting
             "media_root": media_dir,
             "jwt_secret_key": "test-jwt-secret-key-at-least-32-bytes-long",
             "field_encryption_key": "",
+            "google_client_id": "",
+            "google_client_secret": "",
+            "admin_emails": "",
         }
     )
 
@@ -91,7 +94,6 @@ async def test_app(
         algorithm=test_settings.jwt_algorithm,
         access_ttl_minutes=test_settings.access_token_expire_minutes,
     )
-    app.state.password_hasher = HybridArgon2Hasher()
     app.state.ports = PortRegistry()
     wire_event_subscribers(app)
     _ = SQLAlchemyUnitOfWork

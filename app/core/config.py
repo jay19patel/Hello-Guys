@@ -25,6 +25,8 @@ class AppSettings(BaseSettings):
     debug: bool = False
     api_v1_prefix: str = "/api/v1"
     timezone: str = "Asia/Kolkata"
+    # Dashboard totals are reported in this currency; other-currency deals are counted apart.
+    base_currency: str = "INR"
 
     # SQLite-only async database configuration
     database_url: str = "sqlite+aiosqlite:///./data/app.db"
@@ -40,6 +42,12 @@ class AppSettings(BaseSettings):
     access_token_expire_minutes: int = Field(default=30, ge=1)
     refresh_token_expire_days: int = Field(default=14, ge=1)
     field_encryption_key: str = ""
+
+    # Sign-in is Google-only. The client pair comes from Google Cloud Console.
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    # Comma-separated Google emails that may always sign in, as Admin (first setup, recovery).
+    admin_emails: str = ""
 
     # HTTP / CORS / Storage
     cors_origins: list[str] = Field(
@@ -61,13 +69,9 @@ class AppSettings(BaseSettings):
     hg_tts_hindi_voice: str = "hi-IN-SwaraNeural"
     hg_tts_gujarati_voice: str = "gu-IN-DhwaniNeural"
 
-    # Creative Studio & Research
-    youtube_api_key: str = ""
+    # Voice cloning bridge & local Whisper fallback (voice calls)
     studio_chatterbox_url: str = ""
     studio_whisper_model: str = "small"
-    studio_remotion_dir: str = ""
-    studio_hyperframes_dir: str = ""
-    hyperframes_browser_path: str = ""
 
     # Observability
     log_level: str = "INFO"
@@ -85,7 +89,8 @@ class AppSettings(BaseSettings):
     @model_validator(mode="after")
     def _validate_production_secrets(self) -> "AppSettings":
         if self.app_env == "production":
-            if "dev-insecure" in self.jwt_secret_key or len(self.jwt_secret_key) < 32:
+            weak_markers = ("dev-insecure", "change-me")
+            if any(m in self.jwt_secret_key for m in weak_markers) or len(self.jwt_secret_key) < 32:
                 raise ValueError("Production requires a strong >=32 char JWT_SECRET_KEY.")
             if not self.field_encryption_key:
                 raise ValueError("Production requires FIELD_ENCRYPTION_KEY.")
@@ -95,6 +100,10 @@ class AppSettings(BaseSettings):
             digest = hashlib.sha256(f"fernet:{self.jwt_secret_key}".encode()).digest()
             self.field_encryption_key = base64.urlsafe_b64encode(digest).decode("ascii")
         return self
+
+    @property
+    def admin_email_set(self) -> frozenset[str]:
+        return frozenset(e.strip().lower() for e in self.admin_emails.split(",") if e.strip())
 
     def ensure_sqlite_parent_dir(self) -> None:
         """Create the parent directory for file-backed SQLite databases if missing."""

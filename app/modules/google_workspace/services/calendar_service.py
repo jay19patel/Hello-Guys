@@ -35,6 +35,16 @@ class CalendarSyncPort(Protocol):
     ) -> CalendarMeetingResult: ...
 
 
+def meeting_link(event: dict[str, Any]) -> str:
+    """Google Meet (or other video call) link of a Calendar event."""
+    if event.get("hangoutLink"):
+        return str(event["hangoutLink"])
+    for ep in event.get("conferenceData", {}).get("entryPoints", []):
+        if ep.get("entryPointType") == "video" and ep.get("uri"):
+            return str(ep["uri"])
+    return ""
+
+
 class GoogleCalendarService:
     """Async Google Calendar v3 service with automatic Google Meet link generation."""
 
@@ -89,19 +99,37 @@ class GoogleCalendarService:
             json=payload,
         )
         data = resp.json()
-        meet_url = data.get("hangoutLink") or ""
-        if not meet_url:
-            entry_points = data.get("conferenceData", {}).get("entryPoints", [])
-            for ep in entry_points:
-                if ep.get("entryPointType") == "video" and ep.get("uri"):
-                    meet_url = ep["uri"]
-                    break
-
         return CalendarMeetingResult(
             google_event_id=data["id"],
             google_event_url=data.get("htmlLink", ""),
-            meet_url=meet_url,
+            meet_url=meeting_link(data),
         )
+
+    async def list_window(self, *, start: datetime, end: datetime) -> list[dict[str, Any]]:
+        """Every event between two times, cancelled ones included, repeats expanded."""
+        token, acct = await self._oauth.get_access_token()
+        params = {
+            "timeMin": start.isoformat(),
+            "timeMax": end.isoformat(),
+            "singleEvents": "true",
+            "showDeleted": "true",
+            "maxResults": "250",
+        }
+        events: list[dict[str, Any]] = []
+        # shortcut: at most 2,500 events per window, raise the page count for busier calendars.
+        for _ in range(10):
+            resp = await self._http.request(
+                "GET",
+                f"{self._BASE_URL}/calendars/{acct.calendar_id or 'primary'}/events",
+                headers={"Authorization": f"Bearer {token}"},
+                params=params,
+            )
+            data = resp.json()
+            events += data.get("items", [])
+            if not data.get("nextPageToken"):
+                break
+            params["pageToken"] = data["nextPageToken"]
+        return events
 
     async def list_upcoming_events(self, *, max_results: int = 10) -> list[dict[str, Any]]:
         """List upcoming calendar events starting from now."""

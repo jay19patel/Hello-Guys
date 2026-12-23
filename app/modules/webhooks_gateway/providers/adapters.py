@@ -1,4 +1,4 @@
-"""Pluggable WebhookProviderAdapter interface and Meta/Telegram/Payment adapters (OCP)."""
+"""Pluggable WebhookProviderAdapter interface and Meta/Telegram adapters (OCP)."""
 
 import hashlib
 import hmac
@@ -14,7 +14,7 @@ class NormalizedWebhookEvent:
     """Provider-agnostic internal event produced by any WebhookProviderAdapter."""
 
     provider: str
-    event_kind: str  # channel.message | channel.comment | payment.succeeded | custom
+    event_kind: str  # channel.message | channel.comment | custom
     platform: str
     external_account_id: str
     external_user_id: str
@@ -252,54 +252,10 @@ class TelegramWebhookAdapter:
         ]
 
 
-class PaymentWebhookAdapter:
-    """Extensible payment gateway webhook adapter (Razorpay / Stripe style HMAC)."""
-
-    provider_slug = "payment"
-
-    def verify_challenge(
-        self, query_params: Mapping[str, str], expected_verify_token: str
-    ) -> str | None:
-        return None
-
-    def verify_signature(self, headers: Mapping[str, str], raw_body: bytes, secret: str) -> bool:
-        if not secret:
-            return True
-        sig = (
-            headers.get("x-razorpay-signature")
-            or headers.get("x-webhook-signature")
-            or headers.get("X-Webhook-Signature")
-        )
-        if not sig:
-            return False
-        expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
-        return hmac.compare_digest(expected, sig.strip())
-
-    def extract_idempotency_key(self, raw_body: bytes, payload: dict[str, Any]) -> str:
-        evt_id = payload.get("id") or payload.get("event_id")
-        return f"pay:{evt_id}" if evt_id else hashlib.sha256(raw_body).hexdigest()
-
-    def normalize(
-        self, payload: dict[str, Any], *, account_ref: str = ""
-    ) -> list[NormalizedWebhookEvent]:
-        return [
-            NormalizedWebhookEvent(
-                provider="payment",
-                event_kind=str(payload.get("event", "payment.succeeded")),
-                platform="payment",
-                external_account_id=account_ref,
-                external_user_id="",
-                external_event_id=str(payload.get("id", "")),
-                raw_payload=payload,
-            )
-        ]
-
-
 def default_webhook_adapters() -> dict[str, WebhookProviderAdapter]:
     """Instantiate built-in webhook vendor adapters."""
     adapters: tuple[WebhookProviderAdapter, ...] = (
         MetaWebhookAdapter(),
         TelegramWebhookAdapter(),
-        PaymentWebhookAdapter(),
     )
     return {a.provider_slug: a for a in adapters}

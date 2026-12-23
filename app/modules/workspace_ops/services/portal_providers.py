@@ -71,7 +71,7 @@ class WorkspaceSearchProvider:
                         entity_id=str(fu.id),
                         title=fu.title,
                         subtitle=f"Follow-up · {fu.status} · {fu.priority}",
-                        url="/follow-ups",
+                        url="/my-day/follow-ups",
                     )
                 )
 
@@ -100,8 +100,8 @@ class WorkspaceSearchProvider:
                         entity_type="customer",
                         entity_id=str(cust.id),
                         title=cust.name,
-                        subtitle=cust.company or cust.email or "CRM Customer",
-                        url="/crm",
+                        subtitle=cust.company or cust.phone or cust.email or "Customer",
+                        url=f"/sales/customers/{cust.id}",
                     )
                 )
 
@@ -126,8 +126,8 @@ class WorkspaceSearchProvider:
                         entity_type="opportunity",
                         entity_id=str(opp.id),
                         title=opp.title,
-                        subtitle=f"{opp.reference} · {opp.status}",
-                        url="/crm",
+                        subtitle=f"Deal · {opp.reference} · {opp.status}",
+                        url=f"/sales/deals/{opp.id}",
                     )
                 )
 
@@ -151,7 +151,7 @@ class WorkspaceSearchProvider:
                         entity_id=str(proj.id),
                         title=proj.name,
                         subtitle=f"Project · {proj.status}",
-                        url="/pms",
+                        url=f"/projects/{proj.id}/overview",
                     )
                 )
 
@@ -178,7 +178,7 @@ class WorkspaceSearchProvider:
                         entity_id=str(task.id),
                         title=task.title,
                         subtitle=f"Task · {task.status} · {task.priority}",
-                        url="/pms",
+                        url="/projects/dash",
                     )
                 )
 
@@ -202,7 +202,7 @@ class WorkspaceSearchProvider:
                         entity_id=str(sol.id),
                         title=sol.title,
                         subtitle="CMS Solution",
-                        url="/cms",
+                        url="/website/dash",
                     )
                 )
 
@@ -226,7 +226,7 @@ class WorkspaceSearchProvider:
                         entity_id=str(post.id),
                         title=post.title,
                         subtitle=f"Blog · {post.views_count} views",
-                        url="/cms",
+                        url="/website/dash",
                     )
                 )
 
@@ -250,7 +250,7 @@ class WorkspaceSearchProvider:
                         entity_id=str(brief.id),
                         title=brief.title,
                         subtitle=f"Brief · {brief.status}",
-                        url="/ops",
+                        url="/settings/jobs",
                     )
                 )
 

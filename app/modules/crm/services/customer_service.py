@@ -126,7 +126,9 @@ class CustomerService(BaseService):
             Activity(
                 customer_id=customer.id,
                 kind="system",
-                body=f"Customer '{customer.name}' created via {source}.",
+                body=(
+                    "Customer added." if source == "manual" else f"Customer added from {source}."
+                ),
                 created_by_id=owner_id,
             )
         )

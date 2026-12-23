@@ -5,17 +5,17 @@
   <div class="min-w-0">
     <div class="cred-meta mb-2">
       {% if ai_enabled %}
-      Hello Guy AI · Workspace Hub
+      Workspace Hub · AI on
       {% else %}
-      Hello Guy AI · Manual Mode
+      Workspace Hub · AI off
       {% endif %}
     </div>
     <h1 class="cred-hero-title">Good to see you, <span class="cred-proper">{{ session.user.full_name or session.user.username }}</span></h1>
     <p class="cred-body-copy text-muted mt-3">
       {% if ai_enabled %}
-      Unified SaaS launchpad across Core Ops, CRM, Projects, CMS, Multi-Agent AI Chat, and Creative Studio.
+      Your deals, follow-ups, chats and meetings for today, in one place.
       {% else %}
-      Unified manual launchpad across Core Ops, CRM, Projects, CMS, Inbox, Channels, and Google Workspace.
+      Your deals, follow-ups, chats and meetings for today, in one place.
       {% endif %}
     </p>
   </div>
@@ -31,23 +31,43 @@
         </button>
       </form>
       {% else %}
-      <span class="cred-chip cred-chip--neutral cred-proper">AI_MODE={{ ai_status.mode_locked|upper }}</span>
+      
       {% endif %}
     {% else %}
       <span class="cred-chip {% if ai_enabled %}cred-chip--success{% else %}cred-chip--neutral{% endif %}">{{ ai_status.mode_label }}</span>
     {% endif %}
 
     {% if ai_enabled %}
-    <a href="/ai/analytics" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-chart-line"></i> AI Telemetry</a>
+    <a href="/ai/dash" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-chart-line"></i> AI Analytics</a>
     {% else %}
-    <a href="/inbox" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-inbox"></i> Unified Inbox</a>
-    {% if session.is_admin %}<a href="/settings" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-sliders"></i> Settings</a>{% endif %}
+    <a href="/chats/inbox" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-inbox"></i> Inbox</a>
+    {% if session.is_admin %}<a href="/settings/dash" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-sliders"></i> Settings</a>{% endif %}
     {% endif %}
   </div>
 </div>
 
+{% set setup_done = setup_steps|selectattr(1)|list|length %}
+{% if session.is_admin and setup_done < setup_steps|length %}
+<div class="card p-6 space-y-3">
+  <div class="flex items-center justify-between gap-2">
+    <div>
+      <div class="cred-meta">getting started · {{ setup_done }} of {{ setup_steps|length }} done</div>
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Set up your workspace</h2>
+    </div>
+  </div>
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+    {% for label, done, href in setup_steps %}
+    <a href="{{ href }}" hx-boost="true" class="card-raised rounded-2xl p-3.5 flex items-center gap-2.5 {% if done %}opacity-60{% else %}hover:bg-subtle{% endif %}">
+      <i class="{% if done %}fa-solid fa-circle-check text-[color:var(--accent)]{% else %}fa-regular fa-circle text-muted{% endif %}"></i>
+      <span class="text-[13px] {% if done %}line-through text-muted{% else %}text-ink font-medium{% endif %}">{{ label }}</span>
+    </a>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
 <!-- Needs Attention Alert Card (Urgency First on White Surface) -->
-{% if attention.overdue_followups or attention.today_followups or attention.waiting_chats or attention.meetings_today %}
+{% if attention.overdue_followups or attention.today_followups or attention.waiting_chats or attention.meetings_today or attention.overdue_payments %}
 <div x-data="{ dismissed: false }" x-show="!dismissed" x-transition class="cred-alert-stack">
   <div class="cred-alert-card flex items-start sm:items-center justify-between gap-4">
     <div class="flex items-start sm:items-center gap-4 min-w-0 flex-1">
@@ -55,14 +75,15 @@
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-2">
           <h2 class="text-[16px] font-semibold text-[color:var(--text-dark)]">Needs Attention</h2>
-          {% if attention.overdue_followups %}<a href="/follow-ups?status=pending" hx-boost="true" class="cred-chip cred-chip--danger">{{ attention.overdue_followups }} Overdue</a>{% endif %}
-          {% if attention.today_followups %}<a href="/follow-ups?status=pending" hx-boost="true" class="cred-chip cred-chip--neutral">{{ attention.today_followups }} Due Today</a>{% endif %}
-          {% if attention.waiting_chats %}<a href="/inbox" hx-boost="true" class="cred-chip cred-chip--neutral">{{ attention.waiting_chats }} Waiting Chats</a>{% endif %}
-          {% if attention.meetings_today %}<a href="/crm?tab=meetings" hx-boost="true" class="cred-chip cred-chip--success">{{ attention.meetings_today }} Meetings Today</a>{% endif %}
+          {% if attention.overdue_followups %}<a href="/my-day/follow-ups?status=pending" hx-boost="true" class="cred-chip cred-chip--danger">{{ attention.overdue_followups }} Overdue</a>{% endif %}
+          {% if attention.today_followups %}<a href="/my-day/follow-ups?status=pending" hx-boost="true" class="cred-chip cred-chip--neutral">{{ attention.today_followups }} Due Today</a>{% endif %}
+          {% if attention.waiting_chats %}<a href="/chats/inbox" hx-boost="true" class="cred-chip cred-chip--neutral">{{ attention.waiting_chats }} Waiting Chats</a>{% endif %}
+          {% if attention.overdue_payments %}<a href="/sales/payments" hx-boost="true" class="cred-chip cred-chip--danger">{{ attention.overdue_payments }} Overdue Payment{{ '' if attention.overdue_payments == 1 else 's' }}</a>{% endif %}
+          {% if attention.meetings_today %}<a href="/google/meetings" hx-boost="true" class="cred-chip cred-chip--success">{{ attention.meetings_today }} Meetings Today</a>{% endif %}
         </div>
         <p class="text-[13px] text-[color:var(--text-dark-2)] mt-1 leading-snug">
-          Review overdue tasks and live conversations in your daily focus queue.
-          <a href="/core/today" hx-boost="true" class="font-semibold text-[color:var(--text-hero)] hover:underline ml-1">Open My Day →</a>
+          Overdue money, tasks and chats waiting on you.
+          <a href="/my-day/dash" hx-boost="true" class="font-semibold text-[color:var(--text-hero)] hover:underline ml-1">Open My Day →</a>
         </p>
       </div>
     </div>
@@ -80,9 +101,7 @@
     <div class="flex items-start justify-between gap-4">
       <div class="min-w-0">
         <div class="cred-meta mb-1">{{ 'ai workspace' if ai_enabled else 'manual workspace' }}</div>
-        <h2 class="cred-card-title text-[color:var(--text-dark)]">
-          Welcome back, <span class="cred-proper">{{ (session.user.full_name or session.user.username).split(' ')[0] }}</span>
-        </h2>
+        <h2 class="cred-card-title text-[color:var(--text-dark)]">Today at a glance</h2>
       </div>
       <div class="flex items-center gap-2 shrink-0">
         {% if ai_enabled %}<div class="ai-orb !w-8 !h-8 !m-0 shrink-0" aria-hidden="true"></div>{% endif %}
@@ -100,7 +119,7 @@
       {% if ai_enabled %}
       Ask General Assistant anything or jump straight into a multi-agent workflow.
       {% else %}
-      Manage leads, follow-ups, projects, website content, and customer inbox directly.
+      Start with My Day: it shows what needs you now.
       {% endif %}
     </p>
 
@@ -132,10 +151,10 @@
     <div id="inline-ai-reply" class="hidden rounded-2xl p-3.5 text-[13px]" style="background: var(--surface-ghost-light); color: var(--text-dark);"></div>
 
     <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
-      <a href="/ai/meeting" hx-boost="true" class="btn btn-primary"><i class="fa-solid fa-comments"></i> Open AI Chat</a>
+      <a href="/ai/chat" hx-boost="true" class="btn btn-primary"><i class="fa-solid fa-comments"></i> Open AI Chat</a>
       <div class="flex items-center gap-2">
-        <a href="/crm?tab=customers" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Customers</a>
-        <a href="/core" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Analytics</a>
+        <a href="/sales/customers" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Customers</a>
+        <a href="/my-day/reports" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Analytics</a>
       </div>
     </div>
     {% else %}
@@ -144,10 +163,10 @@
       <kbd class="text-[11px] font-mono px-2 py-0.5 rounded bg-subtle text-muted shrink-0">⌘K</kbd>
     </button>
     <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
-      <a href="/core/today" hx-boost="true" class="btn btn-primary"><i class="fa-solid fa-sun"></i> My Day</a>
+      <a href="/my-day/dash" hx-boost="true" class="btn btn-primary"><i class="fa-solid fa-sun"></i> My Day</a>
       <div class="flex items-center gap-2">
-        <a href="/crm?tab=customers" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Customers</a>
-        <a href="/follow-ups" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Follow-ups</a>
+        <a href="/sales/customers" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Customers</a>
+        <a href="/my-day/follow-ups" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Follow-ups</a>
       </div>
     </div>
     {% endif %}
@@ -158,9 +177,9 @@
     <div class="flex items-center justify-between gap-2">
       <div class="min-w-0">
         <div class="cred-meta">Schedule</div>
-        <h2 class="cred-card-title text-[color:var(--text-hero)] truncate">Future Events</h2>
+        <h2 class="cred-card-title text-[color:var(--text-hero)] truncate">Upcoming Meetings</h2>
       </div>
-      <a href="/crm?tab=meetings" hx-boost="true" class="btn btn-ghost btn-sm px-3.5 shrink-0">View all ↗</a>
+      <a href="/google/meetings" hx-boost="true" class="btn btn-ghost btn-sm px-3.5 shrink-0">View all ↗</a>
     </div>
 
     <div class="space-y-3 flex-1">
@@ -171,23 +190,23 @@
           <div class="min-w-0">
             <div class="text-[11px] uppercase tracking-wider font-semibold text-white/75">Next Meeting</div>
             <div class="text-[16px] font-semibold text-white truncate cred-proper mt-0.5">{{ m.title }}</div>
-            <div class="text-[12.5px] text-white/80 truncate cred-proper mt-0.5">{{ m.customer_name or m.organizer_email or 'Workspace sync' }}</div>
+            <div class="text-[12.5px] text-white/80 truncate cred-proper mt-0.5">{{ m.customer_name or m.location or 'Meeting' }}</div>
           </div>
           <span class="cred-chip cred-chip--success shrink-0">{{ m.status|title }}</span>
         </div>
         <div class="flex items-center justify-between gap-2 text-[12px] text-white/90">
-          <span class="tabular-nums cred-proper"><i class="fa-regular fa-clock mr-1.5"></i>{{ m.starts_at.strftime('%b %d, %H:%M') if m.starts_at else 'Scheduled' }}</span>
-          {% if m.meet_link %}<a href="{{ m.meet_link }}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-medium cred-lower shrink-0">Join Meet</a>{% endif %}
+          <span class="tabular-nums cred-proper"><i class="fa-regular fa-clock mr-1.5"></i>{{ m.start_at|dt('%a %d %b') ~ ', all day' if m.all_day else m.start_at|dt('%a %d %b, %H:%M') }}</span>
+          {% if m.meet_url %}<a href="{{ m.meet_url }}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-medium cred-lower shrink-0">Join Meet</a>{% endif %}
         </div>
       </div>
       {% else %}
       <div class="cred-list-row">
         <div class="min-w-0 flex-1">
           <div class="text-[13.5px] font-semibold text-ink truncate cred-proper">{{ m.title }}</div>
-          <div class="text-[12px] text-muted truncate cred-proper">{{ m.starts_at.strftime('%b %d, %H:%M') if m.starts_at else 'Scheduled' }} · {{ m.customer_name or m.organizer_email or 'Workspace sync' }}</div>
+          <div class="text-[12px] text-muted truncate cred-proper">{{ m.start_at|dt('%a %d %b') ~ ', all day' if m.all_day else m.start_at|dt('%a %d %b, %H:%M') }} · {{ m.customer_name or m.location or 'Meeting' }}</div>
         </div>
-        {% if m.meet_link %}
-        <a href="{{ m.meet_link }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm px-3 shrink-0">Join Meet</a>
+        {% if m.meet_url %}
+        <a href="{{ m.meet_url }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm px-3 shrink-0">Join Meet</a>
         {% else %}
         <span class="cred-chip cred-chip--neutral shrink-0">{{ m.status|lower }}</span>
         {% endif %}
@@ -195,7 +214,7 @@
       {% endif %}
       {% else %}
       <div class="card-raised p-6 text-center text-[13px] text-muted cred-lower">
-        No upcoming meetings scheduled. <a href="/crm?tab=meetings" hx-boost="true" class="text-[color:var(--text-hero)] underline">Schedule one</a>.
+        No upcoming meetings scheduled. <a href="/google/meetings" hx-boost="true" class="text-[color:var(--text-hero)] underline">Schedule one</a>.
       </div>
       {% endfor %}
     </div>
@@ -208,17 +227,17 @@
         <div class="cred-meta">CRM</div>
         <h2 class="cred-card-title text-[color:var(--text-hero)]">Recent Contacts</h2>
       </div>
-      <a href="/crm?tab=customers" hx-boost="true" class="btn btn-ghost btn-sm px-3.5 shrink-0">CRM ↗</a>
+      <a href="/sales/customers" hx-boost="true" class="btn btn-ghost btn-sm px-3.5 shrink-0">CRM ↗</a>
     </div>
 
     <div class="cred-list flex-1">
       {% for c in recent_customers %}
-      <a href="/crm?tab=customers" hx-boost="true" class="cred-list-row min-w-0">
+      <a href="/sales/customers/{{ c.id }}" hx-boost="true" class="cred-list-row min-w-0">
         <div class="flex items-center gap-3 min-w-0 flex-1">
           <span class="cred-row-icon font-semibold text-[12px] cred-proper">{{ (c.name or 'C')[:2]|upper }}</span>
           <div class="min-w-0 flex-1">
             <div class="text-[13.5px] font-semibold text-ink truncate cred-proper">{{ c.name }}</div>
-            <div class="text-[12px] text-muted truncate cred-proper">{{ c.job_title or c.company or c.email or 'Customer' }}</div>
+            <div class="text-[12px] text-muted truncate cred-proper">{{ c.job_title or c.company or c.phone or c.email or 'No details yet' }}</div>
           </div>
         </div>
         <span class="cred-chip {% if c.lifecycle_stage == 'vip' or c.lifecycle_stage == 'customer' %}cred-chip--success{% else %}cred-chip--neutral{% endif %} shrink-0">{{ (c.lifecycle_stage or 'lead')|lower }}</span>
@@ -255,98 +274,28 @@
   </div>
 </div>
 {% else %}
-<div class="card p-6 space-y-3">
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <div class="flex items-center gap-2.5 min-w-0">
-      <span class="cred-dot"></span>
-      <span class="text-[14px] font-semibold text-[color:var(--text-hero)] cred-lower">AI, Agents &amp; related flows are OFF</span>
-      <span class="cred-chip cred-chip--neutral">Manual Mode</span>
-    </div>
-    <span class="cred-caption">No API keys, media servers, or local models required</span>
-  </div>
-  <p class="text-[13px] text-muted">{{ ai_status.summary }}</p>
-  <div class="flex flex-wrap gap-2">
-    {% for key in ['ai', 'voice', 'tts', 'stt', 'agents'] %}
-    {% set comp = ai_status.components[key] %}
-    <span class="cred-chip cred-chip--neutral">{{ comp.label }}: off</span>
-    {% endfor %}
-  </div>
+<div class="card px-5 py-3.5 flex flex-wrap items-center gap-2 text-[13px] text-muted">
+  <span class="cred-dot"></span> AI features are off. Everything else works normally.
+  {% if session.is_admin %}<a href="/settings/dash" hx-boost="true" class="underline text-ink">Turn on in Settings</a>{% endif %}
 </div>
 {% endif %}
 
 <!-- Module Launchpad Grid (CRED Desaturated Category Stat Tiles) -->
 <div>
   <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
-    <span class="caps text-[color:var(--text-hero)]">All Workspace Applications</span>
-    <span class="cred-caption cred-proper">{{ crm_count }} open CRM opportunities · Google {{ 'Connected' if google_connected else 'Not connected' }}</span>
+    <span class="caps text-[color:var(--text-hero)]">All apps</span>
+    <span class="cred-caption cred-proper">{{ crm_count }} open deal{{ "" if crm_count == 1 else "s" }} · Google {{ 'Connected' if google_connected else 'Not connected' }}</span>
   </div>
   <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-    <a href="/core/today" hx-boost="true" class="cred-tile cred-tile--slate">
-      <span class="cred-tile-watermark">01</span>
-      <span class="cred-tile-icon"><i class="fa-solid fa-sun"></i></span>
+    {% for m in nav_modules(session) %}
+    <a href="{{ m.href }}" hx-boost="true" class="cred-tile cred-tile--{{ m.tile }}">
+      <span class="cred-tile-icon"><i class="{{ m.icon }}"></i></span>
       <div class="min-w-0 mt-4">
-        <div class="text-[16px] font-semibold text-white cred-lower truncate">Core &amp; My Day</div>
-        <div class="text-[12px] text-white/75 mt-1 line-clamp-2 cred-lower">Follow-ups, daily briefing, notifications, analytics overview.</div>
+        <div class="text-[16px] font-semibold text-white truncate">{{ m.label }}</div>
+        <div class="text-[12px] text-white/75 mt-1 line-clamp-2">{{ m.about }}</div>
       </div>
     </a>
-    <a href="/crm" hx-boost="true" class="cred-tile cred-tile--green">
-      <span class="cred-tile-watermark">02</span>
-      <span class="cred-tile-icon"><i class="fa-solid fa-handshake"></i></span>
-      <div class="min-w-0 mt-4">
-        <div class="text-[16px] font-semibold text-white cred-lower truncate">CRM Pipeline</div>
-        <div class="text-[12px] text-white/75 mt-1 line-clamp-2 cred-lower">Customers, lifecycle stages, deals, invoices &amp; Meet sync.</div>
-      </div>
-    </a>
-    <a href="/pms" hx-boost="true" class="cred-tile cred-tile--indigo">
-      <span class="cred-tile-watermark">03</span>
-      <span class="cred-tile-icon"><i class="fa-solid fa-diagram-project"></i></span>
-      <div class="min-w-0 mt-4">
-        <div class="text-[16px] font-semibold text-white cred-lower truncate">Projects &amp; Timeline</div>
-        <div class="text-[12px] text-white/75 mt-1 line-clamp-2 cred-lower">Kanban milestones, delivery Gantt chart, health tracking.</div>
-      </div>
-    </a>
-    {% if ai_enabled %}
-    <a href="/agents" hx-boost="true" class="cred-tile cred-tile--plum">
-      <span class="cred-tile-watermark">04</span>
-      <span class="cred-tile-icon"><i class="fa-solid fa-robot"></i></span>
-      <div class="min-w-0 mt-4">
-        <div class="text-[16px] font-semibold text-white cred-lower truncate">AI Agents &amp; Live Monitor</div>
-        <div class="text-[12px] text-white/75 mt-1 line-clamp-2 cred-lower">Default multi-agent chat, live runs telemetry, optional voice mode.</div>
-      </div>
-    </a>
-    {% endif %}
-    <a href="/studio" hx-boost="true" class="cred-tile cred-tile--plum">
-      <span class="cred-tile-watermark">05</span>
-      <span class="cred-tile-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
-      <div class="min-w-0 mt-4">
-        <div class="text-[16px] font-semibold text-white cred-lower truncate">Creative Studio</div>
-        <div class="text-[12px] text-white/75 mt-1 line-clamp-2 cred-lower">{{ 'Content ideas, scripts, video/image/PDF assets & approvals.' if ai_enabled else 'Manual scripts, content packs, carousels & media assets.' }}</div>
-      </div>
-    </a>
-    <a href="/cms" hx-boost="true" class="cred-tile cred-tile--teal">
-      <span class="cred-tile-watermark">06</span>
-      <span class="cred-tile-icon"><i class="fa-solid fa-globe"></i></span>
-      <div class="min-w-0 mt-4">
-        <div class="text-[16px] font-semibold text-white cred-lower truncate">Website CMS</div>
-        <div class="text-[12px] text-white/75 mt-1 line-clamp-2 cred-lower">{{ 'Solutions, FAQs, case studies, posts & AI knowledge sync.' if ai_enabled else 'Solutions, FAQs, case studies & editorial blog posts.' }}</div>
-      </div>
-    </a>
-    <a href="/channels" hx-boost="true" class="cred-tile cred-tile--green">
-      <span class="cred-tile-watermark">07</span>
-      <span class="cred-tile-icon"><i class="fa-brands fa-whatsapp"></i></span>
-      <div class="min-w-0 mt-4">
-        <div class="text-[16px] font-semibold text-white cred-lower truncate">Omnichannel Inbox</div>
-        <div class="text-[12px] text-white/75 mt-1 line-clamp-2 cred-lower">WhatsApp, Telegram, web widget, and escalation queues.</div>
-      </div>
-    </a>
-    <a href="/google" hx-boost="true" class="cred-tile cred-tile--teal">
-      <span class="cred-tile-watermark">08</span>
-      <span class="cred-tile-icon"><i class="fa-brands fa-google"></i></span>
-      <div class="min-w-0 mt-4">
-        <div class="text-[16px] font-semibold text-white cred-lower truncate">Google Workspace</div>
-        <div class="text-[12px] text-white/75 mt-1 line-clamp-2 cred-lower">OAuth2 sync, Calendar events, Sheets &amp; Docs automations.</div>
-      </div>
-    </a>
+    {% endfor %}
   </div>
 </div>
 {% endblock %}

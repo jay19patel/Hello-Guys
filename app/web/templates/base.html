@@ -11,7 +11,7 @@
       try { p = JSON.parse(localStorage.getItem('hg-display') || '{}'); } catch (e) { }
       const theme = p.theme === 'light' ? 'light' : 'dark';
       document.documentElement.classList.toggle('dark', theme === 'dark');
-      document.documentElement.classList.toggle('sidebar-expanded', Boolean(p.sidebarExpanded));
+      document.documentElement.classList.toggle('sidebar-expanded', p.sidebarExpanded !== false);
       document.documentElement.dataset.density = 'comfortable';
     })();
   </script>
@@ -51,7 +51,7 @@
     href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <link rel="stylesheet" href="/static/cred-tokens.css" />
-  <link rel="stylesheet" href="/static/bento.css" />
+  <link rel="stylesheet" href="/static/bento.css?v=20261223" />
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
@@ -62,6 +62,9 @@
 
   <div id="page-root" data-module="{{ active_module or ('hub' if is_hub else 'guest') }}">
     {% if session %}
+    {% set modules = nav_modules(session) %}
+    {% set mod = modules|selectattr('key', 'equalto', active_module)|first %}
+    {% set mod_groups = mod['items']|groupby('group') if mod else [] %}
 
     <!-- Mobile Overlay -->
     <div x-show="navOpen" x-transition.opacity x-cloak @click="navOpen = false"
@@ -72,57 +75,10 @@
       <aside id="app-sidebar" :class="navOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'"
         class="hg-sidebar fixed lg:sticky top-0 left-0 z-50 h-screen w-64 lg:w-16 flex flex-col">
         <div class="flex items-center justify-between shrink-0">
-          {% if is_hub %}
-          <a href="/" hx-boost="true" class="sb-brand flex-1" data-sb-tip="Hello Guys">
-            <span class="sb-brand-badge font-bold text-[12px]">HG</span>
-            <span class="sb-label font-semibold text-[15px] text-ink">Hello Guys</span>
+          <a href="{{ mod.href if mod else '/' }}" hx-boost="true" class="sb-brand flex-1" data-sb-tip="{{ mod.label if mod else 'Hello Guys' }}">
+            <span class="sb-brand-badge font-bold text-[12px]">{% if mod %}<i class="{{ mod.icon }} text-[14px]"></i>{% else %}HG{% endif %}</span>
+            <span class="sb-label font-semibold text-[15px] text-ink">{{ mod.label if mod else 'Hello Guys' }}</span>
           </a>
-          {% elif active_module == 'crm' %}
-          <a href="/crm" hx-boost="true" class="sb-brand flex-1" data-sb-tip="CRM">
-            <span class="sb-brand-badge"><i class="fa-solid fa-address-book text-[14px]"></i></span>
-            <span class="sb-label font-semibold text-[15px] text-ink">CRM</span>
-          </a>
-          {% elif active_module == 'cms' %}
-          <a href="/cms" hx-boost="true" class="sb-brand flex-1" data-sb-tip="CMS Studio">
-            <span class="sb-brand-badge"><i class="fa-solid fa-layer-group text-[14px]"></i></span>
-            <span class="sb-label font-semibold text-[15px] text-ink">CMS Studio</span>
-          </a>
-          {% elif active_module == 'pms' %}
-          <a href="/pms" hx-boost="true" class="sb-brand flex-1" data-sb-tip="Projects">
-            <span class="sb-brand-badge"><i class="fa-solid fa-diagram-project text-[14px]"></i></span>
-            <span class="sb-label font-semibold text-[15px] text-ink">Projects</span>
-          </a>
-          {% elif active_module == 'ai' %}
-          <a href="/ai/analytics" hx-boost="true" class="sb-brand flex-1" data-sb-tip="Hello Guy AI">
-            <span class="sb-brand-badge"><i class="fa-solid fa-wand-magic-sparkles text-[14px]"></i></span>
-            <span class="sb-label font-semibold text-[15px] text-ink">Hello Guy AI</span>
-          </a>
-          {% elif active_module == 'channels' %}
-          <a href="/channels" hx-boost="true" class="sb-brand flex-1" data-sb-tip="Channels">
-            <span class="sb-brand-badge"><i class="fa-brands fa-meta text-[14px]"></i></span>
-            <span class="sb-label font-semibold text-[15px] text-ink">Channels</span>
-          </a>
-          {% elif active_module == 'google' %}
-          <a href="/google" hx-boost="true" class="sb-brand flex-1" data-sb-tip="Google Workspace">
-            <span class="sb-brand-badge"><i class="fa-brands fa-google text-[14px]"></i></span>
-            <span class="sb-label font-semibold text-[15px] text-ink">Google Workspace</span>
-          </a>
-          {% elif active_module == 'studio' %}
-          <a href="/studio" hx-boost="true" class="sb-brand flex-1" data-sb-tip="Creative Studio">
-            <span class="sb-brand-badge"><i class="fa-solid fa-clapperboard text-[14px]"></i></span>
-            <span class="sb-label font-semibold text-[15px] text-ink">Creative Studio</span>
-          </a>
-          {% elif active_module == 'settings' %}
-          <a href="/settings" hx-boost="true" class="sb-brand flex-1" data-sb-tip="Admin Settings">
-            <span class="sb-brand-badge"><i class="fa-solid fa-sliders text-[14px]"></i></span>
-            <span class="sb-label font-semibold text-[15px] text-ink">Admin Settings</span>
-          </a>
-          {% else %}
-          <a href="/core" hx-boost="true" class="sb-brand flex-1" data-sb-tip="Core">
-            <span class="sb-brand-badge"><i class="fa-solid fa-cubes text-[14px]"></i></span>
-            <span class="sb-label font-semibold text-[15px] text-ink">Core</span>
-          </a>
-          {% endif %}
           <button type="button" class="lg:hidden btn-icon btn-ghost mr-3" @click="navOpen = false"
             aria-label="Close menu">
             <i class="fa-solid fa-xmark"></i>
@@ -134,297 +90,44 @@
           <div class="lg:hidden mb-3 pb-3">
             <div class="caps px-2 pb-2 text-[11px]">Apps</div>
             <div class="grid grid-cols-2 gap-2 text-[12px] font-medium">
-              <a href="/" hx-boost="true"
-                class="flex items-center gap-2 px-3 min-h-[38px] rounded-[10px] bg-subtle text-ink"><i
-                  class="fa-solid fa-shapes text-[color:var(--text-hero)]"></i> Hub</a>
-              <a href="/core/today" hx-boost="true"
-                class="flex items-center gap-2 px-3 min-h-[38px] rounded-[10px] bg-subtle text-ink"><i
-                  class="fa-solid fa-cubes text-[color:var(--text-hero)]"></i> Core</a>
-              {% if ai_enabled %}
-              <a href="/ai/meeting" hx-boost="true"
-                class="flex items-center gap-2 px-3 min-h-[38px] rounded-[10px] bg-subtle text-ink"><i
-                  class="fa-solid fa-wand-magic-sparkles text-[color:var(--text-hero)]"></i> AI Chat</a>
-              {% else %}
-              <a href="/inbox" hx-boost="true"
-                class="flex items-center gap-2 px-3 min-h-[38px] rounded-[10px] bg-subtle text-ink"><i
-                  class="fa-solid fa-inbox text-[color:var(--text-hero)]"></i> Inbox</a>
-              {% endif %}
-              <a href="/crm" hx-boost="true"
-                class="flex items-center gap-2 px-3 min-h-[38px] rounded-[10px] bg-subtle text-ink"><i
-                  class="fa-solid fa-address-book text-[color:var(--text-hero)]"></i> CRM</a>
-              <a href="/pms" hx-boost="true"
-                class="flex items-center gap-2 px-3 min-h-[38px] rounded-[10px] bg-subtle text-ink"><i
-                  class="fa-solid fa-diagram-project text-[color:var(--text-hero)]"></i> Projects</a>
-              <a href="/cms" hx-boost="true"
-                class="flex items-center gap-2 px-3 min-h-[38px] rounded-[10px] bg-subtle text-ink"><i
-                  class="fa-solid fa-layer-group text-[color:var(--text-hero)]"></i> CMS</a>
-              <a href="/studio" hx-boost="true"
-                class="flex items-center gap-2 px-3 min-h-[38px] rounded-[10px] bg-subtle text-ink"><i
-                  class="fa-solid fa-clapperboard text-[color:var(--text-hero)]"></i> Studio</a>
-              <a href="/google" hx-boost="true"
-                class="flex items-center gap-2 px-3 min-h-[38px] rounded-[10px] bg-subtle text-ink"><i
-                  class="fa-brands fa-google text-[color:var(--text-hero)]"></i> Google</a>
+              <a href="/" hx-boost="true" class="flex items-center gap-2 px-3 min-h-[38px] rounded-[10px] bg-subtle text-ink"><i class="fa-solid fa-shapes text-[color:var(--text-hero)]"></i> Home</a>
+              {% for m in modules %}
+              <a href="{{ m.href }}" hx-boost="true" class="flex items-center gap-2 px-3 min-h-[38px] rounded-[10px] bg-subtle text-ink"><i class="{{ m.icon }} text-[color:var(--text-hero)]"></i> {{ m.label }}</a>
+              {% endfor %}
             </div>
           </div>
 
-          {% if is_hub %}
-          <div class="sb-section-label">All Workspace Applications</div>
-          <a href="/" hx-boost="true" class="sb-link bg-subtle text-ink font-semibold" data-sb-tip="Workspace Hub"><i
-              class="sb-icon fa-solid fa-shapes"></i><span class="sb-label">Workspace Hub</span></a>
-          <a href="/core/today" hx-boost="true" class="sb-link text-muted hover:bg-subtle/60 hover:text-ink"
-            data-sb-tip="Core & My Day"><i class="sb-icon fa-solid fa-sun"></i><span class="sb-label">Core &amp; My
-              Day</span></a>
-          <a href="/crm" hx-boost="true" class="sb-link text-muted hover:bg-subtle/60 hover:text-ink"
-            data-sb-tip="CRM Pipeline"><i class="sb-icon fa-solid fa-handshake"></i><span class="sb-label">CRM
-              Pipeline</span></a>
-          <a href="/pms" hx-boost="true" class="sb-link text-muted hover:bg-subtle/60 hover:text-ink"
-            data-sb-tip="Projects & Timeline"><i class="sb-icon fa-solid fa-diagram-project"></i><span
-              class="sb-label">Projects &amp; Timeline</span></a>
-          {% if ai_enabled %}
-          <a href="/agents" hx-boost="true" class="sb-link text-muted hover:bg-subtle/60 hover:text-ink"
-            data-sb-tip="AI Agents & Teams"><i class="sb-icon fa-solid fa-robot"></i><span class="sb-label">AI Agents &amp;
-              Teams</span></a>
-          <a href="/ai/meeting" hx-boost="true" class="sb-link text-muted hover:bg-subtle/60 hover:text-ink"
-            data-sb-tip="AI Chat & Meeting"><i class="sb-icon fa-solid fa-comments"></i><span class="sb-label">AI Chat &amp;
-              Meeting</span></a>
-          {% endif %}
-          <a href="/studio" hx-boost="true" class="sb-link text-muted hover:bg-subtle/60 hover:text-ink"
-            data-sb-tip="Creative Studio"><i class="sb-icon fa-solid fa-wand-magic-sparkles"></i><span
-              class="sb-label">Creative Studio</span></a>
-          <a href="/cms" hx-boost="true" class="sb-link text-muted hover:bg-subtle/60 hover:text-ink"
-            data-sb-tip="Website CMS"><i class="sb-icon fa-solid fa-globe"></i><span class="sb-label">Website CMS</span></a>
-          <a href="/channels" hx-boost="true" class="sb-link text-muted hover:bg-subtle/60 hover:text-ink"
-            data-sb-tip="Omnichannel Inbox"><i class="sb-icon fa-brands fa-whatsapp"></i><span class="sb-label">Omnichannel
-              Inbox</span></a>
-          <a href="/inbox" hx-boost="true" class="sb-link text-muted hover:bg-subtle/60 hover:text-ink"
-            data-sb-tip="Unified Inbox"><i class="sb-icon fa-solid fa-inbox"></i><span class="sb-label">Unified
-              Inbox</span></a>
-          <a href="/google" hx-boost="true" class="sb-link text-muted hover:bg-subtle/60 hover:text-ink"
-            data-sb-tip="Google Workspace"><i class="sb-icon fa-brands fa-google"></i><span class="sb-label">Google
-              Workspace</span></a>
-          {% if session.is_admin %}
-          <div class="sb-section-label">System</div>
-          <a href="/settings" hx-boost="true" class="sb-link text-muted hover:bg-subtle/60 hover:text-ink"
-            data-sb-tip="Admin Settings"><i class="sb-icon fa-solid fa-sliders"></i><span class="sb-label">Admin
-              Settings</span></a>
-          {% endif %}
-
-          {% elif active_module == 'crm' %}
-          <div class="sb-section-label">Sales &amp; Pipeline</div>
-          <a href="/crm?tab=overview" hx-boost="true"
-            class="sb-link {% if active_nav == 'crm_overview' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Overview"><i class="sb-icon fa-solid fa-chart-simple"></i><span class="sb-label">Overview</span></a>
-          <a href="/crm?tab=customers" hx-boost="true"
-            class="sb-link {% if active_nav == 'crm_customers' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Customers"><i class="sb-icon fa-solid fa-user-tie"></i><span class="sb-label">Customers</span></a>
-          <a href="/crm?tab=opportunities" hx-boost="true"
-            class="sb-link {% if active_nav == 'crm_opportunities' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Opportunities"><i class="sb-icon fa-solid fa-columns"></i><span
-              class="sb-label">Opportunities</span></a>
-          <div class="sb-section-label">Communication</div>
-          <a href="/crm?tab=meetings" hx-boost="true"
-            class="sb-link {% if active_nav == 'crm_meetings' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Meetings"><i class="sb-icon fa-solid fa-calendar-days"></i><span class="sb-label">Meetings</span></a>
-          <div class="sb-section-label">Conversations</div>
-          <a href="/inbox" hx-boost="true" class="sb-link text-muted hover:bg-subtle/60 hover:text-ink"
-            data-sb-tip="Unified Inbox"><i class="sb-icon fa-solid fa-globe"></i><span class="sb-label">Unified Inbox</span><i
-              class="sb-badge fa-solid fa-arrow-up-right-from-square ml-auto text-[10px] opacity-60"></i></a>
-          <a href="/channels" hx-boost="true" class="sb-link text-muted hover:bg-subtle/60 hover:text-ink"
-            data-sb-tip="WhatsApp & IG"><i class="sb-icon fa-brands fa-whatsapp"></i><span class="sb-label">WhatsApp &amp;
-              IG</span><i
-              class="sb-badge fa-solid fa-arrow-up-right-from-square ml-auto text-[10px] opacity-60"></i></a>
-
-          {% elif active_module == 'cms' %}
-          <div class="sb-section-label">Content</div>
-          <a href="/cms?tab=solutions" hx-boost="true"
-            class="sb-link {% if active_nav == 'cms_solutions' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Solutions"><i class="sb-icon fa-solid fa-lightbulb"></i><span class="sb-label">Solutions</span></a>
-          <a href="/cms?tab=blog" hx-boost="true"
-            class="sb-link {% if active_nav == 'cms_blog' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Blog Posts"><i class="sb-icon fa-solid fa-newspaper"></i><span class="sb-label">Blog
-              Posts</span></a>
-          <a href="/cms?tab=faqs" hx-boost="true"
-            class="sb-link {% if active_nav == 'cms_faqs' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="FAQs"><i class="sb-icon fa-solid fa-circle-question"></i><span class="sb-label">FAQs</span></a>
-          <div class="sb-section-label">Profile &amp; Global</div>
-          <a href="/cms?tab=settings" hx-boost="true"
-            class="sb-link {% if active_nav == 'cms_settings' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Brand Settings"><i class="sb-icon fa-solid fa-sliders"></i><span class="sb-label">Brand
-              Settings</span></a>
-
-          {% elif active_module == 'pms' %}
-          <div class="sb-section-label">Projects</div>
-          <a href="/pms?view=timeline" hx-boost="true"
-            class="sb-link {% if view == 'timeline' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Delivery Timeline"><i class="sb-icon fa-solid fa-bars-staggered"></i><span class="sb-label">Delivery
-              Timeline</span></a>
-          <a href="/pms?view=board" hx-boost="true"
-            class="sb-link {% if view == 'board' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Kanban Board"><i class="sb-icon fa-solid fa-table-columns"></i><span class="sb-label">Kanban
-              Board</span></a>
-          <a href="/pms?view=milestones" hx-boost="true"
-            class="sb-link {% if view == 'milestones' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Milestones & Hours"><i class="sb-icon fa-solid fa-flag-checkered"></i><span
-              class="sb-label">Milestones &amp; Hours</span></a>
-
-          {% elif active_module == 'ai' %}
-          <div class="sb-section-label">Overview</div>
-          <a href="/ai/meeting" hx-boost="true"
-            class="sb-link {% if active_nav == 'ai_meeting' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="AI Chat & Meeting"><i class="sb-icon fa-solid fa-comments"></i><span class="sb-label">AI Chat &amp;
-              Meeting</span></a>
-          <a href="/agents" hx-boost="true"
-            class="sb-link {% if active_nav == 'agents' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Agents & Teams"><i class="sb-icon fa-solid fa-robot"></i><span class="sb-label">Agents &amp;
-              Teams</span></a>
-          <a href="/ai/analytics" hx-boost="true"
-            class="sb-link {% if active_nav == 'ai_analytics' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Analytics & Live Runs"><i class="sb-icon fa-solid fa-chart-line"></i><span class="sb-label">Analytics
-              &amp; Live Runs</span></a>
-          <div class="sb-section-label">Models &amp; Data</div>
-          <a href="/inbox" hx-boost="true" class="sb-link text-muted hover:bg-subtle/60 hover:text-ink"
-            data-sb-tip="Website Chat"><i class="sb-icon fa-solid fa-globe"></i><span class="sb-label">Website
-              Chat</span></a>
-          {% if session.is_admin %}
-          <a href="/settings" hx-boost="true" class="sb-link text-muted hover:bg-subtle/60 hover:text-ink"
-            data-sb-tip="LLM Models & Keys"><i class="sb-icon fa-solid fa-microchip"></i><span class="sb-label">LLM Models
-              &amp; Keys</span></a>
-          <a href="/cms" hx-boost="true" class="sb-link text-muted hover:bg-subtle/60 hover:text-ink"
-            data-sb-tip="Knowledge Base"><i class="sb-icon fa-solid fa-book-open"></i><span class="sb-label">Knowledge
-              Base</span></a>
-          {% endif %}
-
-          {% elif active_module == 'channels' %}
-          <div class="sb-section-label">Omnichannel</div>
-          <a href="/channels?tab=overview" hx-boost="true"
-            class="sb-link {% if active_nav == 'channels_overview' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Channels Overview"><i class="sb-icon fa-solid fa-chart-column"></i><span class="sb-label">Overview</span></a>
-          <a href="/inbox" hx-boost="true"
-            class="sb-link {% if active_nav == 'inbox' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Inbox (All Channels)"><i class="sb-icon fa-solid fa-inbox"></i><span class="sb-label">Inbox (All
-              Channels)</span></a>
-          {% if ai_enabled %}
-          <a href="/channels?tab=approvals" hx-boost="true"
-            class="sb-link {% if active_nav == 'channels_approvals' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="AI Approvals"><i class="sb-icon fa-solid fa-wand-magic-sparkles"></i><span class="sb-label">AI
-              Approvals</span></a>
-          {% endif %}
-          <a href="/channels?tab=accounts" hx-boost="true"
-            class="sb-link {% if active_nav == 'channels_accounts' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Channel Accounts"><i class="sb-icon fa-solid fa-plug"></i><span class="sb-label">Channel
-              Accounts</span></a>
-          <div class="sb-section-label">Activity</div>
-          <a href="/channels?tab=webhooks" hx-boost="true"
-            class="sb-link {% if active_nav == 'channels_webhooks' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Webhook Logs"><i class="sb-icon fa-solid fa-satellite-dish"></i><span class="sb-label">Webhook
-              Logs</span></a>
-
-          {% elif active_module == 'google' %}
-          <div class="sb-section-label">Workspace</div>
-          <a href="/google" hx-boost="true"
-            class="sb-link {% if active_nav == 'google' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Overview & Files"><i class="sb-icon fa-solid fa-chart-simple"></i><span class="sb-label">Overview
-              &amp; Files</span></a>
-          {% if session.is_admin %}
-          <div class="sb-section-label">Authentication</div>
-          <a href="/settings" hx-boost="true" class="sb-link text-muted hover:bg-subtle/60 hover:text-ink"
-            data-sb-tip="Google Auth & Test"><i class="sb-icon fa-solid fa-key"></i><span class="sb-label">Google Auth &amp;
-              Test</span></a>
-          {% endif %}
-
-          {% elif active_module == 'studio' %}
-          <div class="sb-section-label">Creative Studio</div>
-          <a href="/studio" hx-boost="true"
-            class="sb-link {% if active_nav == 'studio' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Everything"><i class="sb-icon fa-solid fa-clapperboard"></i><span
-              class="sb-label">Everything</span></a>
-          <a href="/studio/ideas" hx-boost="true"
-            class="sb-link {% if active_nav == 'studio_ideas' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Ideas & Research"><i class="sb-icon fa-solid fa-lightbulb"></i><span class="sb-label">Ideas &amp;
-              Research</span></a>
-          <a href="/studio?review=pending" hx-boost="true"
-            class="sb-link {% if active_nav == 'studio_review' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Needs Review"><i class="sb-icon fa-regular fa-clock"></i><span class="sb-label">Needs
-              Review</span></a>
-          <a href="/studio?review=approved" hx-boost="true"
-            class="sb-link {% if active_nav == 'studio_approved' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Approved"><i class="sb-icon fa-solid fa-circle-check"></i><span class="sb-label">Approved</span></a>
-          <div class="sb-section-label">Studio Assets</div>
-          <a href="/studio/voices" hx-boost="true"
-            class="sb-link {% if active_nav == 'studio_voices' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Voices (Clone)"><i class="sb-icon fa-solid fa-microphone-lines"></i><span class="sb-label">Voices
-              (Clone)</span></a>
-          <a href="/studio/music" hx-boost="true"
-            class="sb-link {% if active_nav == 'studio_music' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Background Music"><i class="sb-icon fa-solid fa-music"></i><span class="sb-label">Background
-              Music</span></a>
-          <a href="/studio/skills" hx-boost="true"
-            class="sb-link {% if active_nav == 'studio_skills' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Skills & Playbooks"><i class="sb-icon fa-solid fa-book"></i><span class="sb-label">Skills &amp;
-              Playbooks</span></a>
-
-          {% elif active_module == 'settings' %}
-          <div class="sb-section-label">System</div>
-          <a href="/settings" hx-boost="true" class="sb-link bg-subtle text-ink font-semibold"
-            data-sb-tip="{{ 'LLM & Google OAuth' if ai_enabled else 'Workspace & Google OAuth' }}"><i
-              class="sb-icon fa-solid fa-microchip"></i><span class="sb-label">{{ 'LLM & Google OAuth' if ai_enabled
-              else 'Workspace & Google OAuth' }}</span></a>
-          {% if ai_enabled %}
-          <a href="/ai/analytics" hx-boost="true" class="sb-link text-muted hover:bg-subtle/60 hover:text-ink"
-            data-sb-tip="AI Analytics"><i class="sb-icon fa-solid fa-chart-line"></i><span class="sb-label">AI
-              Analytics</span></a>
-          {% endif %}
-
+          {% if mod %}
+          {% for group, items in mod_groups %}
+          <div class="sb-section-label">{{ group or mod.label }}</div>
+          {% for it in items %}
+          <a href="{{ it.href }}" hx-boost="true" {% if active_nav == it.key %}aria-current="page"{% endif %}
+            class="sb-link {% if active_nav == it.key %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
+            data-sb-tip="{{ it.label }}"><i class="sb-icon {{ it.icon }}"></i><span class="sb-label">{{ it.label }}</span>
+            {% if it.badge %}{% set n = session[it.badge] %}<span {% if it.key == 'notifications' %}id="sidebar-notif-badge"{% endif %} class="sb-badge ml-auto cred-chip cred-chip--neutral" {% if not n %}style="display:none"{% endif %}>{{ n }}</span>{% endif %}</a>
+          {% endfor %}
+          {% endfor %}
+          {% if active_module == 'pms' %}
+          <div class="sb-section-label">Your projects</div>
+          {% for p in projects or [] if p.status != 'archived' or (selected_project and p.id == selected_project.id) %}
+          {% set here = selected_project and p.id == selected_project.id %}
+          <a href="/projects/{{ p.id }}/overview" hx-boost="true" {% if here %}aria-current="page"{% endif %}
+            class="sb-link {% if here %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
+            data-sb-tip="{{ p.name }}"><span class="sb-icon text-[11px] font-bold" aria-hidden="true">{{ p.name[:2]|upper }}</span><span class="sb-label">{{ p.name }}</span>
+            {% if p.health in ('delayed', 'at_risk') %}<span class="sb-badge ml-auto shrink-0 w-2 h-2 rounded-full" style="background: var(--danger, #E5484D);" title="Behind or at risk"></span>{% endif %}</a>
           {% else %}
-          <!-- Core Sidebar -->
-          <div class="sb-section-label">Core</div>
-          <a href="/core/today" hx-boost="true"
-            class="sb-link {% if active_nav == 'today' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="My Day"><i class="sb-icon fa-solid fa-sun"></i><span class="sb-label">My Day</span></a>
-          <a href="/inbox" hx-boost="true"
-            class="sb-link {% if active_nav == 'inbox' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Inbox"><i class="sb-icon fa-solid fa-inbox"></i><span class="sb-label">Inbox</span></a>
-          <a href="/core" hx-boost="true"
-            class="sb-link {% if active_nav == 'overview' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Overview"><i class="sb-icon fa-solid fa-chart-simple"></i><span class="sb-label">Overview</span></a>
-          <a href="/ops?tab=briefs" hx-boost="true"
-            class="sb-link {% if active_nav == 'briefs' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Briefs & Plans"><i class="sb-icon fa-solid fa-file-lines"></i><span class="sb-label">Briefs &amp;
-              Plans</span></a>
-          <a href="/follow-ups" hx-boost="true"
-            class="sb-link {% if active_nav == 'followups' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="To-Do">
-            <i class="sb-icon fa-regular fa-square-check"></i><span class="sb-label">To-Do</span>
-            {% if session.pending_followups > 0 %}<span class="sb-badge ml-auto cred-chip cred-chip--neutral">{{
-              session.pending_followups }}</span>{% endif %}
-          </a>
-          <a href="/notifications" hx-boost="true"
-            class="sb-link {% if active_nav == 'notifications' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Notifications">
-            <i class="sb-icon fa-regular fa-bell"></i><span class="sb-label">Notifications</span>
-            <span id="sidebar-notif-badge" class="sb-badge ml-auto cred-chip cred-chip--neutral" {% if
-              session.unread_count==0 %}style="display:none" {% endif %}>{{ session.unread_count }}</span>
-          </a>
-
-          <div class="sb-section-label">Jobs &amp; Operations</div>
-          <a href="/ops?tab=jobs" hx-boost="true"
-            class="sb-link {% if active_nav == 'ops_jobs' or active_nav == 'ops' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Background Jobs"><i class="sb-icon fa-solid fa-gears"></i><span class="sb-label">Background
-              Jobs</span></a>
-          <a href="/ops?tab=schedulers" hx-boost="true"
-            class="sb-link {% if active_nav == 'ops_schedulers' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Schedulers & Cron"><i class="sb-icon fa-solid fa-calendar-check"></i><span
-              class="sb-label">Schedulers &amp; Cron</span></a>
-          {% if session.is_admin %}
-          <div class="sb-section-label">Governance</div>
-          <a href="/ops?tab=audit" hx-boost="true"
-            class="sb-link {% if active_nav == 'ops_audit' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}"
-            data-sb-tip="Audit Log"><i class="sb-icon fa-solid fa-shield-halved"></i><span class="sb-label">Audit
-              Log</span></a>
-          <a href="/settings" hx-boost="true" class="sb-link text-muted hover:bg-subtle/60 hover:text-ink"
-            data-sb-tip="Admin Settings"><i class="sb-icon fa-solid fa-sliders"></i><span class="sb-label">Admin
-              Settings</span></a>
+          <p class="sb-label px-3.5 py-1 text-[12.5px] text-muted">No projects yet</p>
+          {% endfor %}
+          {% if session.is_staff %}
+          <a href="/projects/new" hx-boost="true" {% if active_nav == 'pms_new' %}aria-current="page"{% endif %} class="sb-link {% if active_nav == 'pms_new' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:bg-subtle/60 hover:text-ink{% endif %}" data-sb-tip="New project"><i class="sb-icon fa-solid fa-plus"></i><span class="sb-label">New project</span></a>
           {% endif %}
+          {% endif %}
+          {% else %}
+          <div class="sb-section-label">Apps</div>
+          {% for m in modules %}
+          <a href="{{ m.href }}" hx-boost="true" class="sb-link text-muted hover:bg-subtle/60 hover:text-ink"
+            data-sb-tip="{{ m.label }}"><i class="sb-icon {{ m.icon }}"></i><span class="sb-label">{{ m.label }}</span></a>
+          {% endfor %}
           {% endif %}
         </nav>
 
@@ -440,15 +143,15 @@
         <!-- Sidebar Footer with Theme (Dark / Light) & Logout -->
         <div class="px-3 py-3 flex items-center gap-2.5 bg-subtle/40 relative shrink-0" x-data="{ displayOpen: false }"
           @click.outside="displayOpen = false">
-          <span
+          <a href="/profile" hx-boost="true" aria-label="My profile"
             data-sb-tip="{{ session.user.full_name or session.user.username }} ({{ session.user.role }})"
-            class="w-10 h-10 rounded-[10px] bg-subtle text-[color:var(--text-hero)] flex items-center justify-center font-semibold text-[12px] shrink-0 cursor-default"
-            style="border: 1px solid var(--border-dark);">{{ session.initials }}</span>
-          <span class="sb-footer-extra flex flex-col min-w-0 flex-1 transition-opacity duration-150">
+            class="w-10 h-10 rounded-[10px] bg-subtle text-[color:var(--text-hero)] flex items-center justify-center font-semibold text-[12px] shrink-0 overflow-hidden"
+            style="border: 1px solid var(--border-dark);">{% if session.user.avatar_url %}<img src="{{ session.user.avatar_url }}" alt="" referrerpolicy="no-referrer" class="w-full h-full object-cover" />{% else %}{{ session.initials }}{% endif %}</a>
+          <a href="/profile" hx-boost="true" class="sb-footer-extra flex flex-col min-w-0 flex-1 transition-opacity duration-150">
             <span class="truncate text-[13px] font-semibold text-ink">{{ session.user.full_name or session.user.username
               }}</span>
             <span class="text-[11.5px] text-muted truncate">{{ session.user.role }}</span>
-          </span>
+          </a>
           <button type="button" @click="displayOpen = !displayOpen"
             class="sb-footer-extra btn-icon btn-ghost text-muted hover:text-ink shrink-0" data-tip="Theme"
             aria-label="Theme">
@@ -497,25 +200,11 @@
               style="border: 1px solid var(--border-dark);">
               <a href="/" hx-boost="true"
                 class="px-2.5 h-[30px] inline-flex items-center gap-1.5 rounded-[9px] whitespace-nowrap shrink-0 transition-colors {% if is_hub %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}"
-                title="Workspace Hub"><i class="fa-solid fa-shapes text-[11px]"></i> Hub</a>
-              <a href="/core/today" hx-boost="true"
-                class="px-2.5 h-[30px] inline-flex items-center rounded-[9px] whitespace-nowrap shrink-0 transition-colors {% if active_module == 'core' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">Core</a>
-              <a href="/google" hx-boost="true"
-                class="px-2.5 h-[30px] inline-flex items-center rounded-[9px] whitespace-nowrap shrink-0 transition-colors {% if active_module == 'google' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">Google</a>
-              {% if ai_enabled %}
-              <a href="/ai/meeting" hx-boost="true"
-                class="px-2.5 h-[30px] inline-flex items-center rounded-[9px] whitespace-nowrap shrink-0 transition-colors {% if active_module == 'ai' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">AI</a>
-              {% endif %}
-              <a href="/channels" hx-boost="true"
-                class="px-2.5 h-[30px] inline-flex items-center rounded-[9px] whitespace-nowrap shrink-0 transition-colors {% if active_module == 'channels' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">Channels</a>
-              <a href="/cms" hx-boost="true"
-                class="px-2.5 h-[30px] inline-flex items-center rounded-[9px] whitespace-nowrap shrink-0 transition-colors {% if active_module == 'cms' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">CMS</a>
-              <a href="/studio" hx-boost="true"
-                class="px-2.5 h-[30px] inline-flex items-center rounded-[9px] whitespace-nowrap shrink-0 transition-colors {% if active_module == 'studio' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">Studio</a>
-              <a href="/crm" hx-boost="true"
-                class="px-2.5 h-[30px] inline-flex items-center rounded-[9px] whitespace-nowrap shrink-0 transition-colors {% if active_module == 'crm' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">CRM</a>
-              <a href="/pms" hx-boost="true"
-                class="px-2.5 h-[30px] inline-flex items-center rounded-[9px] whitespace-nowrap shrink-0 transition-colors {% if active_module == 'pms' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">Projects</a>
+                title="Home"><i class="fa-solid fa-shapes text-[11px]"></i> Home</a>
+              {% for m in modules if m.key != 'settings' %}
+              <a href="{{ m.href }}" hx-boost="true"
+                class="px-2.5 h-[30px] inline-flex items-center rounded-[9px] whitespace-nowrap shrink-0 transition-colors {% if active_module == m.key %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ m.label }}</a>
+              {% endfor %}
             </div>
           </div>
 
@@ -525,13 +214,13 @@
             <button id="hg-live-start" type="button" class="btn btn-ghost px-3 gap-2"
               title="Start persistent hands-free AI voice call">
               <i class="fa-solid fa-headset text-[12px]"></i>
-              <span class="hidden xl:inline text-[13px]">Live AI</span>
+              <span class="hidden xl:inline text-[13px]">Voice Call</span>
             </button>
             <div id="hg-live-pill" hidden
               class="inline-flex items-center gap-1.5 px-2.5 h-[38px] rounded-[10px] bg-subtle text-ink text-[12px] font-semibold"
               style="border: 1px solid var(--border-dark);">
               <span class="cred-chip cred-chip--success">Live</span>
-              <a href="/ai/meeting" hx-boost="true" id="hg-live-pill-text"
+              <a href="/ai/chat" hx-boost="true" id="hg-live-pill-text"
                 class="truncate max-w-[140px] hover:underline">Live</a>
               <button id="hg-live-pill-mic" type="button" class="btn-icon w-7 h-7 min-w-[28px] min-h-[28px] border-0"
                 title="Mute mic"><i class="fa-solid fa-microphone text-[11px]"></i></button>
@@ -550,6 +239,10 @@
               <kbd class="hidden xl:inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface text-muted"
                 style="border: 1px solid var(--border-dark);">⌘K</kbd>
             </button>
+
+            {% if session.is_admin %}
+            <a href="/settings/dash" hx-boost="true" class="btn-icon btn-ghost" data-tip="Settings" aria-label="Settings"><i class="fa-solid fa-gear text-[14px]"></i></a>
+            {% endif %}
 
             <!-- Combined Bell Popover (Notifications + Follow-ups tabs) -->
             <div class="relative" x-data="{ open: false }" @click.outside="open = false">
@@ -596,23 +289,23 @@
               <div x-show="open" x-transition x-cloak @click="open = false"
                 class="absolute right-0 mt-2 w-56 card p-2 z-50 text-[13px]">
                 <div class="caps px-3 py-1.5">Quick Add</div>
-                <a href="/follow-ups" hx-boost="true"
+                <a href="/my-day/follow-ups" hx-boost="true"
                   class="flex items-center gap-2.5 px-3 h-9 rounded-[9px] hover:bg-subtle text-ink"><i
                     class="fa-regular fa-clock w-4 text-muted"></i> New Follow-up</a>
-                <a href="/crm?tab=customers" hx-boost="true"
+                <a href="/sales/customers" hx-boost="true"
                   class="flex items-center gap-2.5 px-3 h-9 rounded-[9px] hover:bg-subtle text-ink"><i
                     class="fa-solid fa-user-plus w-4 text-muted"></i> New Customer</a>
-                <a href="/crm?tab=opportunities" hx-boost="true"
+                <a href="/sales/deals" hx-boost="true"
                   class="flex items-center gap-2.5 px-3 h-9 rounded-[9px] hover:bg-subtle text-ink"><i
-                    class="fa-solid fa-filter w-4 text-muted"></i> New Opportunity</a>
-                <a href="/crm?tab=meetings" hx-boost="true"
+                    class="fa-solid fa-filter w-4 text-muted"></i> New Deal</a>
+                <a href="/google/meetings" hx-boost="true"
                   class="flex items-center gap-2.5 px-3 h-9 rounded-[9px] hover:bg-subtle text-ink"><i
                     class="fa-solid fa-calendar-plus w-4 text-muted"></i> Schedule Meeting</a>
-                <a href="/pms" hx-boost="true"
+                <a href="/projects/new" hx-boost="true"
                   class="flex items-center gap-2.5 px-3 h-9 rounded-[9px] hover:bg-subtle text-ink"><i
                     class="fa-solid fa-diagram-project w-4 text-muted"></i> New Project</a>
                 {% if ai_enabled %}
-                <a href="/ai/meeting" hx-boost="true"
+                <a href="/ai/chat" hx-boost="true"
                   class="flex items-center gap-2.5 px-3 h-9 rounded-[9px] hover:bg-subtle text-ink"><i
                     class="fa-solid fa-wand-magic-sparkles w-4 text-muted"></i> New AI Chat</a>
                 {% endif %}
@@ -631,7 +324,14 @@
         </header>
 
         <main id="app-main" class="flex-1 min-w-0">
-          <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 stack cred-stagger">
+          <div class="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6 stack cred-stagger">
+            {% if mod and mod['items']|length > 1 %}
+            <nav aria-label="{{ mod.label }} sections" class="lg:hidden flex items-center gap-1 bg-surface rounded-2xl p-1.5 text-[13px] overflow-x-auto max-w-full" style="border: 1px solid var(--border-dark);">
+              {% for it in mod['items'] %}
+              <a href="{{ it.href }}" hx-boost="true" {% if active_nav == it.key %}aria-current="page"{% endif %} class="px-3.5 min-h-[40px] inline-flex items-center rounded-xl whitespace-nowrap {% if active_nav == it.key %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ it.label }}</a>
+              {% endfor %}
+            </nav>
+            {% endif %}
             {% if flash_ok %}<div class="cred-alert-card flex items-center gap-3.5"><span
                 class="cred-chip cred-chip--success">done</span><span
                 class="text-[14px] text-[color:var(--text-dark)]">{{
@@ -677,7 +377,8 @@
   {% else %}
   <script>try { sessionStorage.removeItem('hg_live_meeting_v1'); } catch (_) { }</script>
   {% endif %}
-  <script src="/static/app.js?v=20261216j"></script>
+  <script src="/static/app.js?v=20261218b"></script>
+  {% if session and session.is_staff %}<script src="/static/recorder.js?v=20261223"></script>{% endif %}
 </body>
 
 </html>

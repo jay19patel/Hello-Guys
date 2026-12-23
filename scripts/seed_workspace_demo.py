@@ -343,7 +343,7 @@ async def _seed_pms(session: AsyncSession, owner_id: int | None, cust_ids: dict[
             Decimal("95000.00"),
             [
                 (
-                    "HyperFrames & Remotion Pack",
+                    "Reels Pack",
                     True,
                     [("Render Hindi & English sample pack", "done", "high", Decimal("12.0"))],
                 ),
@@ -428,7 +428,7 @@ async def _seed_ops_and_channels(session: AsyncSession, owner_id: int | None) ->
             "pending",
         ),
         (
-            "Review Veda Creative Studio rendered pack #1",
+            "Review Veda reels pack with client",
             "normal",
             "todo",
             now + timedelta(days=1),
@@ -458,7 +458,7 @@ async def _seed_ops_and_channels(session: AsyncSession, owner_id: int | None) ->
                     status=status,
                     assigned_to_id=owner_id,
                     created_by_id=owner_id,
-                    related_label="CRM / Studio",
+                    related_label="CRM",
                     related_url="/crm",
                 )
             )
@@ -483,12 +483,11 @@ async def _seed_ops_and_channels(session: AsyncSession, owner_id: int | None) ->
                 app_scope="workspace",
                 agent_id="ops_analyst",
                 summary=(
-                    "2 deals won (INR 1.85L + $4.8K), 1 Creative Studio pack rendered to done, "
+                    "2 deals won (INR 1.85L + $4.8K) "
                     "and 3 pending high-priority follow-ups."
                 ),
                 key_points_json=[
                     "FinEdge Pay LiveKit bilingual deal at negotiation stage.",
-                    "Creative Studio Asset #1 rendered cleanly (long + short MP4 + slide deck).",
                 ],
                 next_plan_json=[
                     "Send Kaveri HealthTech proposal",

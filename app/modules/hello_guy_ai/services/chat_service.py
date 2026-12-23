@@ -10,6 +10,7 @@ from app.core.unit_of_work import SQLAlchemyUnitOfWork
 from app.modules.hello_guy_ai.engine.agent_registry import (
     DEFAULT_AGENT_BLUEPRINTS,
     OBSOLETE_AGENT_IDS,
+    OBSOLETE_TOOL_NAMES,
 )
 from app.modules.hello_guy_ai.engine.runner import AgentRunner
 from app.modules.hello_guy_ai.engine.tool_protocol import ToolContext
@@ -74,18 +75,20 @@ class ChatService(BaseService):
                 await self._agents.add(existing)
                 changed = True
             else:
-                current = list(existing.allowed_tools_json or [])
+                saved = list(existing.allowed_tools_json or [])
+                current = [tool for tool in saved if tool not in OBSOLETE_TOOL_NAMES]
                 missing = [tool for tool in bp.allowed_tools if tool not in current]
-                if missing:
+                if missing or current != saved:
                     existing.allowed_tools_json = [*current, *missing]
                     changed = True
                 if "crm_assistant" in existing.system_prompt or (
                     bp.agent_id == "sales_assistant"
                     and "create_customer" not in existing.system_prompt
-                ) or (
-                    bp.agent_id == "general_assistant"
-                    and "studio_producer" not in existing.system_prompt
+                ) or any(
+                    stale in existing.system_prompt
+                    for stale in ("studio_producer", "studio_pipeline_status")
                 ):
+                    existing.role = bp.role
                     existing.description = bp.description
                     existing.system_prompt = bp.system_prompt
                     changed = True

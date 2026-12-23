@@ -1,11 +1,12 @@
-"""Authentication, JWT rotation, and RBAC team management service."""
+"""Google sign-in, JWT rotation, and RBAC team management service."""
 
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from app.core.base_service import BaseService
 from app.core.exceptions import ForbiddenError, NotFoundError
 from app.core.permissions import UserRole
-from app.core.security import PasswordHasherProtocol, PyJWTProvider
+from app.core.security import PyJWTProvider
 from app.core.unit_of_work import SQLAlchemyUnitOfWork
 from app.modules.auth_identity.api.schemas import (
     TokenPairRead,
@@ -13,9 +14,10 @@ from app.modules.auth_identity.api.schemas import (
     UserUpdate,
 )
 from app.modules.auth_identity.exceptions import (
+    EmailAlreadyExistsError,
     InactiveUserError,
     InvalidCredentialsError,
-    UsernameAlreadyExistsError,
+    NotInvitedError,
 )
 from app.modules.auth_identity.models.user import RefreshToken, User
 from app.modules.auth_identity.repositories.user_repository import (
@@ -30,8 +32,19 @@ def _ensure_utc(dt: datetime) -> datetime:
     return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
 
 
+@dataclass(frozen=True, slots=True)
+class GoogleIdentity:
+    """Who Google says just signed in."""
+
+    sub: str
+    email: str
+    email_verified: bool
+    name: str = ""
+    picture: str = ""
+
+
 class AuthService(BaseService):
-    """Handles user credentials, JWT issuance/rotation, and role governance."""
+    """Handles Google identities, JWT issuance/rotation, and role governance."""
 
     def __init__(
         self,
@@ -39,57 +52,105 @@ class AuthService(BaseService):
         uow: SQLAlchemyUnitOfWork,
         users: UserRepository,
         tokens: RefreshTokenRepository,
-        hasher: PasswordHasherProtocol,
         jwt_provider: PyJWTProvider,
         refresh_ttl_days: int = 14,
+        admin_emails: frozenset[str] = frozenset(),
+        open_first_admin: bool = False,
     ) -> None:
         self._uow = uow
         self._users = users
         self._tokens = tokens
-        self._hasher = hasher
         self._jwt = jwt_provider
         self._refresh_ttl = timedelta(days=refresh_ttl_days)
+        self._admin_emails = admin_emails
+        self._open_first_admin = open_first_admin
 
-    async def create_user(self, payload: UserCreate, *, commit: bool = True) -> User:
-        """Create a new user account with Argon2id password hash."""
-        existing = await self._users.get_by_username(payload.username, case_insensitive=True)
-        if existing is not None:
-            raise UsernameAlreadyExistsError(f"Username '{payload.username}' is already taken.")
-
-        user = User(
-            username=payload.username.strip(),
-            email=payload.email.strip(),
-            full_name=payload.full_name.strip(),
-            hashed_password=self._hasher.hash(payload.password),
-            role=payload.role.value,
-            timezone=payload.timezone,
-            is_active=True,
-            is_system_bot=payload.role == UserRole.SYSTEM_BOT,
+    async def create_user(self, payload: UserCreate) -> User:
+        """Invite a team member; the account is linked on their first Google sign-in."""
+        user = await self._add_user(
+            email=payload.email, full_name=payload.full_name, role=payload.role
         )
-        await self._users.add(user)
-        if commit:
-            await self._uow.commit()
+        await self._uow.commit()
         return user
 
-    async def authenticate(self, *, username: str, password: str) -> TokenPairRead:
-        """Verify user credentials, upgrade PBKDF2 hashes on login, and issue token pair."""
-        user = await self._users.get_by_username(username)
-        if user is None or user.is_system_bot:
-            raise InvalidCredentialsError("Invalid username or password.")
+    async def _add_user(self, *, email: str, full_name: str, role: UserRole) -> User:
+        email = email.strip().lower()
+        if await self._users.list_by_email(email):
+            raise EmailAlreadyExistsError(f"{email} is already in the team.")
+        user = User(
+            username=email,
+            email=email,
+            full_name=full_name.strip(),
+            role=role.value,
+            is_active=True,
+            is_system_bot=role == UserRole.SYSTEM_BOT,
+        )
+        await self._users.add(user)
+        return user
 
-        valid, upgraded_hash = self._hasher.verify_and_check_rehash(password, user.hashed_password)
-        if not valid:
-            raise InvalidCredentialsError("Invalid username or password.")
-        if not user.is_active:
-            raise InactiveUserError("User account is disabled.")
+    async def resolve_google_user(self, identity: GoogleIdentity) -> tuple[User, bool]:
+        """Map a Google identity to a team member; returns (user, is_first_sign_in).
 
-        if upgraded_hash is not None:
-            user.hashed_password = upgraded_hash
-            await self._users.save(user)
+        Does not commit: the caller stores the Google tokens and starts the session first.
+        """
+        if not identity.sub or not identity.email or not identity.email_verified:
+            raise InvalidCredentialsError("Google did not confirm this email address.")
+        user = await self._users.get_by_google_sub(identity.sub)
+        first = user is None
+        if user is None:
+            user = await self._match_invited(identity)
+            user.google_sub = identity.sub
+        if user.is_system_bot or not user.is_active:
+            raise InactiveUserError("This account is disabled. Ask your admin.")
+        user.avatar_url = identity.picture
+        if identity.name and user.full_name in ("", user.username):  # never typed by a person
+            user.full_name = identity.name[:200]
+        await self._users.save(user)
+        return user, first
 
+    async def _match_invited(self, identity: GoogleIdentity) -> User:
+        email = identity.email.strip().lower()
+        matches = await self._users.list_by_email(email)
+        if matches:
+            # Two rows with one email, or a row already tied to another Google id: never guess.
+            if len(matches) > 1 or matches[0].google_sub:
+                raise NotInvitedError(
+                    "This email is linked to a different Google account. Ask your admin."
+                )
+            return matches[0]
+
+        team_size = await self._users.count_team_users()
+        is_owner = email in self._admin_emails or (
+            self._open_first_admin and not self._admin_emails and team_size == 0
+        )
+        if not is_owner:
+            raise NotInvitedError(f"{email} is not invited. Ask your admin to add this email.")
+        if team_size == 1:
+            # The founder's old password account had another email: keep it and all its records.
+            sole = (await self._users.list_team_users(limit=1))[0]
+            if sole.google_sub is None and sole.role == UserRole.ADMIN.value:
+                sole.email = email
+                return sole
+        return await self._add_user(email=email, full_name=identity.name, role=UserRole.ADMIN)
+
+    async def start_session(self, user: User) -> TokenPairRead:
+        """Issue the app's own token pair for an already verified user."""
         pair = await self._issue_token_pair(user)
         await self._uow.commit()
         return pair
+
+    async def update_profile(
+        self, user_id: int, *, full_name: str, phone: str, job_title: str, about: str
+    ) -> None:
+        """A person edits their own details; email and photo stay with Google."""
+        user = await self._users.get_by_id(user_id)
+        if user is None:
+            raise NotFoundError(f"User {user_id} not found.", code="auth.user_not_found")
+        user.full_name = full_name.strip()
+        user.phone = phone.strip()
+        user.job_title = job_title.strip()
+        user.about = about.strip()
+        await self._uow.commit()
 
     async def refresh(self, raw_refresh_token: str) -> TokenPairRead:
         """Rotate an active refresh token; revokes all user sessions on token reuse."""
@@ -145,13 +206,19 @@ class AuthService(BaseService):
             raise ForbiddenError(
                 "You cannot change your own role or active state.", code="auth.self_change"
             )
-        if payload.password is not None:
-            user.hashed_password = self._hasher.hash(payload.password)
-            await self._tokens.revoke_all_for_user(user.id)
         if payload.is_active is False:
             await self._tokens.revoke_all_for_user(user.id)
         if payload.email is not None:
-            user.email = payload.email.strip()
+            email = payload.email.strip().lower()
+            if email != user.email.lower():
+                if user.google_sub:
+                    raise ForbiddenError(
+                        "This person already signed in with Google; their email cannot change.",
+                        code="auth.email_locked",
+                    )
+                if await self._users.list_by_email(email):
+                    raise EmailAlreadyExistsError(f"{email} is already in the team.")
+                user.email = email
         if payload.full_name is not None:
             user.full_name = payload.full_name.strip()
         if payload.role is not None:

@@ -2,16 +2,9 @@
 {% block content %}
 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
   <div class="min-w-0">
-    <div class="cred-meta mb-1.5">Channels · WhatsApp, Instagram &amp; Webhooks</div>
-    <h1 class="cred-hero-title">Channels &amp; Webhooks</h1>
+    <div class="cred-meta mb-1.5">Chats</div>
+    <h1 class="cred-hero-title">{{ {'accounts': 'Connected Accounts', 'approvals': 'AI Approvals', 'webhooks': 'Webhook Logs'}.get(tab, 'Chats Dashboard') }}</h1>
     <p class="cred-body-copy text-muted mt-2">{{ 'Track channel volume, unanswered messages, connected accounts, AI reply approvals, and webhook logs.' if ai_enabled else 'Track channel volume, unanswered messages, connected accounts, and inbound webhooks (Manual Mode).' }}</p>
-  </div>
-  <div class="inline-flex items-center gap-1 bg-surface rounded-2xl p-1.5 text-[13px] shrink-0 overflow-x-auto" style="border: 1px solid var(--border-dark);">
-    {% set wh_total = logs_page.total if logs_page is defined else (logs|length) %}
-    {% set ch_tabs = [('overview','Overview'), ('accounts','Accounts (' ~ (accounts|length) ~ ')'), ('approvals','Approvals (' ~ (approvals|length) ~ ')'), ('webhooks','Webhook Logs (' ~ wh_total ~ ')')] if ai_enabled else [('overview','Overview'), ('accounts','Accounts (' ~ (accounts|length) ~ ')'), ('webhooks','Webhook Logs (' ~ wh_total ~ ')')] %}
-    {% for k, lbl in ch_tabs %}
-    <a href="/channels?tab={{ k }}" hx-boost="true" class="px-3.5 min-h-[40px] inline-flex items-center rounded-xl transition-colors whitespace-nowrap {% if tab == k %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
-    {% endfor %}
   </div>
 </div>
 
@@ -28,10 +21,10 @@
       <span class="cred-chip cred-chip--success">0 waiting</span>
       {% endif %}
       {% if overview.token_alerts %}
-      <a href="/channels?tab=accounts" hx-boost="true" class="cred-chip cred-chip--warn">{{ overview.token_alerts|length }} token alert(s)</a>
+      <a href="/chats/accounts" hx-boost="true" class="cred-chip cred-chip--warn">{{ overview.token_alerts|length }} token alert(s)</a>
       {% endif %}
       {% if ai_enabled and overview.pending_approvals_count > 0 %}
-      <a href="/channels?tab=approvals" hx-boost="true" class="cred-chip cred-chip--accent">{{ overview.pending_approvals_count }} AI drafts waiting</a>
+      <a href="/chats/approvals" hx-boost="true" class="cred-chip cred-chip--accent">{{ overview.pending_approvals_count }} AI drafts waiting</a>
       {% endif %}
     </div>
     <h2 class="text-[20px] leading-[26px] font-bold text-[color:var(--text-dark)]">
@@ -54,13 +47,13 @@
   <div class="flex flex-col sm:flex-row sm:items-center gap-3 shrink-0">
     <nav class="inline-flex items-center gap-1 rounded-xl p-1 text-[12.5px]" style="background: var(--surface-ghost-light); border: 1px solid var(--border-light);" aria-label="Reporting period">
       {% for r in overview.ranges %}
-      <a href="/channels?tab=overview&days={{ r }}" hx-boost="true"
+      <a href="/chats/dash?days={{ r }}" hx-boost="true"
          class="h-8 px-3 rounded-lg inline-flex items-center font-medium transition-colors {% if r == overview.days %}bg-[color:var(--surface-1)] text-[color:var(--text-dark)] font-semibold shadow-sm{% else %}text-[color:var(--text-dark-2)] hover:text-[color:var(--text-dark)]{% endif %}">
         {{ r }}d
       </a>
       {% endfor %}
     </nav>
-    <a href="/inbox" hx-boost="true" class="btn btn-primary">
+    <a href="/chats/inbox" hx-boost="true" class="btn btn-primary">
       <i class="fa-solid fa-inbox text-[12px]"></i> Open Unified Inbox
     </a>
   </div>
@@ -91,7 +84,7 @@
       <h2 class="cred-card-title text-[color:var(--text-hero)]">Messages Awaiting Reply ({{ overview.awaiting_count }})</h2>
       <p class="cred-caption mt-0.5">Contacts whose latest message has not been answered yet, sorted by longest wait time first.</p>
     </div>
-    <a href="/inbox" hx-boost="true" class="btn btn-ghost btn-sm">Open Inbox →</a>
+    <a href="/chats/inbox" hx-boost="true" class="btn btn-ghost btn-sm">Open Inbox →</a>
   </div>
 
   {% if overview.awaiting_replies %}
@@ -110,7 +103,7 @@
         {% for row in overview.awaiting_replies %}
         <tr class="hover:bg-subtle/50 transition-colors">
           <td class="px-4 py-3.5">
-            <a href="/inbox?kind=contact&selected_id={{ row.contact_id }}" hx-boost="true" class="font-semibold text-ink hover:underline block truncate max-w-[190px]">
+            <a href="/chats/inbox?kind=contact&selected_id={{ row.contact_id }}" hx-boost="true" class="font-semibold text-ink hover:underline block truncate max-w-[190px]">
               {{ row.contact_name }}
             </a>
             {% if row.username %}
@@ -120,7 +113,7 @@
           <td class="px-4 py-3.5 whitespace-nowrap">
             <div class="flex items-center gap-2">
               <span class="cred-chip cred-chip--neutral">{{ row.platform|lower }}</span>
-              <a href="/channels/accounts/{{ row.account_id }}" hx-boost="true" class="text-[13px] text-muted hover:text-ink truncate max-w-[160px]">{{ row.account_name }}</a>
+              <a href="/chats/accounts/{{ row.account_id }}" hx-boost="true" class="text-[13px] text-muted hover:text-ink truncate max-w-[160px]">{{ row.account_name }}</a>
             </div>
           </td>
           <td class="px-4 py-3.5 max-w-[320px]">
@@ -136,7 +129,7 @@
             {% endif %}
           </td>
           <td class="px-4 py-3.5 text-right whitespace-nowrap">
-            <a href="/inbox?kind=contact&selected_id={{ row.contact_id }}" hx-boost="true" class="btn btn-ghost btn-sm">Reply →</a>
+            <a href="/chats/inbox?kind=contact&selected_id={{ row.contact_id }}" hx-boost="true" class="btn btn-ghost btn-sm">Reply →</a>
           </td>
         </tr>
         {% endfor %}
@@ -174,7 +167,7 @@
         <div class="cred-meta">account breakdown</div>
         <h2 class="cred-card-title text-[color:var(--text-hero)]">Messages by Channel Account</h2>
       </div>
-      <a href="/channels?tab=accounts" hx-boost="true" class="btn btn-ghost btn-sm">All Accounts</a>
+      <a href="/chats/accounts" hx-boost="true" class="btn btn-ghost btn-sm">All Accounts</a>
     </div>
     {% if overview.by_account %}
     <div class="relative h-[180px]">
@@ -182,7 +175,7 @@
     </div>
     <div class="cred-list pt-2 border-t border-line">
       {% for acc in overview.by_account %}
-      <a href="/channels/accounts/{{ acc.id }}" hx-boost="true" class="cred-list-row">
+      <a href="/chats/accounts/{{ acc.id }}" hx-boost="true" class="cred-list-row">
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-2">
             <span class="text-[13.5px] font-semibold text-ink truncate">{{ acc.name }}</span>
@@ -232,7 +225,7 @@
         {% set m = row.message %}
         {% set mc = row.contact %}
         {% set ma = row.account %}
-        <a href="/inbox?kind=contact&selected_id={{ mc.id }}" hx-boost="true" class="cred-list-row flex-col items-stretch gap-1">
+        <a href="/chats/inbox?kind=contact&selected_id={{ mc.id }}" hx-boost="true" class="cred-list-row flex-col items-stretch gap-1">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5 min-w-0">
               <span class="cred-chip {% if m.direction == 'incoming' %}cred-chip--success{% else %}cred-chip--accent{% endif %}">
@@ -287,13 +280,13 @@
           {% set acc = row.account %}
           <tr data-platform="{{ acc.platform|lower }}" class="hover:bg-subtle/50 transition-colors">
             <td class="px-4 py-3">
-              <a href="/inbox?kind=contact&selected_id={{ c.id }}" hx-boost="true" class="font-semibold text-ink hover:underline block truncate max-w-[180px]">
+              <a href="/chats/inbox?kind=contact&selected_id={{ c.id }}" hx-boost="true" class="font-semibold text-ink hover:underline block truncate max-w-[180px]">
                 {{ c.name or c.username or c.external_user_id }}
               </a>
               <span class="cred-caption font-mono">{{ c.phone or c.external_user_id }}</span>
             </td>
             <td class="px-4 py-3 whitespace-nowrap">
-              <a href="/channels/accounts/{{ acc.id }}" hx-boost="true" class="cred-caption hover:text-ink">{{ acc.name }}</a>
+              <a href="/chats/accounts/{{ acc.id }}" hx-boost="true" class="cred-caption hover:text-ink">{{ acc.name }}</a>
             </td>
             <td class="px-4 py-3 whitespace-nowrap">
               {% if row.awaiting %}
@@ -387,6 +380,7 @@
           </div>
           <button type="button" onclick="copyText('chMetaWebhookUrl', this)" class="btn btn-ghost btn-sm shrink-0">Copy</button>
         </div>
+{% if session.is_admin %}
         <div class="cred-list-row">
           <div class="min-w-0 flex-1">
             <div class="cred-meta">Verify Token</div>
@@ -394,6 +388,7 @@
           </div>
           <button type="button" onclick="copyText('chMetaVerifyToken', this)" class="btn btn-ghost btn-sm shrink-0">Copy</button>
         </div>
+        {% endif %}
       </div>
 
       {% if session.is_admin %}
@@ -428,7 +423,7 @@
       {% set st = account_stats.get(acc.id, {}) %}
       {% set th = acc.token_health %}
       <div class="cred-list-row flex-wrap sm:flex-nowrap">
-        <a href="/channels/accounts/{{ acc.id }}" hx-boost="true" class="min-w-0 flex-1 flex items-center gap-3.5 group">
+        <a href="/chats/accounts/{{ acc.id }}" hx-boost="true" class="min-w-0 flex-1 flex items-center gap-3.5 group">
           <span class="cred-row-icon">
             {% if acc.platform == 'whatsapp' %}<i class="fa-brands fa-whatsapp text-[17px]"></i>
             {% elif acc.platform == 'instagram' %}<i class="fa-brands fa-instagram text-[17px]"></i>
@@ -457,7 +452,7 @@
               <i class="fa-solid fa-plug-circle-check text-[11px]"></i> Verify
             </button>
           </form>
-          <a href="/channels/accounts/{{ acc.id }}" hx-boost="true" class="btn btn-ghost btn-sm">
+          <a href="/chats/accounts/{{ acc.id }}" hx-boost="true" class="btn btn-ghost btn-sm">
             Open <i class="fa-solid fa-arrow-right text-[11px]"></i>
           </a>
         </div>
@@ -502,8 +497,7 @@
 {% set lp = logs_page if logs_page is defined else none %}
 <section class="space-y-4">
   <!-- Filters & Search -->
-  <form hx-get="/channels" hx-target="#app-main" class="card p-4 flex flex-wrap items-center gap-2.5">
-    <input type="hidden" name="tab" value="webhooks" />
+  <form hx-get="/chats/webhooks" hx-target="#app-main" class="card p-4 flex flex-wrap items-center gap-2.5">
     <input type="hidden" name="page" value="1" />
     <input type="search" name="wh_q" value="{{ wf.q }}" placeholder="Search sender, account ID, error or payload..." class="hg-input flex-1 min-w-[220px]" />
     <select name="wh_provider" class="hg-select w-auto min-w-[130px]" onchange="this.form.requestSubmit()">
@@ -524,7 +518,7 @@
     </select>
     <button type="submit" class="btn btn-primary btn-sm">Filter</button>
     {% if wf.q or wf.provider or wf.status %}
-    <a href="/channels?tab=webhooks&page_size={{ wf.page_size }}" hx-boost="true" class="btn btn-ghost btn-sm">Clear</a>
+    <a href="/chats/webhooks?page_size={{ wf.page_size }}" hx-boost="true" class="btn btn-ghost btn-sm">Clear</a>
     {% endif %}
   </form>
 
@@ -572,7 +566,7 @@
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="cred-chip cred-chip--neutral">{{ row.platform|lower }}</span>
                 {% if row.account %}
-                <a href="/channels/accounts/{{ row.account.id }}" hx-boost="true" class="font-semibold text-ink hover:underline">
+                <a href="/chats/accounts/{{ row.account.id }}" hx-boost="true" class="font-semibold text-ink hover:underline">
                   {{ row.account.name }}
                 </a>
                 {% else %}
@@ -617,7 +611,7 @@
     </div>
 
     {% if lp and lp.total_pages > 1 %}
-    {% set qs_base = '/channels?tab=webhooks&page_size=' ~ wf.page_size ~ ('&wh_provider=' ~ (wf.provider|urlencode) if wf.provider else '') ~ ('&wh_status=' ~ (wf.status|urlencode) if wf.status else '') ~ ('&wh_q=' ~ (wf.q|urlencode) if wf.q else '') %}
+    {% set qs_base = '/chats/webhooks?page_size=' ~ wf.page_size ~ ('&wh_provider=' ~ (wf.provider|urlencode) if wf.provider else '') ~ ('&wh_status=' ~ (wf.status|urlencode) if wf.status else '') ~ ('&wh_q=' ~ (wf.q|urlencode) if wf.q else '') %}
     <div class="px-6 py-4 border-t border-line flex items-center justify-between gap-3 flex-wrap">
       <span class="cred-caption">Page {{ lp.page }} of {{ lp.total_pages }}</span>
       <div class="flex items-center gap-1.5 flex-wrap">

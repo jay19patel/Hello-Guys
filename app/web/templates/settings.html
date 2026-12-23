@@ -1,21 +1,71 @@
 {% extends "base.html" %}
 {% block content %}
+{% if page == 'team' %}
+<div class="min-w-0">
+  <h1 class="cred-hero-title">Team &amp; Access</h1>
+  <p class="cred-body-copy text-muted mt-2">Who can sign in, and the shared Google account.</p>
+</div>
+
+<!-- TEAM & BUSINESS GOOGLE ACCOUNT -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+  <section class="lg:col-span-7 card p-6 space-y-4 min-w-0">
+    <div>
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Team</h2>
+      <p class="cred-caption mt-0.5">Only these Google emails can sign in.</p>
+    </div>
+    <form hx-post="/web/settings/team" hx-target="#app-main" class="flex flex-wrap gap-2">
+      <input type="email" name="email" required maxlength="150" placeholder="Google email" aria-label="Google email" class="hg-input cred-proper flex-1 min-w-[200px]" />
+      <select name="role" aria-label="Role" class="hg-select w-auto"><option>Agent</option><option>Viewer</option><option>Admin</option></select>
+      <button type="submit" class="btn btn-primary btn-sm">Invite</button>
+    </form>
+    <div class="cred-list">
+      {% for m in team %}
+      <form hx-post="/web/settings/team/{{ m.id }}" hx-target="#app-main" class="cred-list-row flex-wrap">
+        <div class="min-w-0 flex-1">
+          <div class="text-[13.5px] font-semibold text-ink truncate cred-proper">{{ m.full_name or m.username }}</div>
+          {% if m.google_sub %}
+          <div class="text-[12px] text-muted truncate cred-proper">{{ m.email }}{% if not m.is_active %} · disabled{% endif %}</div>
+          {% else %}
+          <input type="email" name="email" maxlength="150" value="{{ m.email }}" aria-label="Google email of {{ m.username }}" class="hg-input cred-proper mt-1" />
+          <div class="text-[12px] text-muted mt-1">{{ 'Has not signed in yet' if m.is_active else 'Disabled' }}</div>
+          {% endif %}
+        </div>
+        {% if m.id == session.user.id %}
+        <span class="cred-chip cred-chip--neutral">{{ m.role }} · You</span>
+        {% else %}
+        <select name="role" aria-label="Role of {{ m.username }}" class="hg-select w-auto">{% for r in ['Admin', 'Agent', 'Viewer'] %}<option {% if m.role == r %}selected{% endif %}>{{ r }}</option>{% endfor %}</select>
+        <select name="active" aria-label="Access of {{ m.username }}" class="hg-select w-auto"><option value="true">Can sign in</option><option value="false" {% if not m.is_active %}selected{% endif %}>Disabled</option></select>
+        <button type="submit" class="btn btn-ghost btn-sm">Save</button>
+        {% endif %}
+      </form>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="lg:col-span-5 card p-6 space-y-4 min-w-0">
+    <div class="flex items-center justify-between gap-2">
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Business Google Account</h2>
+      <span class="cred-chip {% if gstatus.is_connected %}cred-chip--success{% else %}cred-chip--neutral{% endif %}">{{ 'Connected' if gstatus.is_connected else 'Not Connected' }}</span>
+    </div>
+    <p class="cred-caption">Used only when nobody is signed in, such as the website chat bot booking a meeting. Your team uses their own accounts.</p>
+    {% if gstatus.email %}<p class="text-[13px] text-ink cred-proper">{{ gstatus.email }}</p>{% endif %}
+    <div class="flex flex-wrap items-center gap-2">
+      <a href="/web/settings/google/connect" class="btn btn-ghost btn-sm"><i class="fa-brands fa-google" aria-hidden="true"></i> {{ 'Change account' if gstatus.is_connected else 'Connect' }}</a>
+      <button type="button" onclick="runInlineConnectionTest('google')" class="btn btn-ghost btn-sm">Test</button>
+    </div>
+    <div id="google-test-result"></div>
+  </section>
+</div>
+{% else %}
 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
   <div class="min-w-0">
-    <div class="cred-meta mb-1.5">Workspace Configuration · Organized by Module</div>
-    <h1 class="cred-hero-title">Settings</h1>
-    <p class="cred-body-copy text-muted mt-2">
-      {% if ai_enabled %}
-      Manage AI models, team agents, realtime voice calling, Studio trend research, and Google Workspace in clear sections.
-      {% else %}
-      AI Mode is OFF (Manual Mode). Manage Google Workspace or turn AI Mode ON below to configure local or online/cloud AI URLs.
-      {% endif %}
-    </p>
+    <h1 class="cred-hero-title">AI &amp; Voice</h1>
+    <p class="cred-body-copy text-muted mt-2">{{ 'Models, agents and voice calling.' if ai_enabled else 'AI is off. Turn it on here to set up models and voice.' }}</p>
   </div>
   {% if ai_enabled %}
   <div class="flex flex-wrap items-center gap-2 shrink-0">
     <button type="button" onclick="detectLocalServices('all')" class="btn btn-ghost btn-sm"><i class="fa-solid fa-radar"></i> Scan Local System</button>
-    <a href="/ai/analytics" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-chart-line"></i> View AI Telemetry</a>
+    <a href="/ai/dash" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-chart-line"></i> View AI Telemetry</a>
   </div>
   {% endif %}
 </div>
@@ -37,7 +87,7 @@
     {% if not ai_status.mode_locked %}
     <form method="post" action="/web/hub/ai-toggle" hx-post="/web/hub/ai-toggle" hx-target="#app-main" class="m-0">
       <input type="hidden" name="enabled" value="{{ '0' if ai_enabled else '1' }}" />
-      <input type="hidden" name="return_to" value="/settings" />
+      <input type="hidden" name="return_to" value="/settings/ai" />
       {% if ai_enabled %}
       <button type="submit" class="btn btn-ghost btn-sm"><i class="fa-solid fa-power-off"></i> Turn AI OFF (Manual Mode)</button>
       {% else %}
@@ -57,16 +107,14 @@
   <button type="button" data-settings-tab="models" onclick="filterSettingsTab('models', this)" class="btn btn-ghost btn-sm"><i class="fa-solid fa-microchip"></i> 1. AI Models ({{ models|length }})</button>
   <button type="button" data-settings-tab="agents" onclick="filterSettingsTab('agents', this)" class="btn btn-ghost btn-sm"><i class="fa-solid fa-robot"></i> 2. Agent Profiles ({{ agents|length }})</button>
   <button type="button" data-settings-tab="voice" onclick="filterSettingsTab('voice', this)" class="btn btn-ghost btn-sm"><i class="fa-solid fa-phone-volume"></i> 3. Voice, STT &amp; Calling</button>
-  <button type="button" data-settings-tab="research" onclick="filterSettingsTab('research', this)" class="btn btn-ghost btn-sm"><i class="fa-solid fa-lightbulb"></i> 4. Studio Research</button>
-  <button type="button" data-settings-tab="google" onclick="filterSettingsTab('google', this)" class="btn btn-ghost btn-sm"><i class="fa-brands fa-google"></i> 5. Google Workspace</button>
 </div>
 
 <!-- SECTION 1: AI MODELS -->
 <section class="settings-section space-y-4" data-section="models">
   <div class="pb-1">
-    <div class="cred-meta">Section 1 · Brain &amp; LLM Keys</div>
+    <div class="cred-meta">Brain &amp; LLM Keys</div>
     <h2 class="cred-card-title text-[color:var(--text-hero)]">AI Models (LiteLLM Registry)</h2>
-    <p class="cred-caption mt-0.5">Used across AI Meeting Room, Studio scripts, research, and agent automations.</p>
+    <p class="cred-caption mt-0.5">Used across AI Meeting Room and agent automations.</p>
   </div>
 
   <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
@@ -107,8 +155,7 @@
           <div>
             <label class="caps block mb-1">Model Kind</label>
             <select name="kind" class="hg-select">
-              <option value="chat">Chat (Agents &amp; Scripts)</option>
-              <option value="image">Image (Studio Poster BG)</option>
+              <option value="chat">Chat (Agents)</option>
               <option value="embedding">Embedding (RAG)</option>
             </select>
           </div>
@@ -253,7 +300,7 @@
 <!-- SECTION 2: AGENT PROFILES -->
 <section class="settings-section space-y-4" data-section="agents">
   <div class="pb-1">
-    <div class="cred-meta">Section 2 · AI Specialists &amp; Routing</div>
+    <div class="cred-meta">AI Specialists &amp; Routing</div>
     <h2 class="cred-card-title text-[color:var(--text-hero)]">Per-Agent Voice, Meeting Role, Colour &amp; Model</h2>
     <p class="cred-caption mt-0.5">Customize each specialist's speaking voice, live-call inclusion, UI accent color, and dedicated LLM override.</p>
   </div>
@@ -298,7 +345,7 @@
 <!-- SECTION 3: VOICE, SPEECH-TO-TEXT & REALTIME CALLING -->
 <section class="settings-section space-y-4" data-section="voice">
   <div class="pb-1">
-    <div class="cred-meta">Section 3 · Real-Time Audio &amp; Calls</div>
+    <div class="cred-meta">Real-Time Audio &amp; Calls</div>
     <h2 class="cred-card-title text-[color:var(--text-hero)]">Voice (TTS), Whisper STT &amp; Realtime Calling</h2>
     <p class="cred-caption mt-0.5">Configure cloud APIs (Groq / OpenAI / Edge TTS) or connect local GPU voice &amp; cloning via SSH Bridge — zero local runtime required in core.</p>
   </div>
@@ -433,90 +480,12 @@
         </div>
       </div>
       <div class="flex justify-end pt-1">
-        <a href="/ai/meeting" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-headset"></i> Open Voice Room</a>
+        <a href="/ai/chat" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-headset"></i> Open Voice Room</a>
       </div>
     </div>
   </div>
 </section>
 {% endif %}
 
-<!-- SECTION 4 & 5: CREATIVE STUDIO RESEARCH & GOOGLE WORKSPACE -->
-<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-  {% if ai_enabled %}
-  <section class="settings-section lg:col-span-6 space-y-3 min-w-0" data-section="research">
-    <div class="pb-1">
-      <div class="cred-meta">Section 4 · Content Ideation</div>
-      <h2 class="cred-card-title text-[color:var(--text-hero)]">Creative Studio Research</h2>
-      <p class="cred-caption">Daily 07:30 scan of Google News &amp; YouTube to feed <a href="/studio/ideas" hx-boost="true" class="text-[color:var(--text-hero)] underline">Content Ideas</a>.</p>
-    </div>
-
-    <div class="card p-6 space-y-3 min-w-0">
-      <div>
-        <div class="cred-meta">Topics &amp; YouTube API</div>
-        <h3 class="text-[17px] font-semibold text-[color:var(--text-hero)]">Trend Topics &amp; YouTube Data API v3</h3>
-        <p class="cred-caption mt-0.5">Leave topics blank to auto-derive from your CMS solutions &amp; CRM services.</p>
-      </div>
-      <form hx-post="/web/settings/research" hx-target="#app-main" class="space-y-3">
-        <div>
-          <label class="caps block mb-1">Topics (one per line, max 4)</label>
-          <textarea name="research_topics" rows="3" placeholder="AI chatbot for clinics&#10;WhatsApp automation for shops" class="hg-textarea cred-proper">{{ ai_cfg.research_topics }}</textarea>
-        </div>
-        <div>
-          <label class="caps block mb-1">YouTube Data API v3 Key</label>
-          <input type="password" name="youtube_api_key" placeholder="{{ 'Saved · leave blank to keep' if ai_cfg.youtube_api_key_encrypted else 'Not set (News-only research)' }}" class="hg-input" />
-        </div>
-        {% if ai_cfg.youtube_api_key_encrypted %}
-        <label class="inline-flex items-center gap-2 text-[12px] text-muted"><input type="checkbox" name="clear_youtube_api_key" value="1" /> Remove saved YouTube key</label>
-        {% endif %}
-        <div class="flex justify-end"><button type="submit" class="btn btn-ghost btn-sm">Save Research</button></div>
-      </form>
-    </div>
-  </section>
-  {% endif %}
-
-  <section class="settings-section {{ 'lg:col-span-6' if ai_enabled else 'lg:col-span-12' }} space-y-3 min-w-0" data-section="google">
-    <div class="pb-1">
-      <div class="cred-meta">Section 5 · External Workspace</div>
-      <h2 class="cred-card-title text-[color:var(--text-hero)]">Google Workspace Integration</h2>
-      <p class="cred-caption">Used by AI agents for Calendar invites, Drive docs, and Sheets updates.</p>
-    </div>
-
-    <div class="card p-6 space-y-4 min-w-0">
-      <div class="flex items-center justify-between gap-2">
-        <div>
-          <div class="cred-meta">OAuth2 Credentials</div>
-          <h3 class="text-[17px] font-semibold text-[color:var(--text-hero)]">Google OAuth2 Credentials</h3>
-        </div>
-        <span class="cred-chip {% if gstatus.is_connected %}cred-chip--success{% else %}cred-chip--neutral{% endif %}">{{ 'Connected' if gstatus.is_connected else 'Not Connected' }}</span>
-      </div>
-
-      <form hx-post="/web/settings/google/config" hx-target="#app-main" class="space-y-3">
-        <div>
-          <label class="caps block mb-1">Google Client ID</label>
-          <input type="text" name="client_id" required placeholder="xxxx.apps.googleusercontent.com" class="hg-input cred-proper" />
-        </div>
-        <div>
-          <label class="caps block mb-1">Google Client Secret</label>
-          <input type="password" name="client_secret" placeholder="GOCSPX-…" class="hg-input" />
-        </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label class="caps block mb-1">Refresh Token (Optional)</label>
-            <input type="password" name="refresh_token" placeholder="1//…" class="hg-input" />
-          </div>
-          <div>
-            <label class="caps block mb-1">Calendar ID</label>
-            <input type="text" name="calendar_id" value="{{ gstatus.calendar_id or 'primary' }}" class="hg-input cred-proper" />
-          </div>
-        </div>
-        <div class="flex flex-wrap items-center gap-2 pt-1">
-          <button type="submit" class="btn btn-ghost btn-sm">Save Credentials</button>
-          <a href="/web/settings/google/connect" class="btn btn-ghost btn-sm"><i class="fa-brands fa-google"></i> Connect Google OAuth</a>
-          <button type="button" onclick="runInlineConnectionTest('google')" class="btn btn-ghost btn-sm">Test Google Connection</button>
-        </div>
-        <div id="google-test-result"></div>
-      </form>
-    </div>
-  </section>
-</div>
+{% endif %}
 {% endblock %}

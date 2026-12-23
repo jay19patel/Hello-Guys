@@ -15,7 +15,7 @@ ProjectHealth = Literal["on_track", "at_risk", "delayed", "completed"]
 
 
 class ProjectCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     name: str = Field(min_length=1, max_length=200)
     description: str = ""
     health: ProjectHealth = "on_track"
@@ -43,7 +43,7 @@ class ProjectRead(BaseModel):
 
 
 class MilestoneCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     title: str = Field(min_length=1, max_length=200)
     due_date: date | None = None
 
@@ -58,7 +58,7 @@ class MilestoneRead(BaseModel):
 
 
 class TaskCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     title: str = Field(min_length=1, max_length=240)
     description: str = ""
     parent_id: int | None = None
@@ -77,7 +77,7 @@ class TaskTreeNodeSchema(BaseModel):
 
 
 class TaskUpdate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     status: Literal["open", "working", "review", "done", "cancelled"] | None = None
     priority: Literal["low", "medium", "high", "urgent"] | None = None
     parent_id: int | None = None
@@ -101,7 +101,7 @@ class TaskRead(BaseModel):
 
 
 class TimeLogCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     hours: Decimal = Field(ge=Decimal("0.05"), le=24, decimal_places=2)  # Django log_time bounds
     note: str = ""
     logged_date: date

@@ -70,10 +70,17 @@ async def generate_brief(
 async def export_briefs_csv(
     _principal: CurrentPrincipalDep, service: BriefServiceDep
 ) -> StreamingResponse:
-    result = await service.list_briefs(params=PageParams(page=1, page_size=100))
+    items = []
+    page = 1
+    while True:  # page through everything; a silently cut-off export looks complete
+        result = await service.list_briefs(params=PageParams(page=page, page_size=100))
+        items.extend(result.items)
+        if page >= result.total_pages:
+            break
+        page += 1
     rows = [
         [b.id, b.title, b.target_type, b.target_id, b.status, b.brief_date, b.summary]
-        for b in result.items
+        for b in items
     ]
     return csv_streaming_response(
         filename="briefs.csv",

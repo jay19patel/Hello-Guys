@@ -1,6 +1,7 @@
 """Integration tests for FastAPI Jinja2 SSR + HTMX dashboard UI and cookie auth."""
 
 import httpx
+from tests.helpers import web_login
 
 
 async def test_unauthenticated_redirects_and_static_assets(client: httpx.AsyncClient) -> None:
@@ -24,26 +25,14 @@ async def test_unauthenticated_redirects_and_static_assets(client: httpx.AsyncCl
 async def test_ssr_login_bootstrap_all_pages_and_htmx_mutations(
     client: httpx.AsyncClient,
 ) -> None:
-    # 1. Login page prompts first-admin bootstrap when empty DB.
+    # 1. Login page offers Google only, and says so when the server is not set up yet.
     login_get = await client.get("/login")
     assert login_get.status_code == 200
-    assert "Create Admin" in login_get.text
+    assert 'type="password"' not in login_get.text
+    assert "GOOGLE_CLIENT_ID" in login_get.text
 
-    # 2. Submit bootstrap login form -> sets HttpOnly cookies and redirects to /.
-    login_post = await client.post(
-        "/login",
-        data={
-            "mode": "bootstrap",
-            "username": "ssradmin",
-            "email": "ssr@helloguys.local",
-            "full_name": "SSR Admin",
-            "password": "StrongPassword123!",
-        },
-        follow_redirects=False,
-    )
-    assert login_post.status_code == 303
-    assert login_post.headers["location"] == "/"
-    assert "hg_access_token" in client.cookies
+    # 2. Browser session.
+    await web_login(client, "ssradmin")
 
     # 3. API calls from JS (e.g. Cmd+K search) authenticate automatically via HttpOnly cookie.
     me_resp = await client.get("/api/v1/auth/me")
@@ -53,11 +42,11 @@ async def test_ssr_login_bootstrap_all_pages_and_htmx_mutations(
     # 4. Perform HTMX partial mutations across Follow-ups, CRM, CMS, and Settings.
     fu_post = await client.post(
         "/web/follow-ups/quick-add",
-        data={"text": "Call Priya tomorrow 10am urgent", "return_to": "/follow-ups"},
+        data={"text": "Call Priya tomorrow 10am urgent", "return_to": "/my-day/follow-ups"},
         headers={"HX-Request": "true"},
     )
     assert fu_post.status_code == 200
-    assert fu_post.headers["hx-redirect"] == "/follow-ups"
+    assert fu_post.headers["hx-redirect"] == "/my-day/follow-ups"
 
     crm_post = await client.post(
         "/web/crm/customers",
@@ -74,7 +63,7 @@ async def test_ssr_login_bootstrap_all_pages_and_htmx_mutations(
         headers={"HX-Request": "true"},
     )
     assert crm_post.status_code == 200
-    assert crm_post.headers["hx-redirect"] == "/crm?tab=customers"
+    assert crm_post.headers["hx-redirect"] == "/sales/customers"
 
     pms_proj = await client.post(
         "/web/pms/projects",
@@ -87,7 +76,7 @@ async def test_ssr_login_bootstrap_all_pages_and_htmx_mutations(
         headers={"HX-Request": "true"},
     )
     assert pms_proj.status_code == 200
-    assert pms_proj.headers["hx-redirect"].startswith("/pms?project_id=")
+    assert pms_proj.headers["hx-redirect"] == "/projects/1/tasks"
 
     cms_post = await client.post(
         "/web/cms/solutions",
@@ -95,20 +84,7 @@ async def test_ssr_login_bootstrap_all_pages_and_htmx_mutations(
         headers={"HX-Request": "true"},
     )
     assert cms_post.status_code == 200
-    assert cms_post.headers["hx-redirect"] == "/cms?tab=solutions"
-
-    studio_post = await client.post(
-        "/web/studio/assets/create",
-        data={
-            "title": "Product Launch Reel",
-            "kind": "video",
-            "fmt": "1080x1920",
-            "script": "Hook line",
-        },
-        headers={"HX-Request": "true"},
-    )
-    assert studio_post.status_code == 200
-    assert studio_post.headers["hx-redirect"] == "/studio"
+    assert cms_post.headers["hx-redirect"] == "/website/solutions"
 
     # Enable AI mode from the Hub switch so AI & Realtime Voice SSR routes are active below.
     toggle_resp = await client.post(
@@ -121,29 +97,27 @@ async def test_ssr_login_bootstrap_all_pages_and_htmx_mutations(
 
     # 5. Verify Hub Portal, Core My Day/Overview, and all Module SSR pages render with DB data.
     pages = [
-        ("/", "Hello Guy AI"),
+        ("/", "Workspace Hub"),
         ("/", "Priya Patel"),
-        ("/core", "Pipeline Funnel"),
-        ("/core/today", "My Day"),
-        ("/follow-ups", "Priya"),
-        ("/follow-ups?status=pending&mine=true", "Action Queue"),
-        ("/notifications", "Notification Center"),
-        ("/notifications?state=unread", "Unread Only"),
-        ("/ai/analytics", "Live Running Agents"),
-        ("/ai/meeting", "Meeting with AI"),
-        ("/agents", "Multi-Agent Studio"),
-        ("/inbox", "Unified Inbox"),
-        ("/crm", "Priya Patel"),
-        ("/crm?tab=customers&stage=vip", "Head of Growth"),
-        ("/pms?view=timeline", "Project Delivery Timeline"),
-        ("/pms?view=board", "AI Portal Launch"),
-        ("/cms?tab=solutions", "AI Automation Suite"),
-        ("/studio", "Creative Studio"),
-        ("/studio?tab=review", "Product Launch Reel"),
-        ("/ops", "Ops, Jobs &amp; Briefs"),
-        ("/channels", "Channels &amp; Webhooks"),
-        ("/google", "Google Workspace"),
-        ("/settings", "AI Chat LLM Provider (LiteLLM)"),
+        ("/my-day/reports", "Pipeline Funnel"),
+        ("/my-day/dash", "My Day"),
+        ("/my-day/follow-ups", "Priya"),
+        ("/my-day/follow-ups?status=pending&mine=true", "My Day · Follow-ups"),
+        ("/my-day/notifications", "Notification Center"),
+        ("/my-day/notifications?state=unread", "Unread Only"),
+        ("/ai/dash", "Live Running Agents"),
+        ("/ai/chat", "Meeting with AI"),
+        ("/ai/agents", "Active Workspace LLM"),
+        ("/chats/inbox", "Website, WhatsApp, Instagram"),
+        ("/sales/dash", "Priya Patel"),
+        ("/sales/customers?stage=vip", "Head of Growth"),
+        ("/projects/1/timeline", "AI Portal Launch"),
+        ("/projects/1/board", "AI Portal Launch"),
+        ("/website/solutions", "AI Automation Suite"),
+        ("/settings/jobs", "Background Jobs"),
+        ("/chats/dash", "Chats Dashboard"),
+        ("/google/dash", "Google Calendar is not connected"),
+        ("/settings/ai", "AI Chat LLM Provider (LiteLLM)"),
     ]
     for path, expected_snippet in pages:
         resp = await client.get(path)

@@ -1,4 +1,4 @@
-"""Voice services (STT + Edge TTS) implementing SpeechPort for Voice Calls and Studio."""
+"""Voice services (STT + Edge TTS) implementing SpeechPort for Voice Calls."""
 
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ _MALE_VOICES: frozenset[str] = frozenset(
     }
 )
 _MULTILINGUAL_PROMPT = (
-    "नमस्ते, Hello, Creative Studio, CRM, Hello-Guys — Hindi, Gujarati and English conversation."
+    "नमस्ते, Hello, CRM, Hello-Guys — Hindi, Gujarati and English conversation."
 )
 _CODE_BLOCK_RE = re.compile(r"```[\s\S]*?```")
 _INLINE_CODE_RE = re.compile(r"`([^`]*)`")
@@ -455,30 +455,6 @@ async def synthesize_speech_async(
     if isinstance(last_exc, VoiceProcessingError):
         raise last_exc
     raise VoiceProcessingError("Text-to-speech synthesis failed.") from last_exc
-
-
-def synthesize_speech_sync(
-    text: str,
-    voice: str = "",
-    *,
-    voices: dict[str, str] | None = None,
-    tts_provider: str = "edge",
-    tts_base_url: str = "",
-    tts_model: str = "",
-    tts_api_key: str = "",
-) -> bytes:
-    """Synchronous wrapper for Creative Studio narrator threads."""
-    return asyncio.run(
-        synthesize_speech_async(
-            text,
-            voice=voice,
-            voices=voices,
-            tts_provider=tts_provider,
-            tts_base_url=tts_base_url,
-            tts_model=tts_model,
-            tts_api_key=tts_api_key,
-        )
-    )
 
 
 class EdgeWhisperSpeechAdapter(SpeechPort):

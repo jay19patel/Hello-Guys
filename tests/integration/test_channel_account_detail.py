@@ -6,26 +6,11 @@ import json
 
 import httpx
 import respx
+from tests.helpers import web_login
 
 
 async def _bootstrap_ssr_admin(client: httpx.AsyncClient) -> dict[str, str]:
-    resp = await client.post(
-        "/login",
-        data={
-            "mode": "bootstrap",
-            "username": "chanowner",
-            "email": "chanowner@helloguys.local",
-            "full_name": "Channel Owner",
-            "password": "StrongPassword123!",
-        },
-        follow_redirects=False,
-    )
-    assert resp.status_code == 303
-    me = await client.post(
-        "/api/v1/auth/login",
-        json={"username": "chanowner", "password": "StrongPassword123!"},
-    )
-    return {"Authorization": f"Bearer {me.json()['access_token']}"}
+    return await web_login(client, "chanowner")
 
 
 def _signed_meta_headers(secret: bytes, payload: dict) -> tuple[bytes, dict[str, str]]:
@@ -60,7 +45,7 @@ async def test_channel_account_list_click_detail_verify_and_instagram_reels(
     )
     assert create_resp.status_code == 200
     detail_url = create_resp.headers["hx-redirect"]
-    assert detail_url.startswith("/channels/accounts/")
+    assert detail_url.startswith("/chats/accounts/")
     ig_id = int(detail_url.rsplit("/", maxsplit=1)[-1])
 
     # 2. Channels Accounts list renders clickable link + quick verify action
@@ -82,9 +67,9 @@ async def test_channel_account_list_click_detail_verify_and_instagram_reels(
             },
         )
     )
-    list_page = await client.get("/channels?tab=accounts")
+    list_page = await client.get("/chats/accounts")
     assert list_page.status_code == 200
-    assert f'href="/channels/accounts/{ig_id}"' in list_page.text
+    assert f'href="/chats/accounts/{ig_id}"' in list_page.text
     assert "NJ Studio IG" in list_page.text
 
     # 3. Mock Instagram Graph API profile & media (Reels + Posts) + identity verify
@@ -273,7 +258,7 @@ async def test_channel_account_list_click_detail_verify_and_instagram_reels(
         headers={"HX-Request": "true"},
     )
     assert perm_del.status_code == 200
-    assert perm_del.headers["hx-redirect"] == "/channels?tab=accounts"
+    assert perm_del.headers["hx-redirect"] == "/chats/accounts"
     after_del = await client.get(f"/api/v1/channels/accounts/{ig_id}", headers=headers)
     assert after_del.status_code == 404
 
@@ -532,7 +517,7 @@ async def test_inbox_alignment_and_channels_overview_awaiting_queue(
     assert ov_api.json()["by_account"][0]["name"] == "WA Bot"
     assert ov_api.json()["by_account"][0]["total"] == 4
 
-    ov_page = await client.get("/channels?tab=overview&days=30")
+    ov_page = await client.get("/chats/dash?days=30")
     assert ov_page.status_code == 200
     assert "Messages Awaiting Reply (1)" in ov_page.text
     assert "Awaiting Alice" in ov_page.text
@@ -540,20 +525,20 @@ async def test_inbox_alignment_and_channels_overview_awaiting_queue(
     assert "channelsAccountBarChart" in ov_page.text
 
     # 2. Unified Inbox renders WhatsApp badge, [sticker], and right-aligned outgoing reply.
-    inbox_bob = await client.get(f"/inbox?kind=contact&selected_id={bob['id']}")
+    inbox_bob = await client.get(f"/chats/inbox?kind=contact&selected_id={bob['id']}")
     assert inbox_bob.status_code == 200
     assert "items-end" in inbox_bob.text
     assert "bubble-user" in inbox_bob.text
     assert "Sure Bob, sent!" in inbox_bob.text
 
-    inbox_alice = await client.get(f"/inbox?kind=contact&selected_id={alice['id']}")
+    inbox_alice = await client.get(f"/chats/inbox?kind=contact&selected_id={alice['id']}")
     assert inbox_alice.status_code == 200
     assert "[sticker]" in inbox_alice.text
     assert "whatsapp" in inbox_alice.text
 
     # 3. Webhook Callback URL honors X-Forwarded-Proto: https from reverse proxies (ngrok)
     proxied = await client.get(
-        "/channels?tab=accounts",
+        "/chats/accounts",
         headers={
             "X-Forwarded-Proto": "https",
             "X-Forwarded-Host": "demo-tunnel.ngrok-free.dev",
@@ -563,7 +548,7 @@ async def test_inbox_alignment_and_channels_overview_awaiting_queue(
     assert "https://demo-tunnel.ngrok-free.dev/api/v1/webhooks/meta" in proxied.text
 
     # 4. Webhook Logs tab shows sender, receiver account, summary, datetime & search
-    wh_page = await client.get("/channels?tab=webhooks&page=1&page_size=10")
+    wh_page = await client.get("/chats/webhooks?page=1&page_size=10")
     assert wh_page.status_code == 200
     assert "WA Bot" in wh_page.text
     assert "Awaiting Alice (910001)" in wh_page.text
@@ -572,7 +557,7 @@ async def test_inbox_alignment_and_channels_overview_awaiting_queue(
     assert "Inspect payload" in wh_page.text
 
     wh_search = await client.get(
-        "/channels?tab=webhooks&wh_provider=meta&wh_status=processed&wh_q=Alice"
+        "/chats/webhooks?wh_provider=meta&wh_status=processed&wh_q=Alice"
     )
     assert wh_search.status_code == 200
     assert "Awaiting Alice" in wh_search.text

@@ -28,6 +28,33 @@ _VTT_TIME_RE = re.compile(
     r"^(?P<start>\d{1,2}:?\d{2}:\d{2}(?:[.,]\d{1,3})?)\s*-->\s*(?P<end>\d{1,2}:?\d{2}:\d{2}(?:[.,]\d{1,3})?)"
 )
 _VTT_VOICE_TAG_RE = re.compile(r"^<v\s+([^>]+)>(.+?)(?:</v>)?$")
+# "Note: ..." or "Action items: ..." are headings, not people.
+_NON_SPEAKER_LABELS = frozenset(
+    {
+        "http",
+        "https",
+        "note",
+        "notes",
+        "action",
+        "action items",
+        "todo",
+        "to do",
+        "agenda",
+        "summary",
+        "decision",
+        "decisions",
+        "next steps",
+        "re",
+        "subject",
+        "date",
+        "time",
+        "attendees",
+        "follow up",
+        "follow-up",
+        "q",
+        "a",
+    }
+)
 _SPEAKER_LINE_RE = re.compile(
     r"^(?:\[(?P<ts>\d{1,2}:\d{2}(?::\d{2})?)\]\s*)?"
     r"(?P<speaker>[A-Za-z0-9_.@ \-]{1,50}):\s+(?P<text>.+)$"
@@ -43,16 +70,24 @@ class TranscriptParser:
     def parse(self, raw_text: str) -> list[dict[str, str]]:
         segments: list[dict[str, str]] = []
         current_ts = ""
+        in_cue = False  # True once a segment was added for the current VTT cue
         for raw_line in (raw_text or "").splitlines():
             line = raw_line.strip()
             if not line:
                 current_ts = ""
+                in_cue = False
                 continue
             if line == "WEBVTT" or line.isdigit():
                 continue
             if match := _VTT_TIME_RE.match(line):
                 current_ts = match.group("start").split(".")[0].split(",")[0].strip()
+                in_cue = False
                 continue
+            if in_cue and segments:
+                # Later lines of one cue continue the same speaker's text.
+                segments[-1]["text"] = f"{segments[-1]['text']} {line}".strip()
+                continue
+            in_cue = bool(current_ts)
             if vmatch := _VTT_VOICE_TAG_RE.match(line):
                 segments.append(
                     {
@@ -63,7 +98,7 @@ class TranscriptParser:
                 )
                 continue
             smatch = _SPEAKER_LINE_RE.match(line)
-            if smatch and smatch.group("speaker").strip().lower() not in ("http", "https"):
+            if smatch and smatch.group("speaker").strip().lower() not in _NON_SPEAKER_LABELS:
                 segments.append(
                     {
                         "speaker": smatch.group("speaker").strip(),
@@ -118,6 +153,8 @@ class MeetingService(BaseService):
         organizer_id: int | None = None,
         sync_to_google: bool = True,
         with_google_meet: bool = True,
+        project_id: int | None = None,
+        task_id: int | None = None,
     ) -> Meeting:
         if end_at <= start_at:
             raise MeetingTimeRangeError("Meeting end_at must be strictly after start_at.")
@@ -132,6 +169,7 @@ class MeetingService(BaseService):
                     "Pick an opportunity of this customer.",
                     code="crm.opportunity_customer_mismatch",
                 )
+            customer_id = opp.customer_id  # so it also shows on the customer's page
 
         meeting = Meeting(
             title=title.strip(),
@@ -144,28 +182,16 @@ class MeetingService(BaseService):
             location=location,
             attendees_json=attendees or [],
             organizer_id=organizer_id,
+            project_id=project_id,
+            task_id=task_id,
             status="scheduled",
         )
         await self._meetings.add(meeting)
 
         if sync_to_google and self._calendar is not None:
-            try:
-                synced = await self._calendar.create_meeting_event(
-                    title=meeting.title,
-                    description=meeting.description,
-                    start_at=meeting.start_at,
-                    end_at=meeting.end_at,
-                    timezone_name=meeting.timezone,
-                    attendees=list(meeting.attendees_json),
-                    with_google_meet=with_google_meet,
-                )
-                meeting.google_event_id = synced.google_event_id
-                meeting.google_event_url = synced.google_event_url
-                meeting.meet_url = synced.meet_url
-                meeting.last_synced_at = datetime.now(UTC)
-                meeting.sync_error = ""
-            except Exception as exc:
-                meeting.sync_error = str(exc)
+            # Save first: a failed DB write after Google succeeds would leave an orphan event.
+            await self._uow.commit()
+            await self._push(meeting, with_google_meet=with_google_meet)
 
         if customer_id is not None:
             await self._activities.add(
@@ -173,12 +199,45 @@ class MeetingService(BaseService):
                     customer_id=customer_id,
                     opportunity_id=opportunity_id,
                     kind="meeting",
-                    body=f"Meeting scheduled: '{meeting.title}'"
+                    # The whole team reads this feed; project meetings are only for the project.
+                    body="Project meeting scheduled."
+                    if meeting.project_id
+                    else f"Meeting scheduled: '{meeting.title}'"
                     + (f" ({meeting.meet_url})" if meeting.meet_url else ""),
                     created_by_id=organizer_id,
                 )
             )
         await self._uow.commit()
+        return meeting
+
+    async def _push(self, meeting: Meeting, *, with_google_meet: bool) -> None:
+        """Create the Google event; a failure is kept on the meeting instead of raised."""
+        assert self._calendar is not None  # noqa: S101 - callers check
+        try:
+            synced = await self._calendar.create_meeting_event(
+                title=meeting.title,
+                description=meeting.description,
+                start_at=meeting.start_at,
+                end_at=meeting.end_at,
+                timezone_name=meeting.timezone,
+                attendees=list(meeting.attendees_json),
+                with_google_meet=with_google_meet,
+            )
+            meeting.google_event_id = synced.google_event_id
+            meeting.google_event_url = synced.google_event_url
+            meeting.meet_url = synced.meet_url
+            meeting.last_synced_at = datetime.now(UTC)
+            meeting.sync_error = ""
+        except Exception as exc:
+            meeting.sync_error = str(exc)
+
+    async def retry_google(self, meeting_id: int, *, actor_id: int) -> Meeting:
+        """Put a meeting that never reached Google on the actor's calendar."""
+        meeting = await self.get_meeting(meeting_id)
+        if self._calendar is not None and not meeting.google_event_id:
+            meeting.organizer_id = actor_id
+            await self._push(meeting, with_google_meet=True)
+            await self._uow.commit()
         return meeting
 
     async def get_meeting(self, meeting_id: int) -> Meeting:
@@ -188,11 +247,17 @@ class MeetingService(BaseService):
         return meeting
 
     async def list_meetings(
-        self, *, customer_id: int | None = None, status: str | None = None, params: PageParams
+        self,
+        *,
+        customer_id: int | None = None,
+        status: str | None = None,
+        upcoming: bool = False,
+        params: PageParams,
     ) -> Page[Meeting]:
         items, total = await self._meetings.list_upcoming_or_all(
             customer_id=customer_id,
             status=status,
+            upcoming_after=datetime.now(UTC) if upcoming else None,
             offset=params.offset,
             limit=params.page_size,
         )
@@ -227,7 +292,9 @@ class MeetingService(BaseService):
                     customer_id=meeting.customer_id,
                     opportunity_id=meeting.opportunity_id,
                     kind="meeting",
-                    body=f'Transcript saved for "{meeting.title}" ({len(raw_text.split())} words).',
+                    body="Project meeting transcript saved."
+                    if meeting.project_id
+                    else f'Transcript saved for "{meeting.title}" ({len(raw_text.split())} words).',
                 )
             )
         await self._uow.commit()

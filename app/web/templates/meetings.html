@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+  <div class="min-w-0">
+    <h1 class="cred-hero-title">Meetings</h1>
+    <p class="cred-body-copy text-muted mt-2">Your Google Calendar and the team's customer meetings, together.</p>
+  </div>
+  <div class="inline-flex items-center gap-1 bg-surface rounded-2xl p-1.5 text-[13px] shrink-0 self-start" style="border: 1px solid var(--border-dark);">
+    {% for k, lbl in [('upcoming', 'Upcoming'), ('past', 'Past 30 days')] %}
+    <a href="/google/meetings?view={{ k }}" hx-boost="true" {% if view == k %}aria-current="page"{% endif %} class="px-3.5 min-h-[40px] inline-flex items-center rounded-xl whitespace-nowrap {% if view == k %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
+    {% endfor %}
+  </div>
+</div>
+
+{% include "_calendar_sync.html" %}
+
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+  <div class="{{ 'lg:col-span-8' if session.is_staff else 'lg:col-span-12' }} card p-6 min-w-0">
+    {% for day, items in days %}
+    <h2 class="text-[13px] font-semibold text-[color:var(--text-hero)] pb-1 border-b border-line {% if not loop.first %}pt-5{% endif %}">{{ day }}</h2>
+    <div class="cred-list">{% for m in items %}{% include "_meeting_row.html" %}{% endfor %}</div>
+    {% else %}
+    <div class="py-10 text-center text-[13px] text-muted">{{ 'No meetings in the last 30 days.' if view == 'past' else 'Nothing on your calendar for the next 90 days.' }}</div>
+    {% endfor %}
+  </div>
+
+  {% if session.is_staff %}
+  <div class="lg:col-span-4 card p-6 min-w-0 space-y-4">
+    <div>
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Schedule a Meeting</h2>
+      <p class="cred-caption mt-0.5">Creates a Google Meet link and emails the guests. To change or cancel, edit it in Google Calendar; it updates here on the next sync.</p>
+    </div>
+    <form hx-post="/web/crm/meetings" hx-target="#app-main" class="space-y-2">
+      {% include "_meeting_form.html" %}
+      <label class="block text-[12px] text-muted">Customer<select name="customer_id" class="hg-select mt-1"><option value="">None (team meeting)</option>{% for c in customers %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></label>
+      <button type="submit" class="btn btn-primary w-full justify-center">Schedule</button>
+    </form>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

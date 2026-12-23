@@ -1,4 +1,4 @@
-"""Regression tests for CMS / hello_guy_ai / creative_studio audit fixes."""
+"""Regression tests for CMS / hello_guy_ai audit fixes."""
 
 import json
 from typing import Any
@@ -10,18 +10,11 @@ from app.modules.hello_guy_ai.models.ai_models import AIConfig, Message, Run, Th
 from app.modules.hello_guy_ai.repositories.ai_repository import MessageRepository
 from fastapi import FastAPI
 from sqlalchemy import update
-
-PW = "StrongPassword!123"
-
-
-async def _login(client: httpx.AsyncClient, username: str) -> dict[str, str]:
-    resp = await client.post("/api/v1/auth/login", json={"username": username, "password": PW})
-    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+from tests.helpers import auth_headers
 
 
 async def _admin(client: httpx.AsyncClient) -> dict[str, str]:
-    await client.post("/api/v1/auth/register", json={"username": "boss", "password": PW})
-    headers = await _login(client, "boss")
+    headers = await auth_headers(client, "boss")
     await client.patch("/api/v1/ai/console/settings", headers=headers, json={"ai_enabled": True})
     return headers
 
@@ -29,13 +22,9 @@ async def _admin(client: httpx.AsyncClient) -> dict[str, str]:
 async def _user(
     client: httpx.AsyncClient, admin: dict[str, str], name: str, role: str
 ) -> tuple[dict[str, str], int]:
-    r = await client.post(
-        "/api/v1/auth/register",
-        headers=admin,
-        json={"username": name, "password": PW, "role": role},
-    )
-    assert r.status_code == 201, r.text
-    return await _login(client, name), r.json()["id"]
+    headers = await auth_headers(client, name, role)
+    me = await client.get("/api/v1/auth/me", headers=headers)
+    return headers, me.json()["id"]
 
 
 async def _exec(app: FastAPI, stmt: Any) -> None:
@@ -244,18 +233,3 @@ async def test_message_window_returns_latest_messages(
         await session.commit()
         window = await MessageRepository(session).list_for_thread(thread["id"], limit=2)
     assert [m.content for m in window] == ["m3", "m4"]
-
-
-async def test_studio_idea_double_approve_and_param_validation(client: httpx.AsyncClient) -> None:
-    admin = await _admin(client)
-    idea = (await client.post("/api/v1/studio/ideas", headers=admin, json={"title": "Hook"})).json()
-    assert (
-        await client.post(f"/api/v1/studio/ideas/{idea['id']}/approve?kind=bogus", headers=admin)
-    ).status_code == 422
-    assert (
-        await client.post(f"/api/v1/studio/ideas/{idea['id']}/approve", headers=admin)
-    ).status_code == 200
-    assert (
-        await client.post(f"/api/v1/studio/ideas/{idea['id']}/approve", headers=admin)
-    ).status_code == 409
-    assert len((await client.get("/api/v1/studio/assets", headers=admin)).json()) == 1

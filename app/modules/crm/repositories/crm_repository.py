@@ -1,6 +1,7 @@
 """Async SQLAlchemy repositories for Customers, Facts, Opportunities, Meetings & Billing."""
 
 from collections.abc import Sequence
+from datetime import date, datetime
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -140,6 +141,20 @@ class OpportunityRepository(SQLAlchemyRepository[Opportunity, int]):
         total = int((await self._session.execute(count_stmt)).scalar_one())
         return items, total
 
+    async def list_stalled(
+        self, *, before: datetime, limit: int = 10
+    ) -> list[tuple[Opportunity, Customer]]:
+        """Open deals whose last change is older than `before` (oldest first)."""
+        stmt = (
+            select(Opportunity, Customer)
+            .join(Customer, Opportunity.customer_id == Customer.id)
+            .where(Opportunity.status.not_in(("won", "lost")), Opportunity.updated_at < before)
+            .order_by(Opportunity.updated_at.asc())
+            .limit(limit)
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return [(r[0], r[1]) for r in rows]
+
 
 class ActivityRepository(SQLAlchemyRepository[Activity, int]):
     """Activity log repository."""
@@ -163,18 +178,24 @@ class MeetingRepository(SQLAlchemyRepository[Meeting, int]):
         *,
         customer_id: int | None = None,
         status: str | None = None,
+        upcoming_after: datetime | None = None,
         offset: int = 0,
         limit: int = 20,
     ) -> tuple[Sequence[Meeting], int]:
         stmt = select(Meeting)
         count_stmt = select(func.count(Meeting.id))
+        if upcoming_after is not None:
+            cond = (Meeting.status == "scheduled") & (Meeting.end_at >= upcoming_after)
+            stmt = stmt.where(cond)
+            count_stmt = count_stmt.where(cond)
         if customer_id is not None:
             stmt = stmt.where(Meeting.customer_id == customer_id)
             count_stmt = count_stmt.where(Meeting.customer_id == customer_id)
         if status:
             stmt = stmt.where(Meeting.status == status)
             count_stmt = count_stmt.where(Meeting.status == status)
-        stmt = stmt.order_by(Meeting.start_at.desc()).offset(offset).limit(limit)
+        order = Meeting.start_at.asc() if upcoming_after is not None else Meeting.start_at.desc()
+        stmt = stmt.order_by(order).offset(offset).limit(limit)
         items = (await self._session.execute(stmt)).scalars().all()
         total = int((await self._session.execute(count_stmt)).scalar_one())
         return items, total
@@ -205,3 +226,32 @@ class PaymentMilestoneRepository(SQLAlchemyRepository[PaymentMilestone, int]):
 
     def __init__(self, session: AsyncSession) -> None:
         super().__init__(session, PaymentMilestone)
+
+    async def list_with_context(
+        self,
+        *,
+        open_only: bool = False,
+        due_before: date | None = None,
+        milestone_id: int | None = None,
+        limit: int = 100,
+    ) -> list[tuple[PaymentMilestone, Opportunity, Customer]]:
+        """Milestones with their deal and customer, unpaid and soonest-due first."""
+        stmt = (
+            select(PaymentMilestone, Opportunity, Customer)
+            .join(Opportunity, PaymentMilestone.opportunity_id == Opportunity.id)
+            .join(Customer, Opportunity.customer_id == Customer.id)
+        )
+        if milestone_id is not None:
+            stmt = stmt.where(PaymentMilestone.id == milestone_id)
+        if open_only:
+            stmt = stmt.where(PaymentMilestone.status.in_(("pending", "invoiced")))
+        if due_before is not None:
+            stmt = stmt.where(PaymentMilestone.due_date < due_before)
+        stmt = stmt.order_by(
+            (PaymentMilestone.status == "paid").asc(),
+            PaymentMilestone.due_date.is_(None).asc(),
+            PaymentMilestone.due_date.asc(),
+            PaymentMilestone.id.desc(),
+        ).limit(limit)
+        rows = (await self._session.execute(stmt)).all()
+        return [(r[0], r[1], r[2]) for r in rows]

@@ -44,10 +44,17 @@ async def list_audit_logs(
 async def export_audit_csv(
     _admin: AdminPrincipalDep, service: AuditJobServiceDep
 ) -> StreamingResponse:
-    result = await service.list_audits(params=PageParams(page=1, page_size=100))
+    items = []
+    page = 1
+    while True:  # page through everything; a silently cut-off export looks complete
+        result = await service.list_audits(params=PageParams(page=page, page_size=100))
+        items.extend(result.items)
+        if page >= result.total_pages:
+            break
+        page += 1
     rows = [
         [a.id, a.actor_id, a.app, a.action, a.target_label, a.ip_address, a.created_at.isoformat()]
-        for a in result.items
+        for a in items
     ]
     return csv_streaming_response(
         filename="audit_logs.csv",

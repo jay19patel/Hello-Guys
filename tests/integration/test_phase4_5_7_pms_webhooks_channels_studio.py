@@ -1,4 +1,4 @@
-"""Integration tests for PMS, Webhooks Gateway, Channels, Conversations & Creative Studio."""
+"""Integration tests for PMS, Webhooks Gateway, Channels, & Conversations."""
 
 import hashlib
 import hmac
@@ -6,18 +6,11 @@ import json
 
 import httpx
 import respx
+from tests.helpers import auth_headers
 
 
 async def _admin_headers(client: httpx.AsyncClient) -> dict[str, str]:
-    await client.post(
-        "/api/v1/auth/register",
-        json={"username": "opsadmin", "password": "StrongPassword!123"},
-    )
-    login = await client.post(
-        "/api/v1/auth/login",
-        json={"username": "opsadmin", "password": "StrongPassword!123"},
-    )
-    return {"Authorization": f"Bearer {login.json()['access_token']}"}
+    return await auth_headers(client, "opsadmin")
 
 
 async def test_pms_tree_cycle_check_kanban_and_timelogs(client: httpx.AsyncClient) -> None:
@@ -73,7 +66,7 @@ async def test_pms_tree_cycle_check_kanban_and_timelogs(client: httpx.AsyncClien
 
 
 @respx.mock
-async def test_webhooks_gateway_channels_approvals_inbox_and_studio(
+async def test_webhooks_gateway_channels_approvals_and_inbox(
     client: httpx.AsyncClient,
 ) -> None:
     headers = await _admin_headers(client)
@@ -177,20 +170,3 @@ async def test_webhooks_gateway_channels_approvals_inbox_and_studio(
     inbox = await client.get("/api/v1/inbox", headers=headers)
     assert inbox.status_code == 200
     assert any(item["source"] == "whatsapp" for item in inbox.json())
-
-    # 6. Creative Studio: create idea -> approve to draft asset -> approve review.
-    idea = await client.post(
-        "/api/v1/studio/ideas",
-        headers=headers,
-        json={"title": "AI Automation Reel", "angle": "Save 20h/week"},
-    )
-    assert idea.status_code == 201
-    asset = await client.post(f"/api/v1/studio/ideas/{idea.json()['id']}/approve", headers=headers)
-    assert asset.status_code == 200
-    done_asset = await client.post(
-        f"/api/v1/studio/assets/{asset.json()['id']}/review",
-        headers=headers,
-        json={"decision": "approved", "feedback": "Looks clean"},
-    )
-    assert done_asset.status_code == 200
-    assert done_asset.json()["status"] == "done"

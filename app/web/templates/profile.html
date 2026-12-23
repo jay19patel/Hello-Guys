@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block content %}
+{% set u = session.user %}
+<div class="flex items-center gap-4 min-w-0">
+  <span class="w-16 h-16 rounded-2xl bg-subtle text-[color:var(--text-hero)] flex items-center justify-center font-semibold text-[18px] shrink-0 overflow-hidden" style="border: 1px solid var(--border-dark);">
+    {% if u.avatar_url %}<img src="{{ u.avatar_url }}" alt="Your Google photo" referrerpolicy="no-referrer" class="w-full h-full object-cover" />{% else %}{{ session.initials }}{% endif %}
+  </span>
+  <div class="min-w-0">
+    <h1 class="cred-hero-title truncate cred-proper">{{ u.full_name or u.username }}</h1>
+    <p class="text-[13px] text-muted truncate cred-proper">{{ u.email }} · {{ u.role }}</p>
+  </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+  <div class="lg:col-span-7 card p-6 min-w-0 space-y-4">
+    <div>
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">My Details</h2>
+      <p class="cred-caption mt-0.5">Email and photo come from your Google account.</p>
+    </div>
+    {% if saved %}<p role="status" class="text-[13px] text-ok">Profile saved.</p>{% endif %}
+    <form hx-post="/web/profile" hx-target="#app-main" class="space-y-3">
+      <label class="block text-[12.5px] text-muted">Full name<input type="text" name="full_name" required maxlength="200" autocomplete="name" value="{{ u.full_name }}" class="hg-input mt-1" /></label>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <label class="block text-[12.5px] text-muted">Phone<input type="tel" name="phone" maxlength="32" autocomplete="tel" value="{{ u.phone }}" class="hg-input mt-1" /></label>
+        <label class="block text-[12.5px] text-muted">Job title<input type="text" name="job_title" maxlength="120" autocomplete="organization-title" value="{{ u.job_title }}" class="hg-input mt-1" /></label>
+      </div>
+      <label class="block text-[12.5px] text-muted">About<textarea name="about" rows="3" maxlength="500" class="hg-textarea mt-1">{{ u.about }}</textarea></label>
+      <button type="submit" class="btn btn-primary">Save</button>
+    </form>
+  </div>
+
+  <div class="lg:col-span-5 card p-6 min-w-0 space-y-4">
+    <div class="flex items-center justify-between gap-2">
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Google Access</h2>
+      <span class="cred-chip {{ 'cred-chip--success' if google_connected else 'cred-chip--danger' }}">{{ 'Connected' if google_connected else 'Not connected' }}</span>
+    </div>
+    <div class="cred-list">
+      {% for label, icon, ok in permissions %}
+      <div class="cred-list-row text-[13.5px]">
+        <i class="fa-solid {{ icon }} w-5 text-center text-muted" aria-hidden="true"></i>
+        <span class="flex-1 text-ink">{{ label }}</span>
+        <span class="{{ 'text-ok' if ok else 'text-bad' }} text-[12.5px] font-medium">{{ 'Allowed' if ok else 'Missing' }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    <a href="/auth/google/login?consent=true&next=/profile" class="btn btn-ghost btn-sm"><i class="fa-brands fa-google" aria-hidden="true"></i> Reconnect Google</a>
+    <p class="cred-caption">Meetings, sheets and emails you create here use your own Google account. You can remove access any time at <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener" class="underline">myaccount.google.com</a>.</p>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,34 @@
+{# One payment milestone row. Needs: ms, opp, cust, today, back (URL to return to). #}
+      {% set overdue = ms.status != 'paid' and ms.due_date and ms.due_date < today %}
+      <div class="cred-list-row flex-col sm:flex-row sm:items-center items-stretch">
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <a href="/sales/customers/{{ cust.id }}" hx-boost="true" class="text-[14.5px] font-semibold text-ink truncate hover:underline">{{ cust.name }}</a>
+            <span class="cred-chip {% if ms.status == 'paid' %}cred-chip--success{% elif overdue %}cred-chip--danger{% else %}cred-chip--neutral{% endif %}">{{ 'overdue' if overdue else ms.status }}</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-3 mt-1 text-[12px] text-muted">
+            <span class="text-[14px] font-bold tabular-nums text-ink">{{ ms.amount|currency(ms.currency) }}</span>
+            <a href="/sales/deals/{{ opp.id }}" hx-boost="true" class="hover:underline">{{ opp.title }}</a>
+            {% if ms.invoice_number %}<span>#{{ ms.invoice_number }}</span>{% endif %}
+            <span>{% if ms.status == 'paid' %}paid {{ ms.paid_at|dt('%d %b %Y', '') }}{% else %}due {{ ms.due_date.strftime('%d %b %Y') if ms.due_date else '—' }}{% endif %}</span>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <a href="/sales/invoices/{{ ms.id }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm px-3.5"><i class="fa-regular fa-file-lines text-[11px]"></i> Invoice</a>
+          {% if ms.status != 'paid' %}
+          {% set reminder = 'Hi ' ~ cust.name ~ ', a gentle reminder that payment of ' ~ (ms.amount|currency(ms.currency)) ~ ' for ' ~ opp.title ~ (' (invoice ' ~ ms.invoice_number ~ ')' if ms.invoice_number else '') ~ ' is ' ~ ('overdue' if overdue else 'due') ~ (' since ' if overdue else ' on ') ~ (ms.due_date.strftime('%d %b') if ms.due_date else 'soon') ~ '. Thank you!' %}
+          {% set digits = (cust.phone or '')|replace('+','')|replace(' ','')|replace('-','') %}
+          {% if digits|length == 10 %}{% set digits = '91' ~ digits %}{% endif %}
+          {% if digits %}
+          <a href="https://wa.me/{{ digits }}?text={{ reminder|urlencode }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm px-3.5"><i class="fa-brands fa-whatsapp text-[12px]"></i> Remind</a>
+          {% elif cust.email %}
+          <a href="mailto:{{ cust.email }}?subject={{ ('Payment reminder: ' ~ opp.title)|urlencode }}&body={{ reminder|urlencode }}" class="btn btn-ghost btn-sm px-3.5"><i class="fa-regular fa-envelope text-[11px]"></i> Remind</a>
+          {% endif %}
+          {% if cust.email %}
+          <button type="button" hx-post="/web/crm/payments/{{ ms.id }}/email?next={{ back|urlencode }}" hx-target="#app-main" hx-confirm="Email invoice to {{ cust.email }}?" class="btn btn-ghost btn-sm px-3.5" title="Send the invoice from your connected Google account"><i class="fa-regular fa-paper-plane text-[11px]"></i> Email invoice</button>
+          {% endif %}
+          <button type="button" hx-post="/web/crm/payments/{{ ms.id }}/remind?next={{ back|urlencode }}" hx-target="#app-main" class="btn btn-ghost btn-sm px-3.5" title="Add a follow-up for tomorrow 10:00">Follow up</button>
+          <button type="button" hx-post="/web/crm/payments/{{ ms.id }}/paid?next={{ back|urlencode }}" hx-target="#app-main" hx-confirm="Mark {{ ms.amount|currency(ms.currency) }} from {{ cust.name }} as paid?" class="btn btn-primary btn-sm px-4"><i class="fa-solid fa-check"></i> Paid</button>
+          {% endif %}
+        </div>
+      </div>

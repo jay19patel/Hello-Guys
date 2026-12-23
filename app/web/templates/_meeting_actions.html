@@ -1,0 +1,22 @@
+{# Heading plus "Meet now" and "Schedule". Needs `heading`, `next_url` and `subject` ("task_id=5" or "project_id=2"). #}
+<div x-data="{ open: false }" class="space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h2 class="cred-card-title text-[color:var(--text-hero)]">{{ heading }}</h2>
+    {% if session.is_staff %}
+    <div class="flex items-center gap-2">
+      <button type="button" hx-post="/web/crm/meetings/now?{{ subject }}" class="btn btn-primary btn-sm"><i class="fa-solid fa-video" aria-hidden="true"></i> Meet now</button>
+      <button type="button" @click="open = !open" :aria-expanded="open" class="btn btn-ghost btn-sm"><i class="fa-regular fa-calendar-plus" aria-hidden="true"></i> Schedule</button>
+    </div>
+    {% endif %}
+  </div>
+  {% if session.is_staff %}
+  <form x-show="open" x-cloak hx-post="/web/crm/meetings?next={{ next_url|urlencode }}" hx-target="#app-main" class="card-raised rounded-2xl p-4 space-y-2">
+    {% if subject.startswith('project_id=') %}
+    <input type="hidden" name="project_id" value="{{ selected_project.id }}" />
+    <label class="block text-[12px] text-muted">About<select name="task_id" class="hg-select mt-1"><option value="">The whole project</option>{% for t in tasks.values() %}<option value="{{ t.id }}">{{ t.title }}</option>{% endfor %}</select></label>
+    {% else %}<input type="hidden" name="task_id" value="{{ task.id }}" />{% endif %}
+    {% include "_meeting_form.html" %}
+    <button type="submit" class="btn btn-primary btn-sm">Schedule</button>
+  </form>
+  {% endif %}
+</div>

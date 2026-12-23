@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% from "_task_tree.html" import task_node %}
+{% block content %}
+{% set names = {'open': 'To do', 'working': 'In progress', 'review': 'Review', 'done': 'Done', 'cancelled': 'Cancelled'} %}
+<nav aria-label="Where this task is" class="flex flex-wrap items-center gap-1.5 text-[12.5px] text-muted">
+  <a href="/projects/{{ selected_project.id }}/tasks" hx-boost="true" class="hover:text-ink hover:underline">{{ selected_project.name }}</a>
+  <span aria-hidden="true">›</span><span>{{ milestone.title if milestone else 'No milestone' }}</span>
+  {% for t in trail %}<span aria-hidden="true">›</span><a href="/projects/tasks/{{ t.id }}" hx-boost="true" class="hover:text-ink hover:underline">{{ t.title }}</a>{% endfor %}
+</nav>
+
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+  <div class="min-w-0">
+    <h1 class="cred-hero-title break-words cred-proper">{{ task.title }}</h1>
+    <p class="text-[13px] text-muted mt-1">{% if task.is_group %}{{ node.done }} of {{ node.total }} subtasks done{% else %}{{ names.get(task.status, task.status) }}{% endif %} · {{ task.actual_hours }}h spent of {{ task.expected_hours }}h{% if task.due_date %} · <span class="{{ 'text-bad font-semibold' if task.due_date < today and task.status not in ('done', 'cancelled') }}">due {{ task.due_date.strftime('%d %b %Y') }}</span>{% endif %}</p>
+  </div>
+  {% if session.is_staff and not task.is_group %}
+  <div class="inline-flex items-center gap-1 bg-surface rounded-2xl p-1.5 text-[13px] overflow-x-auto max-w-full shrink-0" style="border: 1px solid var(--border-dark);">
+    {% for k in ['open', 'working', 'review', 'done'] %}
+    <button type="button" hx-post="/web/pms/tasks/{{ task.id }}/status?status={{ k }}&project_id={{ task.project_id }}&view=task" {% if task.status == k %}aria-pressed="true"{% endif %} class="px-3.5 min-h-[40px] rounded-xl whitespace-nowrap {% if task.status == k %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ names[k] }}</button>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+  <div class="lg:col-span-7 stack min-w-0">
+    <div class="card p-6 min-w-0 space-y-3">
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Subtasks</h2>
+      {% if node.children %}<ul>{% for child in node.children %}{{ task_node(child, people, meeting_counts, today) }}{% endfor %}</ul>
+      {% else %}<p class="text-[13px] text-muted">Break this task into smaller parts. It then becomes a heading, and its progress comes from those parts.</p>{% endif %}
+      {% if session.is_staff %}
+      <form hx-post="/web/pms/tasks/{{ task.id }}/subtasks" hx-target="#app-main" class="flex flex-wrap items-center gap-2">
+        <input type="text" name="title" required maxlength="240" aria-label="Subtask" placeholder="Add a subtask" class="hg-input flex-1 min-w-[160px]" />
+        <input type="date" name="due_date" aria-label="Subtask due date" class="hg-input w-auto" />
+        <button type="submit" class="btn btn-ghost btn-sm">Add</button>
+      </form>
+      {% endif %}
+    </div>
+
+    <div class="card p-6 min-w-0 space-y-3">
+      {% set subject = 'task_id=' ~ task.id %}{% set heading = 'Meetings (' ~ meetings|length ~ ')' %}{% set next_url = '/projects/tasks/' ~ task.id %}{% set meeting_title = task.title %}
+      {% include "_meeting_actions.html" %}
+      <div class="cred-list">
+        {% set ctx = 'task' %}
+        {% for m in meetings %}{% include "_meeting_row.html" %}{% else %}<div class="py-3 text-[13px] text-muted">No meetings about this task yet.</div>{% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div class="lg:col-span-5 stack min-w-0">
+    <form hx-post="/web/pms/tasks/{{ task.id }}" hx-target="#app-main" class="card p-6 min-w-0 space-y-3">
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Details</h2>
+      <fieldset class="space-y-3 border-0 p-0 m-0 min-w-0" {% if not session.is_staff %}disabled{% endif %}>
+        <label class="block text-[12px] text-muted">Title<input type="text" name="title" required maxlength="240" value="{{ task.title }}" class="hg-input mt-1" /></label>
+        <label class="block text-[12px] text-muted">Description<textarea name="description" rows="4" maxlength="5000" class="hg-textarea mt-1">{{ task.description }}</textarea></label>
+        <div class="grid grid-cols-2 gap-3">
+          <label class="block text-[12px] text-muted">Assigned to<select name="assignee_id" class="hg-select mt-1"><option value="">Nobody</option>{% for id, name in people.items() %}<option value="{{ id }}" {% if id == task.assignee_id %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+          <label class="block text-[12px] text-muted">Priority<select name="priority" class="hg-select mt-1">{% for k in ['low', 'medium', 'high', 'urgent'] %}<option value="{{ k }}" {% if task.priority == k %}selected{% endif %}>{{ k|title }}</option>{% endfor %}</select></label>
+          <label class="block text-[12px] text-muted">Due date<input type="date" name="due_date" value="{{ task.due_date or '' }}" class="hg-input mt-1" /></label>
+          <label class="block text-[12px] text-muted">Expected hours<input type="number" step="0.5" min="0" name="expected_hours" value="{{ task.expected_hours }}" class="hg-input mt-1" /></label>
+        </div>
+        {% if task.parent_id %}<input type="hidden" name="milestone_id" value="{{ task.milestone_id or '' }}" />
+        {% else %}<label class="block text-[12px] text-muted">Milestone<select name="milestone_id" class="hg-select mt-1"><option value="">No milestone</option>{% for ms in milestones %}<option value="{{ ms.id }}" {% if ms.id == task.milestone_id %}selected{% endif %}>{{ ms.title }}</option>{% endfor %}</select></label>{% endif %}
+        {% if session.is_staff %}<button type="submit" class="btn btn-primary">Save</button>{% endif %}
+      </fieldset>
+    </form>
+
+    <div class="card p-6 min-w-0 space-y-3">
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Time Spent</h2>
+      {% if session.is_staff %}
+      <form hx-post="/web/pms/tasks/{{ task.id }}/time-log" hx-target="#app-main" class="flex items-center gap-2">
+        <input type="number" step="0.25" min="0.25" name="hours" required aria-label="Hours" placeholder="Hours" class="hg-input w-24" />
+        <input type="text" name="note" maxlength="500" aria-label="What was done" placeholder="What was done" class="hg-input flex-1 min-w-0" />
+        <button type="submit" class="btn btn-ghost btn-sm">Log</button>
+      </form>
+      {% endif %}
+      <div class="cred-list">
+        {% for l in time_logs %}
+        <div class="cred-list-row text-[13px]"><span class="tabular-nums text-ink font-semibold w-14 shrink-0">{{ l.hours }}h</span><span class="min-w-0 flex-1 truncate text-muted cred-proper">{{ people.get(l.user_id, '') }}{% if l.note %} · {{ l.note }}{% endif %}</span><span class="text-[12px] text-muted tabular-nums shrink-0">{{ l.logged_date.strftime('%d %b') }}</span></div>
+        {% else %}<div class="py-2 text-[13px] text-muted">No time logged yet.</div>{% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

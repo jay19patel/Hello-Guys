@@ -2,8 +2,8 @@
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, Query, Request, status
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.dependencies import CacheDep, RealtimeHubDep, UnitOfWorkDep
 from app.core.rate_limit import RateLimiter
@@ -27,6 +27,8 @@ ConversationsDep = Annotated[ConversationsService, Depends(get_conversations_ser
 
 
 class HumanReplyRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     body: str = Field(min_length=1, max_length=4000)
 
 
@@ -35,12 +37,16 @@ class PublicChatStartRequest(BaseModel):
 
 
 class PublicMessageRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     content: str = Field(min_length=1, max_length=4000)
 
 
 @router.get("/inbox", summary="List unified omnichannel conversations (AI + Meta/Telegram)")
 async def list_inbox(
-    _principal: CurrentPrincipalDep, conv: ConversationsDep, limit: int = 50
+    _principal: CurrentPrincipalDep,
+    conv: ConversationsDep,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> list[dict[str, Any]]:
     return await conv.list_unified_inbox(limit=limit)
 
@@ -62,9 +68,9 @@ async def take_website_chat(
 
 @router.post("/website-chats/{thread_id}/release", response_model=ThreadRead)
 async def release_website_chat(
-    thread_id: str, _staff: StaffPrincipalDep, conv: ConversationsDep
+    thread_id: str, principal: StaffPrincipalDep, conv: ConversationsDep
 ) -> ThreadRead:
-    return ThreadRead.model_validate(await conv.release(thread_id))
+    return ThreadRead.model_validate(await conv.release(thread_id, principal))
 
 
 @router.post(

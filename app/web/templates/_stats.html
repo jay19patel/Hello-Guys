@@ -1,0 +1,9 @@
+{# `stats`: list of (label, value, href). #}
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+  {% for label, value, href in stats %}
+  <a href="{{ href }}" hx-boost="true" class="card p-5 min-w-0 hover:bg-subtle transition-colors">
+    <div class="cred-value text-ink truncate">{{ value }}</div>
+    <div class="cred-caption mt-1">{{ label }}</div>
+  </a>
+  {% endfor %}
+</div>

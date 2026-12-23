@@ -1,14 +1,19 @@
 """SSR & HTMX routes for Multi-Agent Studio, Unified Inbox, Ops, Channels, and Settings."""
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Form, HTTPException, Request, Response, status
-from fastapi.responses import RedirectResponse
+from pydantic import ValidationError as PydanticValidationError
 
-from app.core.dependencies import CipherDep, UnitOfWorkDep
+from app.core.dependencies import CacheDep, CipherDep, UnitOfWorkDep
+from app.core.exceptions import ValidationError
+from app.core.permissions import UserRole
+from app.modules.auth_identity.api.schemas import UserCreate, UserUpdate
+from app.modules.auth_identity.dependencies import AuthServiceDep
 from app.modules.channels.dependencies import ChannelServiceDep
 from app.modules.conversations.router import ConversationsDep
-from app.modules.google_workspace.dependencies import GoogleOAuthDep
+from app.modules.crm.dependencies import CustomerProfileDep, OpportunityServiceDep
+from app.modules.google_workspace.dependencies import BusinessGoogleOAuthDep
 from app.modules.hello_guy_ai.dependencies import AIConsoleDep, ChatServiceDep
 from app.modules.hello_guy_ai.services.ai_mode import build_hub_ai_status
 from app.modules.hello_guy_ai.services.meeting_service import (
@@ -23,9 +28,11 @@ from app.web.deps import (
     WebAdminDep,
     WebSessionDep,
     external_base_url,
+    page_slug,
     redirect_see_other,
     render_page,
 )
+from app.web.routes_auth import start_google_oauth
 
 router = APIRouter()
 
@@ -40,11 +47,10 @@ async def web_toggle_ai_mode(
 ) -> Response:
     next_state = enabled.strip().lower() in ("1", "true", "on", "yes")
     await console.update_settings(ai_enabled=next_state)
-    safe_target = return_to if return_to.startswith("/") and not return_to.startswith("//") else "/"
-    return redirect_see_other(safe_target, request=request)
+    return redirect_see_other(return_to, request=request)
 
 
-@router.get("/ai/analytics")
+@router.get("/ai/dash")
 async def ai_analytics_page(
     request: Request,
     session: WebSessionDep,
@@ -87,7 +93,7 @@ async def ai_analytics_page(
     )
 
 
-@router.get("/ai/meeting")
+@router.get("/ai/chat")
 async def ai_meeting_page(
     request: Request,
     session: WebSessionDep,
@@ -183,7 +189,7 @@ async def ai_meeting_page(
     )
 
 
-@router.get("/agents")
+@router.get("/ai/agents")
 async def agents_page(
     request: Request,
     session: WebSessionDep,
@@ -225,7 +231,7 @@ async def web_create_agent_thread(
     created = await chat.create_thread(
         agent_id=agent_id, title=f"Chat with {agent_id}", actor=session.principal
     )
-    return redirect_see_other(f"/ai/meeting?thread_id={created.id}", request=request)
+    return redirect_see_other(f"/ai/chat?thread_id={created.id}", request=request)
 
 
 @router.post("/web/agents/threads/{thread_id}/reset")
@@ -238,7 +244,7 @@ async def web_reset_agent_thread(
     if not session.ai_enabled:
         return redirect_see_other("/", request=request)
     await chat.reset_thread_runs(thread_id=thread_id, actor=session.principal)
-    return redirect_see_other(f"/ai/meeting?thread_id={thread_id}", request=request)
+    return redirect_see_other(f"/ai/chat?thread_id={thread_id}", request=request)
 
 
 @router.post("/web/agents/threads/{thread_id}/delete")
@@ -251,19 +257,25 @@ async def web_delete_agent_thread(
     if not session.ai_enabled:
         return redirect_see_other("/", request=request)
     await chat.delete_thread(thread_id=thread_id, actor=session.principal)
-    return redirect_see_other("/ai/meeting", request=request)
+    return redirect_see_other("/ai/chat", request=request)
 
 
-@router.get("/inbox")
+@router.get("/chats/inbox")
 async def inbox_page(
     request: Request,
     session: WebSessionDep,
     conv: ConversationsDep,
     channels: ChannelServiceDep,
+    profiles: CustomerProfileDep,
     kind: str = "",
     selected_id: str = "",
+    source: str = "",
 ) -> Response:
-    items = await conv.list_unified_inbox(limit=50)
+    all_items = await conv.list_unified_inbox(limit=50)
+    # One list, newest activity first, instead of website chats then social chats.
+    all_items.sort(key=lambda it: str(it.get("updated_at") or ""), reverse=True)
+    sources = sorted({str(it.get("source") or "website") for it in all_items})
+    items = [it for it in all_items if not source or (it.get("source") or "website") == source]
     selected: dict[str, object] | None = None
     if selected_id:
         for item in items:
@@ -281,9 +293,12 @@ async def inbox_page(
         selected = items[0]
 
     messages: list[object] = []
+    linked_customer = None
     if selected is not None:
         if selected.get("contact_id"):
-            messages = list(await channels.list_contact_messages(int(str(selected["contact_id"]))))
+            contact_id = int(str(selected["contact_id"]))
+            messages = list(await channels.list_contact_messages(contact_id))
+            linked_customer = await profiles.customer_for_contact(contact_id)
         else:
             messages = list(await conv.visitor_transcript(str(selected["id"])))
 
@@ -293,11 +308,43 @@ async def inbox_page(
         session=session,
         active_module="channels",
         active_nav="inbox",
-        page_title="Unified Inbox",
+        page_title="Inbox",
         items=items,
         selected=selected,
         messages=messages,
+        sources=sources,
+        source=source,
+        linked_customer=linked_customer,
     )
+
+
+@router.post("/web/inbox/lead")
+async def web_inbox_create_lead(
+    request: Request,
+    session: WebSessionDep,
+    channels: ChannelServiceDep,
+    opps: OpportunityServiceDep,
+    contact_id: Annotated[int, Form()],
+    title: Annotated[str, Form()] = "",
+) -> Response:
+    """Turn a chat into a CRM lead in one click (existing customers are reused, not duplicated)."""
+    contact = next((c for c in await channels.list_contacts() if c.id == contact_id), None)
+    if contact is None:
+        return redirect_see_other("/chats/inbox", request=request)
+    account = await channels.get_account(contact.account_id)
+    is_ig = account.platform == "instagram"
+    name = contact.name or contact.username or contact.phone or contact.external_user_id
+    opp = await opps.create_lead_and_opportunity(
+        customer_name=name,
+        title=title.strip() or f"Inquiry from {name}",
+        email=contact.email,
+        # WhatsApp ids are phone numbers; keeping them links this chat to the customer page.
+        phone=contact.phone or ("" if is_ig else contact.external_user_id),
+        instagram_username=contact.username if is_ig else "",
+        assigned_to_id=session.principal.user_id,
+        source="inbox",
+    )
+    return redirect_see_other(f"/sales/customers/{opp.customer_id}", request=request)
 
 
 @router.post("/web/inbox/handoff/{thread_id}")
@@ -309,10 +356,10 @@ async def web_inbox_handoff(
     action: str = "take",
 ) -> Response:
     if action == "release":
-        await conv.release(thread_id)
+        await conv.release(thread_id, session.principal)
     else:
         await conv.take_over(thread_id, session.principal)
-    return redirect_see_other(f"/inbox?kind=chat&selected_id={thread_id}", request=request)
+    return redirect_see_other(f"/chats/inbox?kind=chat&selected_id={thread_id}", request=request)
 
 
 @router.post("/web/inbox/reply")
@@ -325,7 +372,13 @@ async def web_inbox_reply(
     selected_id: Annotated[str, Form()],
     text: Annotated[str, Form()],
 ) -> Response:
+    if not text.strip():
+        return redirect_see_other(
+            f"/chats/inbox?kind={kind}&selected_id={selected_id}", request=request
+        )
     if kind == "contact":
+        if not selected_id.isdigit():
+            return redirect_see_other("/chats/inbox", request=request)
         contacts = await channels.list_contacts()
         cid = int(selected_id)
         contact = next((c for c in contacts if c.id == cid), None)
@@ -338,19 +391,25 @@ async def web_inbox_reply(
             )
     else:
         await conv.reply_as_human(thread_id=selected_id, body=text, actor=session.principal)
-    return redirect_see_other(f"/inbox?kind={kind}&selected_id={selected_id}", request=request)
+    return redirect_see_other(
+        f"/chats/inbox?kind={kind}&selected_id={selected_id}", request=request
+    )
 
 
-@router.get("/ops")
+@router.get("/my-day/briefs")
+@router.get("/settings/jobs")
+@router.get("/settings/schedules")
+@router.get("/settings/audit")
 async def ops_page(
     request: Request,
     session: WebSessionDep,
     audit_jobs: AuditJobServiceDep,
     briefs_svc: BriefServiceDep,
-    tab: str = "",
 ) -> Response:
-    default_tab = "jobs" if session.is_admin else "briefs"
-    active_tab = tab or default_tab
+    slug = page_slug(request)
+    active_tab = {"schedules": "schedulers", "audit": "audits"}.get(slug, slug)
+    if active_tab != "briefs" and not session.is_admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin access required.")
     briefs = await briefs_svc.list_briefs(params=PageParams(page=1, page_size=30))
 
     job_stats = None
@@ -369,9 +428,9 @@ async def ops_page(
         request,
         "ops.html",
         session=session,
-        active_module="core",
+        active_module="core" if active_tab == "briefs" else "settings",
         active_nav="briefs" if active_tab == "briefs" else f"ops_{active_tab}",
-        page_title="Ops, Jobs & Briefs",
+        page_title="Briefs & Plans" if active_tab == "briefs" else "System",
         tab=active_tab,
         briefs=briefs.items,
         job_stats=job_stats,
@@ -387,7 +446,7 @@ async def web_trigger_job(
     session: WebSessionDep,
     audit_jobs: AuditJobServiceDep,
     job_name: str = "ping_worker",
-    return_to: str = "/ops",
+    return_to: str = "/settings/jobs",
 ) -> Response:
     if session.is_admin:
         await audit_jobs.trigger_job(
@@ -415,7 +474,7 @@ async def web_generate_brief(
         for_user_id=session.principal.user_id,
         created_by_id=session.principal.user_id,
     )
-    return redirect_see_other("/ops?tab=briefs", request=request)
+    return redirect_see_other("/my-day/briefs", request=request)
 
 
 @router.post("/web/ops/briefs/{brief_id}/pin")
@@ -427,7 +486,7 @@ async def web_pin_brief(
     pinned: bool = True,
 ) -> Response:
     await briefs_svc.update_brief(brief_id, is_pinned=pinned)
-    return redirect_see_other("/ops?tab=briefs", request=request)
+    return redirect_see_other("/my-day/briefs", request=request)
 
 
 @router.post("/web/ops/briefs/{brief_id}/archive")
@@ -438,7 +497,7 @@ async def web_archive_brief(
     briefs_svc: BriefServiceDep,
 ) -> Response:
     await briefs_svc.update_brief(brief_id, status="archived")
-    return redirect_see_other("/ops?tab=briefs", request=request)
+    return redirect_see_other("/my-day/briefs", request=request)
 
 
 async def _build_channels_page(
@@ -493,7 +552,7 @@ async def _build_channels_page(
         session=session,
         active_module="channels",
         active_nav=f"channels_{tab}",
-        page_title="Channels & Webhooks",
+        page_title="Chats",
         toast=toast,
         tab=tab,
         accounts=accounts,
@@ -551,13 +610,15 @@ async def _build_account_detail_page(
     )
 
 
-@router.get("/channels")
+@router.get("/chats/dash")
+@router.get("/chats/approvals")
+@router.get("/chats/accounts")
+@router.get("/chats/webhooks")
 async def channels_page(
     request: Request,
     session: WebSessionDep,
     channels: ChannelServiceDep,
     webhooks: WebhookGatewayDep,
-    tab: str = "overview",
     days: int = 30,
     page: int = 1,
     page_size: int = 15,
@@ -565,12 +626,13 @@ async def channels_page(
     wh_status: str = "",
     wh_q: str = "",
 ) -> Response:
+    slug = page_slug(request)
     return await _build_channels_page(
         request,
         session,
         channels,
         webhooks,
-        tab=tab,
+        tab="overview" if slug == "dash" else slug,
         days=days,
         page=page,
         page_size=page_size,
@@ -580,7 +642,7 @@ async def channels_page(
     )
 
 
-@router.get("/channels/accounts/{account_id}")
+@router.get("/chats/accounts/{account_id}")
 async def channel_account_detail_page(
     request: Request,
     account_id: int,
@@ -629,7 +691,7 @@ async def web_update_channel_config(
         app_secret=app_secret.strip() or None,
         graph_api_version=graph_api_version.strip() or None,
     )
-    return redirect_see_other("/channels?tab=accounts", request=request)
+    return redirect_see_other("/chats/accounts", request=request)
 
 
 @router.post("/web/channels/accounts")
@@ -652,14 +714,14 @@ async def web_connect_channel(
         verify_token=verify_token,
         webhook_secret=webhook_secret,
     )
-    return redirect_see_other(f"/channels/accounts/{acct.id}", request=request)
+    return redirect_see_other(f"/chats/accounts/{acct.id}", request=request)
 
 
 @router.post("/web/channels/accounts/{account_id}/verify")
 async def web_verify_channel_account(
     request: Request,
     account_id: int,
-    session: WebSessionDep,
+    session: WebAdminDep,
     channels: ChannelServiceDep,
     webhooks: WebhookGatewayDep,
     return_to: Annotated[str, Form()] = "detail",
@@ -686,9 +748,9 @@ async def web_verify_channel_account(
             toast=result.message,
         )
     target = (
-        "/channels?tab=accounts"
+        "/chats/accounts"
         if return_to == "channels"
-        else f"/channels/accounts/{account_id}?verified={result.level}"
+        else f"/chats/accounts/{account_id}?verified={result.level}"
     )
     return redirect_see_other(target, request=request)
 
@@ -707,7 +769,7 @@ async def web_update_channel_ai_settings(
         ai_auto_reply=bool(ai_auto_reply),
         ai_require_approval=bool(ai_require_approval),
     )
-    return redirect_see_other(f"/channels/accounts/{account_id}", request=request)
+    return redirect_see_other(f"/chats/accounts/{account_id}", request=request)
 
 
 @router.post("/web/channels/accounts/{account_id}/edit")
@@ -732,7 +794,7 @@ async def web_edit_channel_account(
         webhook_secret=webhook_secret,
         is_active=bool(is_active),
     )
-    return redirect_see_other(f"/channels/accounts/{account_id}", request=request)
+    return redirect_see_other(f"/chats/accounts/{account_id}", request=request)
 
 
 @router.post("/web/channels/accounts/{account_id}/delete")
@@ -744,7 +806,7 @@ async def web_delete_channel_account(
     force: bool = False,
 ) -> Response:
     await channels.delete_or_deactivate_account(account_id, force=force)
-    return redirect_see_other("/channels?tab=accounts", request=request)
+    return redirect_see_other("/chats/accounts", request=request)
 
 
 @router.post("/web/channels/accounts/{account_id}/autorules")
@@ -770,7 +832,7 @@ async def web_save_channel_autorule(
                 status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required."
             )
         await channels.remove_autorule(account_id, media_id)
-        return redirect_see_other(f"/channels/accounts/{account_id}{suffix}", request=request)
+        return redirect_see_other(f"/chats/accounts/{account_id}{suffix}", request=request)
 
     if reply_text.strip():
         await channels.upsert_autorule(
@@ -781,7 +843,7 @@ async def web_save_channel_autorule(
             public_reply=public_reply,
             is_active=bool(is_active),
         )
-    return redirect_see_other(f"/channels/accounts/{account_id}{suffix}", request=request)
+    return redirect_see_other(f"/chats/accounts/{account_id}{suffix}", request=request)
 
 
 @router.post("/web/channels/approvals/{pending_id}")
@@ -798,28 +860,60 @@ async def web_resolve_approval(
         edited_text=None,
         actor_id=session.principal.user_id,
     )
-    return redirect_see_other("/channels?tab=approvals", request=request)
+    return redirect_see_other("/chats/approvals", request=request)
 
 
 @router.post("/web/channels/webhooks/{log_id}/replay")
 async def web_replay_webhook(
     request: Request,
     log_id: int,
-    _session: WebSessionDep,
+    _session: WebAdminDep,
     webhooks: WebhookGatewayDep,
 ) -> Response:
     await webhooks.replay_log(log_id)
-    return redirect_see_other("/channels?tab=webhooks", request=request)
+    return redirect_see_other("/chats/webhooks", request=request)
 
 
-@router.get("/settings")
+@router.get("/settings/dash")
+async def settings_dash(
+    request: Request,
+    session: WebAdminDep,
+    uow: UnitOfWorkDep,
+    oauth: BusinessGoogleOAuthDep,
+    auth: AuthServiceDep,
+    audit_jobs: AuditJobServiceDep,
+    cipher: CipherDep,
+) -> Response:
+    redis_client = getattr(request.app.state, "redis", None)
+    team = (await auth.list_team_users(PageParams(page=1, page_size=100))).items
+    failed = await audit_jobs.list_jobs(status="failed", params=PageParams(page=1, page_size=5))
+    return render_page(
+        request,
+        "settings_dash.html",
+        session=session,
+        active_module="settings",
+        active_nav="settings_dash",
+        page_title="Settings",
+        team=team,
+        business=await oauth.get_status(),
+        ai_status=await build_hub_ai_status(
+            uow.session, cipher=cipher, redis_client=redis_client, probe_services=False
+        ),
+        jobs=await audit_jobs.get_job_stats(redis_client=redis_client),
+        failed_jobs=failed.items,
+    )
+
+
+@router.get("/settings/team")
+@router.get("/settings/ai")
 async def settings_page(
     request: Request,
     session: WebAdminDep,
     uow: UnitOfWorkDep,
     console: AIConsoleDep,
     chat: ChatServiceDep,
-    oauth: GoogleOAuthDep,
+    oauth: BusinessGoogleOAuthDep,
+    auth: AuthServiceDep,
     cipher: CipherDep,
 ) -> Response:
     acct = await oauth.get_status()
@@ -837,8 +931,9 @@ async def settings_page(
         "settings.html",
         session=session,
         active_module="settings",
-        active_nav="settings",
+        active_nav=f"settings_{page_slug(request)}",
         page_title="Settings",
+        page=page_slug(request),
         models=models,
         agents=agents,
         ai_cfg=ai_cfg,
@@ -852,6 +947,8 @@ async def settings_page(
             "email": acct.email,
             "calendar_id": acct.calendar_id,
         },
+        # shortcut: first 100 people, add paging if a workspace ever grows past that.
+        team=(await auth.list_team_users(PageParams(page=1, page_size=100))).items,
     )
 
 
@@ -869,7 +966,7 @@ async def web_save_llm_model(
     is_default_chat: Annotated[str, Form()] = "",
 ) -> Response:
     if not _session.ai_enabled:
-        return redirect_see_other("/settings", request=request)
+        return redirect_see_other("/settings/ai", request=request)
     await console.register_llm_model(
         name=name,
         kind=kind if kind in ("chat", "embedding", "image") else "chat",
@@ -879,7 +976,7 @@ async def web_save_llm_model(
         is_default=bool(is_default_chat),
         params={"provider": provider},
     )
-    return redirect_see_other("/settings", request=request)
+    return redirect_see_other("/settings/ai", request=request)
 
 
 @router.post("/web/settings/voices")
@@ -897,7 +994,7 @@ async def web_save_voices(
     tts_voice_gu: Annotated[str, Form()] = "",
 ) -> Response:
     if not _session.ai_enabled:
-        return redirect_see_other("/settings", request=request)
+        return redirect_see_other("/settings/ai", request=request)
     await console.update_settings(
         tts_provider=tts_provider,
         tts_base_url=tts_base_url,
@@ -908,7 +1005,7 @@ async def web_save_voices(
         tts_voice_hi=tts_voice_hi,
         tts_voice_gu=tts_voice_gu,
     )
-    return redirect_see_other("/settings", request=request)
+    return redirect_see_other("/settings/ai", request=request)
 
 
 @router.post("/web/settings/stt")
@@ -922,33 +1019,14 @@ async def web_save_stt(
     clear_stt_api_key: Annotated[str, Form()] = "",
 ) -> Response:
     if not _session.ai_enabled:
-        return redirect_see_other("/settings", request=request)
+        return redirect_see_other("/settings/ai", request=request)
     await console.update_settings(
         stt_base_url=stt_base_url,
         stt_model=stt_model,
         stt_api_key=stt_api_key,
         clear_stt_api_key=bool(clear_stt_api_key),
     )
-    return redirect_see_other("/settings", request=request)
-
-
-@router.post("/web/settings/research")
-async def web_save_research(
-    request: Request,
-    _session: WebAdminDep,
-    console: AIConsoleDep,
-    research_topics: Annotated[str, Form()] = "",
-    youtube_api_key: Annotated[str, Form()] = "",
-    clear_youtube_api_key: Annotated[str, Form()] = "",
-) -> Response:
-    if not _session.ai_enabled:
-        return redirect_see_other("/settings", request=request)
-    await console.update_settings(
-        research_topics=research_topics,
-        youtube_api_key=youtube_api_key,
-        clear_youtube_api_key=bool(clear_youtube_api_key),
-    )
-    return redirect_see_other("/settings", request=request)
+    return redirect_see_other("/settings/ai", request=request)
 
 
 @router.post("/web/settings/models/{model_id}/edit")
@@ -968,7 +1046,7 @@ async def web_edit_llm_model(
     is_active: Annotated[str, Form()] = "",
 ) -> Response:
     if not _session.ai_enabled:
-        return redirect_see_other("/settings", request=request)
+        return redirect_see_other("/settings/ai", request=request)
     await console.update_llm_model(
         model_id,
         name=name or None,
@@ -981,7 +1059,7 @@ async def web_edit_llm_model(
         is_active=bool(is_active),
         params={"provider": provider.strip()} if provider.strip() else None,
     )
-    return redirect_see_other("/settings", request=request)
+    return redirect_see_other("/settings/ai", request=request)
 
 
 @router.post("/web/settings/models/{model_id}/default")
@@ -992,9 +1070,9 @@ async def web_set_default_model(
     console: AIConsoleDep,
 ) -> Response:
     if not _session.ai_enabled:
-        return redirect_see_other("/settings", request=request)
+        return redirect_see_other("/settings/ai", request=request)
     await console.set_default_llm_model(model_id)
-    return redirect_see_other("/settings", request=request)
+    return redirect_see_other("/settings/ai", request=request)
 
 
 @router.delete("/web/settings/models/{model_id}")
@@ -1005,9 +1083,9 @@ async def web_delete_model(
     console: AIConsoleDep,
 ) -> Response:
     if not _session.ai_enabled:
-        return redirect_see_other("/settings", request=request)
+        return redirect_see_other("/settings/ai", request=request)
     await console.delete_llm_model(model_id)
-    return redirect_see_other("/settings", request=request)
+    return redirect_see_other("/settings/ai", request=request)
 
 
 @router.post("/web/settings/agents/{agent_id}/model")
@@ -1019,10 +1097,10 @@ async def web_assign_agent_model(
     llm_model_id: Annotated[str, Form()] = "",
 ) -> Response:
     if not _session.ai_enabled:
-        return redirect_see_other("/settings", request=request)
+        return redirect_see_other("/settings/ai", request=request)
     parsed_id = int(llm_model_id) if llm_model_id.strip() else None
     await console.assign_agent_model(agent_id=agent_id, llm_model_id=parsed_id)
-    return redirect_see_other("/settings", request=request)
+    return redirect_see_other("/settings/ai", request=request)
 
 
 @router.post("/web/settings/agents/{agent_id}/profile")
@@ -1038,7 +1116,7 @@ async def web_update_agent_profile(
     in_meeting: Annotated[str, Form()] = "",
 ) -> Response:
     if not _session.ai_enabled:
-        return redirect_see_other("/settings", request=request)
+        return redirect_see_other("/settings/ai", request=request)
     parsed_id = int(llm_model_id) if llm_model_id.strip() else None
     await console.update_agent_meeting_settings(
         agent_id,
@@ -1049,34 +1127,66 @@ async def web_update_agent_profile(
         update_llm=True,
         in_meeting=bool(in_meeting),
     )
-    return redirect_see_other("/settings", request=request)
+    return redirect_see_other("/settings/ai", request=request)
 
 
-@router.post("/web/settings/google/config")
-async def web_save_google_config(
+@router.post("/web/settings/team")
+async def web_invite_user(
     request: Request,
-    _session: WebAdminDep,
-    oauth: GoogleOAuthDep,
-    client_id: Annotated[str, Form()],
-    client_secret: Annotated[str, Form()] = "",
-    refresh_token: Annotated[str, Form()] = "",
-    calendar_id: Annotated[str, Form()] = "primary",
+    session: WebAdminDep,
+    auth: AuthServiceDep,
+    audit: AuditJobServiceDep,
+    email: Annotated[str, Form(max_length=150)],
+    role: Annotated[Literal["Admin", "Agent", "Viewer"], Form()] = "Agent",
 ) -> Response:
-    await oauth.configure_credentials(
-        client_id=client_id,
-        client_secret=client_secret,
-        refresh_token=refresh_token,
-        calendar_id=calendar_id,
+    """Only invited emails can sign in with Google."""
+    try:
+        payload = UserCreate(email=email.strip(), role=UserRole(role))
+    except PydanticValidationError as exc:
+        raise ValidationError("Enter a valid email address.", code="auth.invalid_email") from exc
+    user = await auth.create_user(payload)
+    await audit.log_action(
+        actor_id=session.user.id,
+        app="core",
+        action="user_invited",
+        target_label=f"{user.email} ({user.role})",
+        target_url="/settings/team",
     )
-    return redirect_see_other("/settings", request=request)
+    return redirect_see_other("/settings/team", request=request)
+
+
+@router.post("/web/settings/team/{user_id}")
+async def web_update_team_user(
+    request: Request,
+    user_id: int,
+    session: WebAdminDep,
+    auth: AuthServiceDep,
+    audit: AuditJobServiceDep,
+    cache: CacheDep,
+    role: Annotated[Literal["Admin", "Agent", "Viewer"], Form()],
+    active: Annotated[bool, Form()],
+    email: Annotated[str | None, Form(max_length=150)] = None,
+) -> Response:
+    try:
+        payload = UserUpdate(role=UserRole(role), is_active=active, email=email or None)
+    except PydanticValidationError as exc:
+        raise ValidationError("Enter a valid email address.", code="auth.invalid_email") from exc
+    user = await auth.update_user(user_id, payload, actor_id=session.user.id)
+    await cache.delete(f"auth:principal:{user_id}")
+    await audit.log_action(
+        actor_id=session.user.id,
+        app="core",
+        action="user_updated",
+        target_label=f"{user.email} ({user.role}, active={user.is_active})",
+        target_url="/settings/team",
+    )
+    return redirect_see_other("/settings/team", request=request)
 
 
 @router.get("/web/settings/google/connect")
 async def web_google_oauth_connect(
     request: Request,
     _session: WebAdminDep,
-    oauth: GoogleOAuthDep,
+    oauth: BusinessGoogleOAuthDep,
 ) -> Response:
-    callback_url = external_base_url(request) + "/google/callback"
-    auth_url = await oauth.build_auth_url(redirect_uri=callback_url)
-    return RedirectResponse(url=auth_url, status_code=303)
+    return await start_google_oauth(request, oauth, purpose="business")

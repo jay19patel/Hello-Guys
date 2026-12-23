@@ -12,15 +12,13 @@ from app.modules.hello_guy_ai.models.ai_models import Message, Thread
 from app.modules.webhooks_gateway.exceptions import WebhookNotConfiguredError
 from app.modules.webhooks_gateway.services.gateway_service import WebhookGatewayService
 from fastapi import FastAPI
+from tests.helpers import auth_headers
 
 SECRET = b"meta_app_secret"
 
 
 async def _admin_headers(client: httpx.AsyncClient) -> dict[str, str]:
-    creds = {"username": "chanadmin", "password": "StrongPassword!123"}
-    await client.post("/api/v1/auth/register", json=creds)
-    login = await client.post("/api/v1/auth/login", json=creds)
-    return {"Authorization": f"Bearer {login.json()['access_token']}"}
+    return await auth_headers(client, "chanadmin")
 
 
 async def _post_meta(client: httpx.AsyncClient, payload: dict) -> httpx.Response:

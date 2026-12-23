@@ -1,0 +1,13 @@
+<div class="card px-5 py-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
+  {% if not connected %}
+  <span class="text-bad font-medium">Google Calendar is not connected.</span>
+  <a href="/auth/google/login?consent=true&next=/google/meetings" class="btn btn-ghost btn-sm">Connect Google</a>
+  {% else %}
+  <span class="cred-chip {{ 'cred-chip--danger' if sync.error or sync.stalled else 'cred-chip--success' }}">{{ 'Sync problem' if sync.error or sync.stalled else 'Synced' }}</span>
+  <span class="text-ink">Last sync: <b>{{ sync.synced_at|dt('%d %b, %H:%M', 'never') }}</b></span>
+  <span class="text-muted">Next: {{ sync.next_at|dt('%H:%M') }} · runs every {{ sync_minutes }} minutes</span>
+  <button type="button" hx-post="/web/meetings/sync?view={{ view|default('upcoming') }}" class="btn btn-ghost btn-sm ml-auto"><i class="fa-solid fa-rotate text-[11px]" aria-hidden="true"></i> Sync now</button>
+  {% if sync.error %}<div class="w-full text-bad">{{ sync.error }} <a href="/auth/google/login?consent=true&next=/google/meetings" class="underline">Reconnect Google</a></div>
+  {% elif sync.stalled %}<div class="w-full text-bad">Automatic sync has stopped. Check that the background worker is running.</div>{% endif %}
+  {% endif %}
+</div>

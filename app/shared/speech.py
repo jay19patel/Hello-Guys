@@ -1,4 +1,4 @@
-"""Unified Speech (TTS/STT) Port shared across AI Voice Calls and Creative Studio."""
+"""Unified Speech (TTS/STT) Port for AI Voice Calls."""
 
 from typing import Protocol, runtime_checkable
 

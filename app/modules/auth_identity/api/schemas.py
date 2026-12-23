@@ -5,14 +5,6 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.permissions import UserRole
-from app.shared.constants import DEFAULT_TIMEZONE
-
-
-class LoginRequest(BaseModel):
-    """JSON login payload."""
-
-    username: str = Field(min_length=1, max_length=150)
-    password: str = Field(min_length=1, max_length=256)
 
 
 class RefreshRequest(BaseModel):
@@ -31,33 +23,31 @@ class TokenPairRead(BaseModel):
 
 
 class UserCreate(BaseModel):
-    """Create a user account."""
+    """Invite a person; they can then sign in with this Google email."""
 
     model_config = ConfigDict(extra="forbid")
 
-    username: str = Field(min_length=2, max_length=150)
-    password: str = Field(min_length=6, max_length=256)
-    email: str = Field(default="", max_length=254)
+    email: str = Field(max_length=150, pattern=r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")
     full_name: str = Field(default="", max_length=200)
     role: UserRole = UserRole.AGENT
-    timezone: str = Field(default=DEFAULT_TIMEZONE, max_length=64)
 
 
 class UserUpdate(BaseModel):
-    """Partial user update payload."""
+    """Partial user update payload (Admin). Email is fixed once the person has signed in."""
 
     model_config = ConfigDict(extra="forbid")
 
-    email: str | None = Field(default=None, max_length=254)
+    email: str | None = Field(
+        default=None, max_length=150, pattern=r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$"
+    )
     full_name: str | None = Field(default=None, max_length=200)
     role: UserRole | None = None
     is_active: bool | None = None
     timezone: str | None = Field(default=None, max_length=64)
-    password: str | None = Field(default=None, min_length=6, max_length=256)  # admin reset
 
 
 class UserRead(BaseModel):
-    """Public/API representation excluding password hashes."""
+    """Public/API representation of a user."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -65,15 +55,13 @@ class UserRead(BaseModel):
     username: str
     email: str
     full_name: str
+    avatar_url: str
+    phone: str
+    job_title: str
+    about: str
     role: str
     is_active: bool
     is_system_bot: bool
     timezone: str
     created_at: datetime
     updated_at: datetime
-
-
-class UserInDB(UserRead):
-    """Internal representation including hashed password."""
-
-    hashed_password: str

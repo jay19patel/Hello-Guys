@@ -309,7 +309,7 @@ class AgentRunner:
                 "meeting: 1 to 3 short, direct spoken sentences ONLY. Do NOT use markdown, "
                 "asterisks, bullet points, or 'Report:' headers. Match the user's language: if "
                 "the user speaks or asks in Hindi or Hinglish, reply in natural conversational "
-                "Hindi using Devanagari script (keep product/tech terms like Creative Studio, "
+                "Hindi using Devanagari script (keep product/tech terms like "
                 "CRM, Lead, Projects in English). Never claim an action succeeded unless its tool "
                 "returned ok=true."
             )

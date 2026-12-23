@@ -2,18 +2,11 @@
 
 import httpx
 import respx
+from tests.helpers import auth_headers, connect_google
 
 
 async def _auth_headers(client: httpx.AsyncClient) -> dict[str, str]:
-    await client.post(
-        "/api/v1/auth/register",
-        json={"username": "crmadmin", "password": "StrongPassword!123"},
-    )
-    login = await client.post(
-        "/api/v1/auth/login",
-        json={"username": "crmadmin", "password": "StrongPassword!123"},
-    )
-    return {"Authorization": f"Bearer {login.json()['access_token']}"}
+    return await auth_headers(client, "crmadmin")
 
 
 @respx.mock
@@ -22,19 +15,7 @@ async def test_google_sheets_calendar_meet_and_crm_integration(
 ) -> None:
     headers = await _auth_headers(client)
 
-    # Configure Google Workspace with pre-issued refresh token (encrypted in SQLite).
-    cfg = await client.put(
-        "/api/v1/google/config",
-        headers=headers,
-        json={
-            "client_id": "test-google-client-id",
-            "client_secret": "test-google-secret",
-            "refresh_token": "test-refresh-token",
-            "email": "founder@helloguys.ai",
-        },
-    )
-    assert cfg.status_code == 200
-    assert cfg.json()["is_connected"] is True
+    await connect_google(client, "crmadmin")
 
     # Mock Google OAuth token refresh + Sheets + Calendar APIs.
     respx.post("https://oauth2.googleapis.com/token").mock(
@@ -169,15 +150,7 @@ async def test_google_sheets_calendar_meet_and_crm_integration(
 
 @respx.mock
 async def test_google_connection_test_endpoint(client: httpx.AsyncClient) -> None:
-    await client.post(
-        "/api/v1/auth/register",
-        json={"username": "gadmin", "password": "StrongPassword!123"},
-    )
-    login = await client.post(
-        "/api/v1/auth/login",
-        json={"username": "gadmin", "password": "StrongPassword!123"},
-    )
-    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    headers = await auth_headers(client, "gadmin")
 
     # Before configuring credentials, /google/test returns ok=False cleanly.
     unconfigured = await client.post("/api/v1/google/test", headers=headers)

@@ -1,21 +1,26 @@
-"""Security primitives: Fernet cipher, Argon2id/PBKDF2 hashing, JWT tokens, and HMAC."""
+"""Security primitives: Fernet cipher, JWT tokens, and HMAC."""
 
-import base64
 import hashlib
 import hmac
 import secrets
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, Protocol, runtime_checkable
+from typing import Annotated, Any, Literal
 
 import jwt
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi.security import OAuth2PasswordBearer
-from pwdlib import PasswordHash
-from pwdlib.hashers.argon2 import Argon2Hasher
+from fastapi import Depends
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.exceptions import UnauthorizedError, ValidationError
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/token", auto_error=False)
+_http_bearer = HTTPBearer(auto_error=False)
+
+
+def bearer_token(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_http_bearer)],
+) -> str | None:
+    """Raw token from the Authorization header, if any (browsers use the HttpOnly cookie)."""
+    return credentials.credentials if credentials else None
 
 
 class CipherService:
@@ -42,55 +47,6 @@ class CipherService:
             raise ValidationError(
                 "Invalid or corrupted encrypted secret.", code="invalid_cipher"
             ) from exc
-
-
-@runtime_checkable
-class PasswordHasherProtocol(Protocol):
-    """Segregated password hashing/verification contract."""
-
-    def hash(self, password: str) -> str: ...
-    def verify_and_check_rehash(
-        self, password: str, stored_hash: str
-    ) -> tuple[bool, str | None]: ...
-
-
-class HybridArgon2Hasher:
-    """Argon2id primary hasher with transparent legacy Django PBKDF2-SHA256 verification."""
-
-    def __init__(self) -> None:
-        self._ph = PasswordHash((Argon2Hasher(),))
-
-    def hash(self, password: str) -> str:
-        """Hash password with Argon2id."""
-        return self._ph.hash(password)
-
-    def verify_and_check_rehash(self, password: str, stored_hash: str) -> tuple[bool, str | None]:
-        """Verify password; if valid via legacy PBKDF2, return upgraded Argon2id hash."""
-        if stored_hash.startswith("pbkdf2_sha256$"):
-            valid = self._verify_django_pbkdf2(password, stored_hash)
-            return (True, self.hash(password)) if valid else (False, None)
-
-        try:
-            valid, updated = self._ph.verify_and_update(password, stored_hash)
-        except Exception:
-            return (False, None)
-        return valid, updated
-
-    @staticmethod
-    def _verify_django_pbkdf2(password: str, stored_hash: str) -> bool:
-        parts = stored_hash.split("$", maxsplit=3)
-        if len(parts) != 4:
-            return False
-        _algo, iter_str, salt, expected_b64 = parts
-        try:
-            iterations = int(iter_str)
-        except ValueError:
-            return False
-        derived = hashlib.pbkdf2_hmac(
-            "sha256", password.encode("utf-8"), salt.encode("utf-8"), iterations
-        )
-        candidate_b64 = base64.b64encode(derived).decode("ascii").strip()
-        return hmac.compare_digest(candidate_b64, expected_b64)
 
 
 class PyJWTProvider:

@@ -6,15 +6,26 @@ from decimal import Decimal
 from typing import Annotated, Any, Literal, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 # Matches the Numeric(12, 2) money columns, so bad amounts are a 422 instead of a DB error.
 Money = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
+# ISO 4217 code; free text here let "inr", "Rs" and "INR" split the totals.
+CurrencyCode = Annotated[
+    str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Za-z]{3}$")
+]
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class ServiceCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     name: str = Field(min_length=1, max_length=120)
 
 
@@ -29,7 +40,7 @@ LifecycleStage = Literal["lead", "prospect", "customer", "vip", "churned"]
 
 
 class CustomerCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     name: str = Field(min_length=1, max_length=160)
     job_title: str = ""
     company: str = ""
@@ -46,7 +57,7 @@ class CustomerCreate(BaseModel):
 
 
 class CustomerUpdate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     name: str | None = Field(default=None, min_length=1, max_length=160)
     job_title: str | None = None
     company: str | None = None
@@ -83,7 +94,7 @@ class CustomerRead(BaseModel):
 
 
 class CustomerFactCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     kind: str = "note"
     text: str = Field(min_length=1)
     importance: int = Field(default=2, ge=1, le=3)
@@ -106,7 +117,7 @@ class CustomerFactRead(BaseModel):
 class LeadInquiryCreate(BaseModel):
     """Public or internal lead capture payload creating/deduping Customer + Opportunity."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     customer_name: str = Field(min_length=1, max_length=160)
     title: str = Field(min_length=1, max_length=240)
     email: str = ""
@@ -114,7 +125,7 @@ class LeadInquiryCreate(BaseModel):
     company: str = ""
     details: str = ""
     estimated_value: Money = Decimal("0.00")
-    currency: str = "INR"
+    currency: CurrencyCode = "INR"
     service_id: int | None = None
     next_follow_up: date | None = None
 
@@ -128,7 +139,7 @@ class PublicLeadAck(BaseModel):
 
 
 class OpportunityStatusUpdate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     status: Literal["new", "contacted", "qualified", "proposal", "won", "lost"]
     won_value: Money | None = None
     lost_reason: str = Field(default="", max_length=120)
@@ -152,7 +163,7 @@ class OpportunityRead(BaseModel):
 
 
 class MeetingCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     title: str = Field(min_length=1, max_length=200)
     description: str = ""
     customer_id: int | None = None
@@ -207,7 +218,7 @@ class MeetingRead(BaseModel):
 
 
 class TranscriptCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     raw_text: str = Field(min_length=1)
     source: str = "manual"
     summary: str = ""
@@ -227,10 +238,10 @@ class TranscriptRead(BaseModel):
 
 
 class ProposalCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     opportunity_id: int
     amount: Money
-    currency: str | None = None  # defaults to the opportunity's currency
+    currency: CurrencyCode | None = None  # defaults to the opportunity's currency
     valid_until: date | None = None
     document_url: str = ""
     notes: str = ""
@@ -249,10 +260,10 @@ class ProposalRead(BaseModel):
 
 
 class MilestoneCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     opportunity_id: int
     amount: Money
-    currency: str | None = None  # defaults to the opportunity's currency
+    currency: CurrencyCode | None = None  # defaults to the opportunity's currency
     due_date: date | None = None
     invoice_number: str = ""
 
