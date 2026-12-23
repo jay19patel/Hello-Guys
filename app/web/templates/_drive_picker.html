@@ -1,0 +1,9 @@
+<div class="cred-list max-h-[320px] overflow-y-auto overflow-x-hidden">
+  {% for f in drive_files %}
+  <div class="cred-list-row">
+    <a href="{{ f.url }}" target="_blank" rel="noopener noreferrer" class="min-w-0 flex-1 truncate text-[13.5px] text-ink hover:underline cred-proper">{{ f.name }}</a>
+    <form hx-post="/web/files/{{ file_target }}/link" hx-target="#app-main" class="m-0 shrink-0"><input type="hidden" name="url" value="{{ f.url }}" /><input type="hidden" name="name" value="{{ f.name }}" /><button type="submit" class="btn btn-ghost btn-sm">Attach</button></form>
+  </div>
+  {% else %}<p class="text-[13px] text-muted">No files found.</p>{% endfor %}
+</div>
+<p class="text-[12px] text-muted mt-2">Files you pick keep their own sharing. If colleagues need them, share them in Google Drive.</p>

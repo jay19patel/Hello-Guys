@@ -106,6 +106,9 @@
       </div>
     </div>
 
+    {% set file_target = 'customer/' ~ c.id %}{% set file_sources = {} %}{% for d in p.deals %}{% set _ = file_sources.update({('deal', d.id): 'Deal: ' ~ d.title}) %}{% endfor %}
+    {% include "_files.html" %}
+
     {% include "_expenses_card.html" %}
 
     <!-- Conversations -->

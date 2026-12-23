@@ -45,6 +45,8 @@
         {% for m in meetings %}{% include "_meeting_row.html" %}{% else %}<div class="py-3 text-[13px] text-muted">No meetings about this task yet.</div>{% endfor %}
       </div>
     </div>
+
+    {% set file_target = 'task/' ~ task.id %}{% include "_files.html" %}
   </div>
 
   <div class="lg:col-span-5 stack min-w-0">

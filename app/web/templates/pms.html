@@ -17,7 +17,7 @@
 </div>
 
 <nav aria-label="Project pages" class="flex items-center gap-1 bg-surface rounded-2xl p-1.5 text-[13px] overflow-x-auto no-scrollbar max-w-full w-fit" style="border: 1px solid var(--border-dark);">
-  {% for k, lbl in [('overview', 'Overview'), ('tasks', 'Tasks'), ('board', 'Board'), ('timeline', 'Timeline'), ('meetings', 'Meetings (' ~ meetings|length ~ ')')] %}
+  {% for k, lbl in [('overview', 'Overview'), ('tasks', 'Tasks'), ('board', 'Board'), ('timeline', 'Timeline'), ('meetings', 'Meetings (' ~ meetings|length ~ ')'), ('files', 'Files (' ~ files|length ~ ')')] %}
   <a href="/projects/{{ sp.id }}/{{ k }}" hx-boost="true" {% if view == k %}aria-current="page"{% endif %} class="px-3.5 min-h-[40px] inline-flex items-center rounded-xl whitespace-nowrap {% if view == k %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
   {% endfor %}
 </nav>
@@ -233,6 +233,11 @@
     {% endfor %}
   </div>
 </div>
+
+{% elif view == 'files' %}
+{% set file_target = 'project/' ~ sp.id %}
+{% set ns = namespace(src={}) %}{% for t in tasks.values() %}{% set _ = ns.src.update({('task', t.id): 'Task: ' ~ t.title}) %}{% endfor %}{% set file_sources = ns.src %}
+{% include "_files.html" %}
 
 {% elif view == 'tasks' %}
 <!-- Milestone > task > subtask -->

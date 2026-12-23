@@ -49,6 +49,8 @@
 
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
   <div class="lg:col-span-8 stack min-w-0">
+    {% set file_target = 'deal/' ~ opp.id %}{% include "_files.html" %}
+
     <!-- Payments for this deal -->
     <div class="card p-6 space-y-4">
       <div><div class="cred-meta">money</div><h2 class="cred-card-title text-[color:var(--text-hero)]">Payments ({{ p.payments|length }})</h2></div>

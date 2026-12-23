@@ -1,5 +1,6 @@
 """FastAPI Depends() wiring for google_workspace."""
 
+from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -120,3 +121,32 @@ def get_email_sender(
 
 GmailDep = Annotated[GmailService, Depends(get_gmail_service)]
 EmailSenderDep = Annotated[EmailSenderPort, Depends(get_email_sender)]
+
+
+def get_drive_for_user(
+    uow: UnitOfWorkDep,
+    cipher: CipherDep,
+    cache: CacheDep,
+    http: HttpClientDep,
+    settings: SettingsDep,
+) -> Callable[[int], GoogleDriveService]:
+    """Drive of a given person: a file's owner is not always the one who clicks it."""
+
+    def build(user_id: int) -> GoogleDriveService:
+        oauth = GoogleOAuthService(
+            uow=uow,
+            repo=GoogleAccountRepository(uow.session),
+            cipher=cipher,
+            cache=cache,
+            http=http,
+            settings=settings,
+            current_user_id=lambda: user_id,
+        )
+        return GoogleDriveService(
+            uow=uow, files=GoogleFileRepository(uow.session), oauth=oauth, http=http
+        )
+
+    return build
+
+
+DriveForUserDep = Annotated[Callable[[int], GoogleDriveService], Depends(get_drive_for_user)]

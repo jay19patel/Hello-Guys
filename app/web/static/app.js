@@ -385,7 +385,7 @@
         body,
         target: form.getAttribute("hx-target") || "#app-main",
         swap: form.getAttribute("hx-swap") || "innerHTML",
-        pushUrl: method === "GET" ? url : form.getAttribute("hx-push-url"),
+        pushUrl: form.getAttribute("hx-push-url") === "false" ? null : method === "GET" ? url : form.getAttribute("hx-push-url"),
       },
       false,
     );

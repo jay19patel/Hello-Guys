@@ -70,6 +70,8 @@
       </details>
       {% endif %}
     </div>
+
+    {% set file_target = 'meeting/' ~ m.meeting_id %}{% include "_files.html" %}
   </div>
 
   <form hx-post="/web/crm/meetings/{{ m.meeting_id }}/details" hx-target="#app-main" class="lg:col-span-5 card p-6 min-w-0 space-y-3">

@@ -45,7 +45,7 @@ from app.modules.pms.services.pms_service import (
     time_used_pct,
     track,
 )
-from app.modules.workspace_ops.dependencies import FollowUpServiceDep
+from app.modules.workspace_ops.dependencies import AttachmentServiceDep, FollowUpServiceDep
 from app.modules.workspace_ops.services.followup_service import local_tz
 from app.shared.constants import CALENDAR_SYNC_MINUTES
 from app.shared.schemas import PageParams
@@ -338,6 +338,7 @@ async def customer_detail_page(
     request: Request,
     customer_id: int,
     session: WebSessionDep,
+    attachments: AttachmentServiceDep,
     calendar: CalendarSyncDep,
     profiles: CustomerProfileDep,
     oauth: GoogleOAuthDep,
@@ -361,6 +362,9 @@ async def customer_detail_page(
         expense_categories=await expenses.categories(),
         today=datetime.now(local_tz()).date(),
         now_utc=datetime.now(UTC),
+        files=await attachments.list_for(
+            [("customer", customer_id), *(("deal", d.id) for d in profile.deals)]
+        ),
         meetings=await calendar.linked(session.user.id, customer_id=customer_id),
     )
 
@@ -370,6 +374,7 @@ async def deal_detail_page(
     request: Request,
     opp_id: int,
     session: WebSessionDep,
+    attachments: AttachmentServiceDep,
     calendar: CalendarSyncDep,
     profiles: CustomerProfileDep,
 ) -> Response:
@@ -383,6 +388,7 @@ async def deal_detail_page(
         page_title=opp.title,
         opp=opp,
         p=profile,
+        files=await attachments.list_for([("deal", opp_id)]),
         meetings=await calendar.linked(session.user.id, deal_id=opp_id),
         c=profile.customer,
         services=await profiles.list_services(),
@@ -691,6 +697,7 @@ async def meeting_page(
     request: Request,
     meeting_id: int,
     session: WebSessionDep,
+    attachments: AttachmentServiceDep,
     calendar: CalendarSyncDep,
     recordings: RecordingServiceDep,
     pms: ProjectServiceDep,
@@ -713,6 +720,7 @@ async def meeting_page(
         m=item,
         recordings=await recordings.list_for(meeting_id),
         transcripts=await calendar.transcripts(meeting_id),
+        files=await attachments.list_for([("meeting", meeting_id)]),
         choices=choices,
     )
 
@@ -913,10 +921,12 @@ async def project_home(project_id: int) -> Response:
 @router.get("/projects/{project_id:int}/board")
 @router.get("/projects/{project_id:int}/timeline")
 @router.get("/projects/{project_id:int}/meetings")
+@router.get("/projects/{project_id:int}/files")
 async def project_page(
     request: Request,
     project_id: int,
     session: WebSessionDep,
+    attachments: AttachmentServiceDep,
     uow: UnitOfWorkDep,
     pms: ProjectServiceDep,
     customers_svc: CustomerServiceDep,
@@ -960,6 +970,9 @@ async def project_page(
         tree=build_task_tree(tasks, milestones),
         tasks={t.id: t for t in tasks},
         milestone_names={m.id: m.title for m in milestones},
+        files=await attachments.list_for(
+            [("project", project_id), *(("task", t.id) for t in tasks)]
+        ),
         meetings=meetings,
         meeting_counts=Counter(m.task_id for m in meetings),
         people=await pms.people(),
@@ -1155,6 +1168,7 @@ async def task_page(
     request: Request,
     task_id: int,
     session: WebSessionDep,
+    attachments: AttachmentServiceDep,
     pms: ProjectServiceDep,
     calendar: CalendarSyncDep,
 ) -> Response:
@@ -1187,6 +1201,7 @@ async def task_page(
         people=await pms.people(),
         meetings=[m for m in meetings if m.task_id == task.id],
         meeting_counts=Counter(m.task_id for m in meetings),
+        files=await attachments.list_for([("task", task.id)]),
         time_logs=await pms.time_logs(task.id),
         today=datetime.now(local_tz()).date(),
     )

@@ -30,6 +30,18 @@ class DriveFile:
     shared_with_me: bool
 
 
+@dataclass(frozen=True, slots=True)
+class NewDriveFile:
+    google_id: str
+    url: str
+
+
+def kind_of_mime(mime: str) -> str:
+    if mime.startswith("image/"):
+        return "image"
+    return next((kind for kind, m in _DRIVE_KINDS.items() if m == mime), "file")
+
+
 class GoogleDriveService:
     """Manages customer Drive folders, text Docs, file uploads, and ACL sharing."""
 
@@ -118,7 +130,7 @@ class GoogleDriveService:
         return doc
 
     async def share_file(
-        self, *, google_id: str, email: str, role: str = "reader"
+        self, *, google_id: str, email: str, role: str = "reader", notify: bool = True
     ) -> dict[str, Any]:
         """Share a Drive file/folder/sheet with an email recipient."""
         token, _ = await self._oauth.get_access_token()
@@ -126,6 +138,7 @@ class GoogleDriveService:
             "POST",
             f"{self._BASE_URL}/files/{google_id}/permissions",
             headers={"Authorization": f"Bearer {token}"},
+            params={"sendNotificationEmail": "true" if notify else "false"},
             json={"type": "user", "role": role, "emailAddress": email.strip()},
         )
         indexed = await self._files.get_by_google_id(google_id)
@@ -133,6 +146,89 @@ class GoogleDriveService:
             indexed.shared_with_json = [*indexed.shared_with_json, email]
             await self._uow.commit()
         return dict(resp.json())
+
+    async def app_folder(self, name: str, *, key: str) -> str:
+        """Id of "Hello Guys/<name>" in this person's Drive, made on first use."""
+        root = await self._folder("Hello Guys", key="root", parent="")
+        return await self._folder(name, key=key, parent=root)
+
+    async def _folder(self, name: str, *, key: str, parent: str) -> str:
+        owner = self._oauth.owner_user_id
+        row = await self._files.get_app_folder(key, owner_user_id=owner)
+        if row is not None and await self._still_there(row.google_id):
+            return row.google_id
+        made = await self._create(
+            name=name, mime="application/vnd.google-apps.folder", folder_id=parent
+        )
+        if row is None:
+            row = GoogleFile(kind="app_folder", owner_user_id=owner, metadata_json={"key": key})
+        row.google_id, row.name, row.url = made.google_id, name[:255], made.url
+        await self._files.add(row)
+        await self._uow.commit()
+        return made.google_id
+
+    async def _still_there(self, google_id: str) -> bool:
+        """False once the person deleted the folder in Drive or moved it to the bin."""
+        token, _ = await self._oauth.get_access_token()
+        resp = await self._http.request(
+            "GET",
+            f"{self._BASE_URL}/files/{google_id}",
+            headers={"Authorization": f"Bearer {token}"},
+            params={"fields": "trashed"},
+            raise_for_status=False,
+        )
+        return resp.status_code == 200 and not resp.json().get("trashed", False)
+
+    async def _create(self, *, name: str, mime: str, folder_id: str) -> NewDriveFile:
+        token, _ = await self._oauth.get_access_token()
+        resp = await self._http.request(
+            "POST",
+            f"{self._BASE_URL}/files",
+            headers={"Authorization": f"Bearer {token}"},
+            params={"fields": "id,webViewLink"},
+            json={"name": name, "mimeType": mime} | ({"parents": [folder_id]} if folder_id else {}),
+        )
+        return self._new_file(resp.json())
+
+    @staticmethod
+    def _new_file(data: dict[str, Any]) -> NewDriveFile:
+        url = data.get("webViewLink") or f"https://drive.google.com/file/d/{data['id']}/view"
+        return NewDriveFile(google_id=str(data["id"]), url=str(url))
+
+    async def create_file(self, *, name: str, kind: str, folder_id: str) -> NewDriveFile:
+        """New empty Sheet, Doc or Slides."""
+        return await self._create(name=name, mime=_DRIVE_KINDS[kind], folder_id=folder_id)
+
+    async def upload(
+        self, *, name: str, mime: str, content: bytes, folder_id: str
+    ) -> NewDriveFile:
+        """Two steps, as Google asks above 5 MB: announce the file, then send its bytes."""
+        token, _ = await self._oauth.get_access_token()
+        start = await self._http.request(
+            "POST",
+            "https://www.googleapis.com/upload/drive/v3/files",
+            headers={"Authorization": f"Bearer {token}", "X-Upload-Content-Type": mime},
+            params={"uploadType": "resumable", "fields": "id,webViewLink"},
+            json={"name": name, "parents": [folder_id]},
+        )
+        done = await self._http.request(
+            "PUT",
+            start.headers["Location"],
+            headers={"Content-Type": mime},
+            content=content,
+            request_timeout=120.0,
+        )
+        return self._new_file(done.json())
+
+    async def file_name(self, google_id: str) -> str:
+        token, _ = await self._oauth.get_access_token()
+        resp = await self._http.request(
+            "GET",
+            f"{self._BASE_URL}/files/{google_id}",
+            headers={"Authorization": f"Bearer {token}"},
+            params={"fields": "name"},
+        )
+        return str(resp.json().get("name", ""))
 
     async def list_recent(
         self, *, query: str = "", kind: str = "", limit: int = 30

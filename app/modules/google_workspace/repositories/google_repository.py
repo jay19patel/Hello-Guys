@@ -49,6 +49,14 @@ class GoogleFileRepository(SQLAlchemyRepository[GoogleFile, int]):
         stmt = select(GoogleFile).where(GoogleFile.google_id == google_id)
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
+    async def get_app_folder(self, key: str, *, owner_user_id: int | None) -> GoogleFile | None:
+        stmt = select(GoogleFile).where(
+            GoogleFile.kind == "app_folder",
+            GoogleFile.owner_user_id == owner_user_id,
+            GoogleFile.metadata_json["key"].as_string() == key,
+        )
+        return (await self._session.execute(stmt)).scalars().first()
+
     async def get_customer_folder(
         self, customer_id: int, *, owner_user_id: int | None
     ) -> GoogleFile | None:
@@ -75,7 +83,8 @@ class GoogleFileRepository(SQLAlchemyRepository[GoogleFile, int]):
     ) -> Sequence[GoogleFile]:
         """Files in this person's Drive plus the shared business ones."""
         stmt = select(GoogleFile).where(
-            or_(GoogleFile.owner_user_id.is_(None), GoogleFile.owner_user_id == owner_user_id)
+            or_(GoogleFile.owner_user_id.is_(None), GoogleFile.owner_user_id == owner_user_id),
+            GoogleFile.kind != "app_folder",
         )
         if customer_id is not None:
             stmt = stmt.where(GoogleFile.customer_id == customer_id)
