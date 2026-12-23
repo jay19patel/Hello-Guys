@@ -477,9 +477,6 @@ class AIConsoleService:
         stt_model: str | None = None,
         stt_api_key: str | None = None,
         clear_stt_api_key: bool = False,
-        research_topics: str | None = None,
-        youtube_api_key: str | None = None,
-        clear_youtube_api_key: bool = False,
     ) -> AIConfig:
         cfg = await self._ai_configs.get_singleton()
         if ai_enabled is not None:
@@ -514,12 +511,6 @@ class AIConsoleService:
             cfg.stt_api_key_encrypted = ""
         elif stt_api_key is not None and stt_api_key.strip():
             cfg.stt_api_key_encrypted = self._cipher.encrypt(stt_api_key.strip())
-        if research_topics is not None:
-            cfg.research_topics = research_topics.strip()[:2000]
-        if clear_youtube_api_key:
-            cfg.youtube_api_key_encrypted = ""
-        elif youtube_api_key is not None and youtube_api_key.strip():
-            cfg.youtube_api_key_encrypted = self._cipher.encrypt(youtube_api_key.strip())
         await self._uow.commit()
         return cfg
 

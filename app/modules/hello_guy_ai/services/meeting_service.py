@@ -60,11 +60,6 @@ AGENT_PROFILES: dict[str, dict[str, str]] = {
         "voice": "en-IN-PrabhatNeural",
         "accent": "#e11d48",
     },
-    "studio_producer": {
-        "role": "Creative Studio & Content Producer",
-        "voice": "en-IN-NeerjaNeural",
-        "accent": "#f59e0b",
-    },
 }
 
 DEFAULT_EXCLUDED_IDS = frozenset({"website_assistant", "hello_guy"})
@@ -82,17 +77,6 @@ _FOLLOWUP_RE = re.compile(
     re.IGNORECASE,
 )
 _KEYWORD_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    (
-        "studio_producer",
-        re.compile(
-            r"creative\s+studio|content\s+(pack|creation|idea\w*|queue\w*|status)|"
-            r"\b(studio|video\w*|reel\w*|poster\w*|pack\w*|render\w*|queue\w*|queued|"
-            r"scripting|script\w*|idea\w*|write\s+(a\s+)?(blog|article|post)|"
-            r"blog\s+draft|article\s+draft|case\s+study)\b|"
-            r"(क्रिएटिव|स्टूडियो|कंटेंट|वीडियो|रील|पोस्टर|रेंडर|क्यू|आइडिया)",
-            re.I,
-        ),
-    ),
     (
         "sales_assistant",
         re.compile(
@@ -260,19 +244,6 @@ def split_speech_chunks(
     return chunks
 
 
-def resolve_effective_youtube_key(
-    cfg: AIConfig | None, cipher: CipherService, settings: AppSettings | None = None
-) -> str:
-    """Return YouTube Data API v3 key from AIConfig or environment."""
-    app_cfg = settings or get_settings()
-    if cfg is not None and cfg.youtube_api_key_encrypted:
-        try:
-            return cipher.decrypt(cfg.youtube_api_key_encrypted)
-        except Exception:
-            return ""
-    return os.environ.get("YOUTUBE_API_KEY") or app_cfg.youtube_api_key
-
-
 def _keyword_route(
     message: str, available_ids: list[str], *, fallback_to_default: bool = True
 ) -> tuple[list[str], str]:
@@ -280,7 +251,6 @@ def _keyword_route(
         preferred = (
             "sales_assistant",
             "project_planner",
-            "studio_producer",
             "site_analyst",
             "ops_analyst",
         )

@@ -19,9 +19,9 @@ from app.modules.google_workspace.api.schemas import (
     SheetCreateRequest,
 )
 from app.modules.google_workspace.dependencies import (
+    BusinessGoogleOAuthDep,
     GoogleCalendarDep,
     GoogleDriveDep,
-    GoogleOAuthDep,
     GoogleSheetsDep,
 )
 from app.shared.schemas import AckResponse
@@ -30,7 +30,9 @@ router = APIRouter(prefix="/google", tags=["Google Workspace"])
 
 
 @router.get("/status", response_model=GoogleStatusRead, summary="Google Workspace status")
-async def google_status(_staff: StaffPrincipalDep, oauth: GoogleOAuthDep) -> GoogleStatusRead:
+async def google_status(
+    _staff: StaffPrincipalDep, oauth: BusinessGoogleOAuthDep
+) -> GoogleStatusRead:
     acct = await oauth.get_status()
     return GoogleStatusRead(
         is_connected=bool(acct.refresh_token_encrypted),
@@ -47,7 +49,7 @@ async def google_status(_staff: StaffPrincipalDep, oauth: GoogleOAuthDep) -> Goo
 async def configure_google(
     payload: GoogleCredentialsConfigure,
     _admin: AdminPrincipalDep,
-    oauth: GoogleOAuthDep,
+    oauth: BusinessGoogleOAuthDep,
 ) -> GoogleStatusRead:
     acct = await oauth.configure_credentials(
         client_id=payload.client_id,
@@ -70,14 +72,15 @@ async def configure_google(
 
 @router.get("/auth-url", response_model=GoogleAuthUrlRead, summary="Start Google OAuth2 PKCE")
 async def get_auth_url(
-    redirect_uri: str, _admin: AdminPrincipalDep, oauth: GoogleOAuthDep
+    redirect_uri: str, _admin: AdminPrincipalDep, oauth: BusinessGoogleOAuthDep
 ) -> GoogleAuthUrlRead:
-    return GoogleAuthUrlRead(auth_url=await oauth.build_auth_url(redirect_uri=redirect_uri))
+    auth_url, _ = await oauth.build_auth_url(redirect_uri=redirect_uri)
+    return GoogleAuthUrlRead(auth_url=auth_url)
 
 
 @router.post("/callback", response_model=GoogleStatusRead, summary="Complete Google OAuth callback")
 async def oauth_callback(
-    code: str, state: str, _admin: AdminPrincipalDep, oauth: GoogleOAuthDep
+    code: str, state: str, _admin: AdminPrincipalDep, oauth: BusinessGoogleOAuthDep
 ) -> GoogleStatusRead:
     acct = await oauth.handle_callback(code=code, state=state)
     return GoogleStatusRead(
@@ -92,7 +95,9 @@ async def oauth_callback(
 
 
 @router.post("/disconnect", response_model=AckResponse, summary="Disconnect Google Workspace")
-async def disconnect_google(_admin: AdminPrincipalDep, oauth: GoogleOAuthDep) -> AckResponse:
+async def disconnect_google(
+    _admin: AdminPrincipalDep, oauth: BusinessGoogleOAuthDep
+) -> AckResponse:
     await oauth.disconnect()
     return AckResponse(message="Google Workspace disconnected.")
 
@@ -103,7 +108,7 @@ async def disconnect_google(_admin: AdminPrincipalDep, oauth: GoogleOAuthDep) ->
     summary="Test live Google Workspace OAuth & Calendar connection (Admin)",
 )
 async def test_google_connection(
-    _admin: AdminPrincipalDep, oauth: GoogleOAuthDep
+    _admin: AdminPrincipalDep, oauth: BusinessGoogleOAuthDep
 ) -> GoogleConnectionTestRead:
     res = await oauth.test_connection()
     return GoogleConnectionTestRead(**res)

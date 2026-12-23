@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+  <div class="min-w-0">
+    <h1 class="cred-hero-title break-words cred-proper">{{ m.title }}</h1>
+    <p class="text-[13px] text-muted mt-1">{{ m.start_at|dt('%a %d %b %Y, %H:%M') }}–{{ m.end_at|dt('%H:%M') }}{% if m.status == 'cancelled' %} · <span class="text-bad">Cancelled</span>{% endif %}{% if m.location %} · {{ m.location }}{% endif %}</p>
+    <div class="flex flex-wrap items-center gap-2 mt-2">
+      {% if m.customer_id %}<a href="/sales/customers/{{ m.customer_id }}" hx-boost="true" class="cred-chip cred-chip--neutral hover:underline">Customer: {{ m.customer_name }}</a>{% endif %}
+      {% if m.deal_id %}<a href="/sales/deals/{{ m.deal_id }}" hx-boost="true" class="cred-chip cred-chip--neutral hover:underline">Deal: {{ m.deal_title }}</a>{% endif %}
+      {% if m.project_id %}<a href="/projects/{{ m.project_id }}/meetings" hx-boost="true" class="cred-chip cred-chip--neutral hover:underline">Project: {{ m.project_name }}</a>{% endif %}
+      {% if m.task_id %}<a href="/projects/tasks/{{ m.task_id }}" hx-boost="true" class="cred-chip cred-chip--accent hover:underline">Task: {{ m.task_title }}</a>{% endif %}
+    </div>
+  </div>
+  <div class="flex items-center gap-2 shrink-0">
+    {% if m.event_url %}<a href="{{ m.event_url }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">Google Calendar</a>{% endif %}
+    {% if m.meet_url and m.status == 'scheduled' %}<a href="{{ m.meet_url }}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Join</a>{% endif %}
+  </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+  <div class="lg:col-span-7 stack min-w-0">
+    <div class="card p-6 min-w-0 space-y-4">
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Recording</h2>
+      {% if session.is_staff %}
+      <div class="card-raised rounded-2xl p-4 space-y-3">
+        <label class="flex items-start gap-2 text-[13px] text-ink"><input type="checkbox" id="hg-rec-tab" class="mt-0.5" /> <span>Also record the other people: when asked, choose the Google Meet tab and turn on "share tab audio".</span></label>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="HGRecorder.start({{ m.meeting_id }}, document.getElementById('hg-rec-tab').checked)" class="btn btn-primary btn-sm"><i class="fa-solid fa-microphone" aria-hidden="true"></i> Start recording</button>
+          <form hx-post="/web/crm/meetings/{{ m.meeting_id }}/recordings" hx-target="#app-main" class="flex flex-wrap items-center gap-2 m-0">
+            <input type="file" name="file" required accept="audio/*,.mp3,.m4a,.wav,.ogg,.webm,.mp4" aria-label="Audio file" class="text-[12.5px] text-muted max-w-[220px]" />
+            <button type="submit" class="btn btn-ghost btn-sm">Upload audio</button>
+          </form>
+        </div>
+        <p class="text-[12px] text-muted">Tell everyone before you record. Up to 25 MB, about 2 hours recorded here.</p>
+      </div>
+      {% endif %}
+      <div class="cred-list">
+        {% for r in recordings %}
+        <div class="cred-list-row flex-wrap">
+          <audio controls preload="none" src="/web/recordings/{{ r.id }}" class="w-full sm:w-auto sm:flex-1 min-w-[220px] h-10" aria-label="Recording from {{ r.created_at|dt }}"></audio>
+          <div class="text-[12px] text-muted">{{ r.created_at|dt }} · {{ '%.1f'|format(r.size_bytes / 1048576) }} MB</div>
+          <div class="text-[12px] {{ 'text-bad' if r.status == 'failed' else 'text-muted' }}">{{ {'queued': 'Waiting to convert to text', 'processing': 'Converting to text…', 'done': 'Text ready below', 'failed': r.error}.get(r.status, '') }}</div>
+          {% if session.is_staff %}
+          {% if r.status in ('stored', 'failed') and ai_enabled %}<button type="button" hx-post="/web/recordings/{{ r.id }}/text" class="btn btn-ghost btn-sm">Convert to text</button>{% endif %}
+          {% if session.is_admin or r.uploaded_by_id == session.user.id %}<button type="button" hx-post="/web/recordings/{{ r.id }}/delete" hx-confirm="Delete this recording? This cannot be undone." class="btn btn-ghost btn-sm">Delete</button>{% endif %}
+          {% endif %}
+        </div>
+        {% else %}<div class="py-2 text-[13px] text-muted">No recording yet.</div>{% endfor %}
+      </div>
+      {% if not ai_enabled %}<p class="text-[12px] text-muted">AI is off, so audio is saved but not turned into text.{% if session.is_admin %} <a href="/settings/ai" hx-boost="true" class="underline">Turn AI on</a> for automatic transcripts.{% endif %}</p>{% endif %}
+    </div>
+
+    <div class="card p-6 min-w-0 space-y-4">
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Transcript</h2>
+      {% for t in transcripts %}
+      <details {% if loop.first %}open{% endif %}>
+        <summary class="cursor-pointer text-[12.5px] text-muted">{{ 'From the recording' if t.source == 'recording' else 'Added by hand' }} · {{ t.created_at|dt }}</summary>
+        <div class="mt-2 max-h-[480px] overflow-y-auto space-y-2 text-[13.5px] text-ink leading-relaxed cred-proper">
+          {% for seg in t.segments_json %}<p class="break-words">{% if seg.speaker and seg.speaker != 'Speaker' %}<b>{{ seg.speaker }}</b>{% if seg.timestamp %} <span class="text-[11px] text-muted">{{ seg.timestamp }}</span>{% endif %}: {% endif %}{{ seg.text }}</p>{% endfor %}
+        </div>
+      </details>
+      {% else %}<p class="text-[13px] text-muted">No transcript yet.</p>{% endfor %}
+      {% if session.is_staff %}
+      <details class="text-[13px]">
+        <summary class="cursor-pointer text-muted hover:text-ink">Paste a transcript</summary>
+        <form hx-post="/web/crm/meetings/{{ m.meeting_id }}/transcript" hx-target="#app-main" class="space-y-2 mt-3">
+          <textarea name="text" rows="6" required maxlength="500000" aria-label="Transcript text" placeholder="Paste from Google Meet, Fathom or any notes app. Lines like &quot;Name: text&quot; are understood." class="hg-textarea"></textarea>
+          <button type="submit" class="btn btn-ghost btn-sm">Save transcript</button>
+        </form>
+      </details>
+      {% endif %}
+    </div>
+
+    {% set file_target = 'meeting/' ~ m.meeting_id %}{% include "_files.html" %}
+  </div>
+
+  <form hx-post="/web/crm/meetings/{{ m.meeting_id }}/details" hx-target="#app-main" class="lg:col-span-5 card p-6 min-w-0 space-y-3">
+    <h2 class="cred-card-title text-[color:var(--text-hero)]">Notes</h2>
+    <fieldset class="space-y-3 border-0 p-0 m-0 min-w-0" {% if not session.is_staff %}disabled{% endif %}>
+      <label class="block text-[12px] text-muted">What was this meeting about?<select name="about" class="hg-select mt-1">
+        <option value="">Not linked to a project</option>
+        {% for p, tasks in choices %}
+        <optgroup label="{{ p.name }}">
+          <option value="project:{{ p.id }}" {% if m.project_id == p.id and not m.task_id %}selected{% endif %}>Whole project: {{ p.name }}</option>
+          {% for t in tasks %}<option value="task:{{ t.id }}" {% if m.task_id == t.id %}selected{% endif %}>{{ t.title }}</option>{% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select></label>
+      <label class="block text-[12px] text-muted">Decisions and next steps<textarea name="notes" rows="10" maxlength="20000" class="hg-textarea mt-1">{{ meeting.outcome }}</textarea></label>
+      {% if session.is_staff %}<button type="submit" class="btn btn-primary">Save</button>{% endif %}
+    </fieldset>
+    {% if meeting.attendees_json %}<p class="text-[12.5px] text-muted break-words cred-proper">Guests: {{ meeting.attendees_json|join(', ') }}</p>{% endif %}
+  </form>
+</div>
+{% endblock %}

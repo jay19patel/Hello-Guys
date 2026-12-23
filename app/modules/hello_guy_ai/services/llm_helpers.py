@@ -1,24 +1,16 @@
-"""Shared async & sync LLM JSON/image helpers for AI Meeting Router & Creative Studio."""
+"""Shared async LLM JSON helpers for the AI Meeting Router."""
 
 from __future__ import annotations
 
-import asyncio
-import base64
 import json
 import os
 from typing import Any
-
-import httpx
-import litellm
-import structlog
 
 from app.core.security import CipherService
 from app.modules.hello_guy_ai.engine.llm_gateway import LLMGateway, LLMModelConfig
 from app.modules.hello_guy_ai.exceptions import LLMConfigurationError
 from app.modules.hello_guy_ai.models.ai_models import LLMModel
 from app.modules.hello_guy_ai.repositories.ai_repository import LLMModelRepository
-
-logger = structlog.get_logger(__name__)
 
 
 async def resolve_model_config(
@@ -106,51 +98,3 @@ async def complete_json_async(
     messages.append({"role": "user", "content": prompt})
     resp = await llm.complete(model=tuned, messages=messages, tools=None)
     return parse_json_response(resp.content)
-
-
-async def generate_image_bytes(
-    *,
-    models: LLMModelRepository,
-    cipher: CipherService,
-    prompt: str,
-    size: str = "1024x1024",
-) -> bytes | None:
-    """Generate a PNG/JPEG background image using the configured Image LLM model, if any."""
-    if not prompt.strip():
-        return None
-    try:
-        cfg = await resolve_model_config(models, cipher, kind="image")
-    except LLMConfigurationError:
-        return None
-
-    kwargs: dict[str, Any] = {}
-    if cfg.api_key:
-        kwargs["api_key"] = cfg.api_key
-    if cfg.api_base:
-        kwargs["api_base"] = cfg.api_base
-
-    try:
-        res = await asyncio.to_thread(
-            litellm.image_generation,
-            prompt=prompt,
-            model=cfg.model_id,
-            size=size,
-            n=1,
-            timeout=120,
-            **kwargs,
-        )
-        items = res.data or []
-        if not items:
-            return None
-        item = items[0]
-        b64_raw = getattr(item, "b64_json", None)
-        if isinstance(b64_raw, str) and b64_raw:
-            return base64.b64decode(b64_raw)
-        if getattr(item, "url", None):
-            async with httpx.AsyncClient(timeout=60.0) as client:
-                img_resp = await client.get(str(item.url))
-                img_resp.raise_for_status()
-                return img_resp.content
-    except Exception:
-        logger.warning("image_model_failed", model=cfg.model_id, exc_info=True)
-    return None

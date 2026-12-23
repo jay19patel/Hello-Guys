@@ -58,7 +58,7 @@
   --text-value-lg: 1.5rem;
   --text-value-md: 1.125rem;
   --text-body: 0.875rem;
-  --text-caption: 0.75rem;
+  --text-caption: 0.8125rem; /* 13px: captions under numbers must read at a glance */
   --leading-hero: 1.15;
   --leading-body: 1.5;
 
@@ -118,7 +118,7 @@
 
   --text-hero: #DCE6F0;
   --text-primary: #E6ECF2;
-  --text-muted: #8E9BB0;
+  --text-muted: #9BA7BB;
   --text-dark: #F1F5F9;
   --text-dark-2: #94A3B8;
 

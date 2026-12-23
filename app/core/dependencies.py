@@ -11,7 +11,7 @@ from app.core.container import PortRegistry
 from app.core.events import EventBus
 from app.core.http_client import ExternalHttpClient
 from app.core.realtime import RealtimeHub
-from app.core.security import CipherService, HybridArgon2Hasher, PyJWTProvider
+from app.core.security import CipherService, PyJWTProvider
 from app.core.storage import StoragePort
 from app.core.unit_of_work import SQLAlchemyUnitOfWork
 
@@ -70,11 +70,6 @@ def get_jwt_provider(request: Request) -> PyJWTProvider:
     return _app_state(request, "jwt_provider", PyJWTProvider)
 
 
-def get_password_hasher(request: Request) -> HybridArgon2Hasher:
-    """Resolve Argon2id password hasher."""
-    return _app_state(request, "password_hasher", HybridArgon2Hasher)
-
-
 def get_port_registry(request: Request) -> PortRegistry:
     """Resolve cross-module PortRegistry."""
     return _app_state(request, "ports", PortRegistry)
@@ -89,5 +84,4 @@ RealtimeHubDep = Annotated[RealtimeHub, Depends(get_realtime_hub)]
 StorageDep = Annotated[StoragePort, Depends(get_storage)]
 CipherDep = Annotated[CipherService, Depends(get_cipher_service)]
 JwtProviderDep = Annotated[PyJWTProvider, Depends(get_jwt_provider)]
-PasswordHasherDep = Annotated[HybridArgon2Hasher, Depends(get_password_hasher)]
 PortRegistryDep = Annotated[PortRegistry, Depends(get_port_registry)]

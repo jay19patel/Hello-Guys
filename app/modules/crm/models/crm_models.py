@@ -174,6 +174,9 @@ class Meeting(TimestampMixin, Base):
     organizer_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    # The project (and task) this meeting was about; seen only by people on that project.
+    project_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    task_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(24), default="scheduled", nullable=False)
     outcome: Mapped[str] = mapped_column(Text, default="", nullable=False)
     google_event_id: Mapped[str] = mapped_column(String(255), default="", nullable=False)
@@ -199,6 +202,25 @@ class MeetingTranscript(TimestampMixin, Base):
     action_items_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     key_decisions_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     language: Mapped[str] = mapped_column(String(16), default="en", nullable=False)
+
+
+class MeetingRecording(TimestampMixin, Base):
+    """Audio of a meeting. `status`: stored, queued, processing, done or failed (speech to text)."""
+
+    __tablename__ = "crm_meeting_recordings"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    meeting_id: Mapped[int] = mapped_column(
+        ForeignKey("crm_meetings.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    file_path: Mapped[str] = mapped_column(String(300), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="stored", nullable=False, index=True)
+    error: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    uploaded_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
 
 
 class Proposal(TimestampMixin, Base):
@@ -233,3 +255,48 @@ class PaymentMilestone(TimestampMixin, Base):
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     invoice_number: Mapped[str] = mapped_column(String(80), default="", nullable=False)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Expense(TimestampMixin, Base):
+    """Money spent, recorded by hand. Linked to a customer/deal when it is a client cost."""
+
+    __tablename__ = "crm_expenses"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    spent_on: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    # shortcut: amounts are in BASE_CURRENCY only; add a currency column if you bill abroad.
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    category: Mapped[str] = mapped_column(String(24), default="other", nullable=False)
+    vendor: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    note: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    recurring: Mapped[str] = mapped_column(String(10), default="", nullable=False)
+    customer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("crm_customers.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    opportunity_id: Mapped[int | None] = mapped_column(
+        ForeignKey("crm_opportunities.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    created_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class ExpenseBudget(TimestampMixin, Base):
+    """Spending limit per day or month; an optional category narrows what counts."""
+
+    __tablename__ = "crm_expense_budgets"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    period: Mapped[str] = mapped_column(String(10), default="monthly", nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    category: Mapped[str] = mapped_column(String(24), default="", nullable=False)
+
+
+class ExpenseCategory(TimestampMixin, Base):
+    """A category you created (built-in ones live in code)."""
+
+    __tablename__ = "crm_expense_categories"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(String(24), unique=True, nullable=False)
+    label: Mapped[str] = mapped_column(String(60), nullable=False)

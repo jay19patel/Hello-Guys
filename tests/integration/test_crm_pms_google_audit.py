@@ -3,27 +3,11 @@
 import httpx
 import respx
 from app.modules.crm.services.meeting_service import TranscriptParser
-
-PASSWORD = "StrongPassword!123"
-
-
-async def _login(client: httpx.AsyncClient, username: str) -> dict[str, str]:
-    resp = await client.post(
-        "/api/v1/auth/login", json={"username": username, "password": PASSWORD}
-    )
-    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+from tests.helpers import auth_headers, connect_google
 
 
 async def _admin_and_agent(client: httpx.AsyncClient) -> tuple[dict[str, str], dict[str, str]]:
-    await client.post("/api/v1/auth/register", json={"username": "boss", "password": PASSWORD})
-    admin = await _login(client, "boss")
-    created = await client.post(
-        "/api/v1/auth/register",
-        headers=admin,
-        json={"username": "agent1", "password": PASSWORD, "role": "Agent"},
-    )
-    assert created.status_code == 201, created.text
-    return admin, await _login(client, "agent1")
+    return await auth_headers(client, "boss"), await auth_headers(client, "agent1", "Agent")
 
 
 def test_transcript_parser_matches_django() -> None:
@@ -176,11 +160,7 @@ async def test_crm_dedup_won_value_billing_and_public_lead(client: httpx.AsyncCl
 @respx.mock
 async def test_crm_meeting_validation_transcript_and_invites(client: httpx.AsyncClient) -> None:
     admin, _agent = await _admin_and_agent(client)
-    await client.put(
-        "/api/v1/google/config",
-        headers=admin,
-        json={"client_id": "cid-1", "client_secret": "s", "refresh_token": "r"},
-    )
+    await connect_google(client, "boss")
     respx.post("https://oauth2.googleapis.com/token").mock(
         return_value=httpx.Response(200, json={"access_token": "tok", "expires_in": 3600})
     )

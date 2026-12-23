@@ -8,29 +8,14 @@ import json
 
 import httpx
 from app.modules.workspace_ops.services.audit_job_service import (
-    run_studio_research,
     run_sync_cms_knowledge,
 )
 from fastapi import FastAPI
+from tests.helpers import auth_headers, web_login
 
 
 async def _bootstrap_admin_session(client: httpx.AsyncClient) -> dict[str, str]:
-    await client.post(
-        "/login",
-        data={
-            "mode": "bootstrap",
-            "username": "hubadmin",
-            "email": "hub@helloguys.local",
-            "full_name": "Hub Admin",
-            "password": "StrongPassword!123",
-        },
-        follow_redirects=False,
-    )
-    login = await client.post(
-        "/api/v1/auth/login",
-        json={"username": "hubadmin", "password": "StrongPassword!123"},
-    )
-    return {"Authorization": f"Bearer {login.json()['access_token']}"}
+    return await web_login(client, "hubadmin")
 
 
 async def test_ai_defaults_off_and_manual_mode_hides_ui_and_blocks_ai_flows(
@@ -54,7 +39,7 @@ async def test_ai_defaults_off_and_manual_mode_hides_ui_and_blocks_ai_flows(
     # 2. Hub shows Manual Mode status & toggle, and omits AI Orb, Voice Call, and AI nav/cards.
     hub = await client.get("/")
     assert hub.status_code == 200
-    assert "AI, Agents &amp; related flows are OFF" in hub.text
+    assert "AI features are off" in hub.text
     assert "Turn AI ON" in hub.text
     assert "hg-live-start" not in hub.text
     assert "live-meeting.js" not in hub.text
@@ -62,15 +47,15 @@ async def test_ai_defaults_off_and_manual_mode_hides_ui_and_blocks_ai_flows(
     assert "AI Agents &amp; Live Monitor" not in hub.text
 
     # 3. Settings hides AI sections 1-4 while keeping Master Switch & Google Workspace visible.
-    settings_page = await client.get("/settings")
+    settings_page = await client.get("/settings/ai")
     assert settings_page.status_code == 200
     assert "Turn AI ON" in settings_page.text
-    assert "Google Workspace Integration" in settings_page.text
+    assert "Business Google Account" in (await client.get("/settings/team")).text
     assert "AI Models (LiteLLM Registry)" not in settings_page.text
     assert "Voice, Whisper STT &amp; Realtime Calling" not in settings_page.text
 
     # 4. AI SSR pages redirect cleanly to / when AI is OFF.
-    for path in ("/ai/meeting", "/agents", "/ai/analytics"):
+    for path in ("/ai/chat", "/ai/agents", "/ai/dash"):
         resp = await client.get(path, follow_redirects=False)
         assert resp.status_code == 303
         assert resp.headers["location"] == "/"
@@ -147,20 +132,9 @@ async def test_ai_defaults_off_and_manual_mode_hides_ui_and_blocks_ai_flows(
     assert hook.status_code == 200
     assert (await client.get("/api/v1/channels/approvals", headers=headers)).json() == []
 
-    # 8. Creative Studio forces manual draft & blocks AI research when AI is OFF.
-    asset = await client.post(
-        "/api/v1/studio/assets",
-        headers=headers,
-        json={"title": "Manual Carousel", "kind": "image", "auto_script": True},
-    )
-    assert asset.status_code == 201
-    assert asset.json()["status"] == "draft"
-    assert (await client.post("/api/v1/studio/ideas/research", headers=headers)).status_code == 503
-
-    # 9. Background AI worker tasks skip cleanly when AI is OFF.
+    # 8. Background AI worker tasks skip cleanly when AI is OFF.
     async with test_app.state.session_factory() as session:
         assert "Skipped" in await run_sync_cms_knowledge(session)
-        assert "Skipped" in await run_studio_research(session)
 
 
 async def test_hub_switch_toggles_ai_on_and_off_and_enforces_admin_only(
@@ -169,16 +143,7 @@ async def test_hub_switch_toggles_ai_on_and_off_and_enforces_admin_only(
     admin_headers = await _bootstrap_admin_session(client)
 
     # Non-admin Agent cannot toggle the AI switch.
-    await client.post(
-        "/api/v1/auth/register",
-        headers=admin_headers,
-        json={"username": "staff1", "password": "StrongPassword!123", "role": "Agent"},
-    )
-    staff_login = await client.post(
-        "/api/v1/auth/login",
-        json={"username": "staff1", "password": "StrongPassword!123"},
-    )
-    staff_headers = {"Authorization": f"Bearer {staff_login.json()['access_token']}"}
+    staff_headers = await auth_headers(client, "staff1", "Agent")
     assert (
         await client.patch(
             "/api/v1/ai/console/settings", headers=staff_headers, json={"ai_enabled": True}

@@ -4,12 +4,12 @@
 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
   <div class="min-w-0">
     <div class="cred-meta mb-1.5">AI Agents &amp; Teams · Capabilities &amp; Triggers</div>
-    <h1 class="cred-hero-title">Multi-Agent Studio</h1>
+    <h1 class="cred-hero-title">Agents</h1>
     <p class="cred-body-copy text-muted mt-2">Configured specialist agents, 7-day execution metrics, allowed tools, and event/cron triggers.</p>
   </div>
   <div class="flex flex-wrap items-center gap-2 shrink-0">
-    <a href="/ai/analytics" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-chart-line"></i> Live Monitor</a>
-    {% if session.is_admin %}<a href="/settings" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-sliders"></i> LLM Config</a>{% endif %}
+    <a href="/ai/dash" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-chart-line"></i> Live Monitor</a>
+    {% if session.is_admin %}<a href="/settings/ai" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-sliders"></i> LLM Config</a>{% endif %}
   </div>
 </div>
 
@@ -34,7 +34,7 @@
       </div>
     </div>
   </div>
-  <a href="/ai/meeting" hx-boost="true" class="btn btn-primary shrink-0"><i class="fa-solid fa-comments"></i> Open AI Chat &amp; Meeting</a>
+  <a href="/ai/chat" hx-boost="true" class="btn btn-primary shrink-0"><i class="fa-solid fa-comments"></i> Open AI Chat &amp; Meeting</a>
 </div>
 
 <!-- Agent Team Cards (Category Stat Tiles & Dark Cards) -->
@@ -71,7 +71,7 @@
         <span class="text-[14px] font-bold tabular-nums text-ink">{{ '{:,}'.format(stat.tokens) }}</span>
         <span class="cred-caption truncate cred-proper">{{ ag.id }} · tokens</span>
       </div>
-      <a href="/ai/meeting?agent={{ ag.id }}" hx-boost="true" class="btn btn-ghost btn-sm shrink-0">Chat with Agent →</a>
+      <a href="/ai/chat?agent={{ ag.id }}" hx-boost="true" class="btn btn-ghost btn-sm shrink-0">Chat with Agent →</a>
     </div>
   </div>
   {% endfor %}
@@ -85,7 +85,7 @@
       <h2 class="cred-card-title text-[color:var(--text-hero)]">Automation Triggers ({{ triggers|length }})</h2>
     </div>
     {% if session.is_admin %}
-    <a href="/settings" hx-boost="true" class="btn btn-ghost btn-sm">Manage LLM Providers →</a>
+    <a href="/settings/ai" hx-boost="true" class="btn btn-ghost btn-sm">Manage LLM Providers →</a>
     {% endif %}
   </div>
   <div class="cred-list">

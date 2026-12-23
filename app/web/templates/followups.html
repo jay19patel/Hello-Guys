@@ -3,19 +3,22 @@
 <!-- Header + Detailed Task Drawer -->
 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
   <div class="min-w-0">
-    <div class="cred-meta mb-1.5">Core · Action Queue</div>
+    <div class="cred-meta mb-1.5">My Day · Follow-ups</div>
     <h1 class="cred-hero-title">Follow-ups</h1>
-    <p class="cred-body-copy text-muted mt-2">Smart natural-language follow-up parser, priority breakdown, snooze presets, and recurring reminders.</p>
+    <p class="cred-body-copy text-muted mt-2">Type a reminder the way you'd say it. English or Hinglish both work.</p>
   </div>
   <div x-data="{ open: false }" class="relative shrink-0">
     <button type="button" @click="open = !open" class="btn btn-ghost btn-sm">
-      <i class="fa-solid fa-plus"></i> Detailed Task Form
+      <i class="fa-solid fa-sliders"></i> More options
     </button>
     <div x-show="open" x-transition x-cloak @click.outside="open = false" class="card p-5 absolute right-0 mt-2 w-80 max-w-[90vw] z-40">
       <div class="cred-card-title text-[color:var(--text-hero)] mb-3">Create Follow-up</div>
       <form hx-post="/web/follow-ups/create" hx-target="#app-main" @submit="open = false" class="space-y-3">
-        <input type="hidden" name="return_to" value="/follow-ups" />
+        <input type="hidden" name="return_to" value="/my-day/follow-ups" />
         <input type="text" name="title" required placeholder="Task title…" class="hg-input cred-proper" />
+        <label class="block text-[12px] text-muted">Due
+          <input type="datetime-local" name="due_at" class="hg-input mt-1" />
+        </label>
         <div class="grid grid-cols-2 gap-2">
           <select name="priority" class="hg-select">
             <option value="normal">Normal</option>
@@ -24,9 +27,11 @@
             <option value="low">Low</option>
           </select>
           <select name="recurrence" class="hg-select">
-            <option value="none">One-time</option>
+            <option value="">One-time</option>
             <option value="daily">Daily</option>
+            <option value="weekdays">Weekdays</option>
             <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
           </select>
         </div>
         <textarea name="note" rows="2" placeholder="Optional context…" class="hg-textarea cred-proper"></textarea>
@@ -49,33 +54,33 @@
   </div>
 
   <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-    <a href="/follow-ups?status=pending{% if mine %}&mine=true{% endif %}" hx-boost="true" class="cred-value-pair rounded-2xl p-2 -m-2 transition-colors hover:bg-white/[0.04]">
+    <a href="/my-day/follow-ups?status=pending{% if mine %}&mine=true{% endif %}" hx-boost="true" class="cred-value-pair rounded-2xl p-2 -m-2 transition-colors hover:bg-white/[0.04]">
       <div class="cred-value text-[color:var(--text-dark)]" data-countup="{{ stats.pending or 0 }}">{{ stats.pending or 0 }}</div>
       <div class="cred-caption">Pending · Active Queue</div>
     </a>
-    <a href="/follow-ups?status=pending" hx-boost="true" class="cred-value-pair rounded-2xl p-2 -m-2 transition-colors hover:bg-white/[0.04]">
+    <a href="/my-day/follow-ups?status=pending" hx-boost="true" class="cred-value-pair rounded-2xl p-2 -m-2 transition-colors hover:bg-white/[0.04]">
       <div class="cred-value text-[color:var(--text-dark)]" data-countup="{{ stats.due_today or 0 }}">{{ stats.due_today or 0 }}</div>
       <div class="cred-caption">Due Today · Scheduled</div>
     </a>
-    <a href="/follow-ups?status=pending" hx-boost="true" class="cred-value-pair rounded-2xl p-2 -m-2 transition-colors hover:bg-white/[0.04]">
+    <a href="/my-day/follow-ups?status=pending" hx-boost="true" class="cred-value-pair rounded-2xl p-2 -m-2 transition-colors hover:bg-white/[0.04]">
       <div class="cred-value text-[color:var(--text-dark)]" data-countup="{{ stats.overdue or 0 }}">{{ stats.overdue or 0 }}</div>
       <div class="cred-caption">Overdue · Needs Attention</div>
     </a>
-    <a href="/follow-ups?status=done{% if mine %}&mine=true{% endif %}" hx-boost="true" class="cred-value-pair rounded-2xl p-2 -m-2 transition-colors hover:bg-white/[0.04]">
+    <a href="/my-day/follow-ups?status=done{% if mine %}&mine=true{% endif %}" hx-boost="true" class="cred-value-pair rounded-2xl p-2 -m-2 transition-colors hover:bg-white/[0.04]">
       <div class="cred-value text-[color:var(--text-dark)]" data-countup="{{ stats.done or 0 }}">{{ stats.done or 0 }}</div>
       <div class="cred-caption">Completed · {{ stats.completion_rate if stats.completion_rate is not none else 0 }}% Rate</div>
     </a>
   </div>
 
   <form hx-post="/web/follow-ups/quick-add" hx-target="#app-main" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
-    <input type="hidden" name="return_to" value="/follow-ups" />
+    <input type="hidden" name="return_to" value="/my-day/follow-ups" />
     <input type="text" name="text" required placeholder="Type naturally… e.g. Follow up with Priya tomorrow 4pm !urgent every week" class="hg-input flex-1 min-w-0 cred-proper" />
     <button type="submit" class="btn btn-primary shrink-0">Quick Add</button>
   </form>
 </div>
 
 <!-- Filter Bar (Dark Card) -->
-<form hx-get="/follow-ups" hx-target="#app-main" class="card p-5 flex flex-wrap items-center justify-between gap-3">
+<form hx-get="/my-day/follow-ups" hx-target="#app-main" class="card p-5 flex flex-wrap items-center justify-between gap-3">
   <div class="flex flex-wrap items-center gap-2.5 flex-1 min-w-[200px]">
     <div class="relative flex-1 min-w-[180px] max-w-sm">
       <i class="fa-solid fa-magnifying-glass text-muted text-[12px] absolute left-3.5 top-1/2 -translate-y-1/2"></i>
@@ -125,18 +130,18 @@
         <p class="text-[12.5px] text-muted mt-1 break-words cred-proper">{{ item.note }}</p>
         {% endif %}
         <div class="flex flex-wrap items-center gap-3 mt-1.5 text-[12px] text-muted">
-          <span class="cred-proper"><i class="fa-regular fa-clock mr-1"></i>{{ item.due_at.strftime('%d %b, %H:%M') if item.due_at else 'No due date' }}</span>
-          <span class="cred-lower">source: {{ item.source or 'manual' }}</span>
+          <span class="cred-proper"><i class="fa-regular fa-clock mr-1"></i>{{ item.due_at|dt('%d %b, %H:%M', 'No due date') }}</span>
+          {% if item.source and item.source not in ('manual', 'quick_add') %}<span class="cred-lower">from {{ item.source }}</span>{% endif %}
           {% if item.related_url %}<a href="{{ item.related_url }}" hx-boost="true" class="text-[color:var(--text-hero)] hover:underline cred-lower">open linked record →</a>{% endif %}
         </div>
       </div>
 
       <div class="flex items-center gap-2 shrink-0">
         {% if item.status == 'pending' %}
-        <button type="button" hx-post="/web/follow-ups/{{ item.id }}/action?action=snooze&return_to=/follow-ups" hx-target="#app-main" class="btn btn-ghost btn-sm px-3.5">+1h</button>
-        <button type="button" hx-post="/web/follow-ups/{{ item.id }}/action?action=done&return_to=/follow-ups" hx-target="#app-main" class="btn btn-ghost btn-sm px-4"><i class="fa-solid fa-check"></i> Done</button>
+        <button type="button" hx-post="/web/follow-ups/{{ item.id }}/action?action=snooze&return_to=/my-day/follow-ups" hx-target="#app-main" class="btn btn-ghost btn-sm px-3.5">+1h</button>
+        <button type="button" hx-post="/web/follow-ups/{{ item.id }}/action?action=done&return_to=/my-day/follow-ups" hx-target="#app-main" class="btn btn-ghost btn-sm px-4"><i class="fa-solid fa-check"></i> Done</button>
         {% endif %}
-        <button type="button" hx-delete="/web/follow-ups/{{ item.id }}?return_to=/follow-ups" hx-target="#app-main" hx-confirm="Delete this follow-up?" class="btn-icon btn-ghost text-muted hover:text-ink" aria-label="Delete">
+        <button type="button" hx-delete="/web/follow-ups/{{ item.id }}?return_to=/my-day/follow-ups" hx-target="#app-main" hx-confirm="Delete this follow-up?" class="btn-icon btn-ghost text-muted hover:text-ink" aria-label="Delete">
           <i class="fa-regular fa-trash-can"></i>
         </button>
       </div>

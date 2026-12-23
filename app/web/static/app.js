@@ -13,7 +13,7 @@
   function applyDisplay(pref) {
     const d = pref || readDisplay();
     const theme = d.theme === "light" ? "light" : "dark";
-    const expanded = Boolean(d.sidebarExpanded);
+    const expanded = d.sidebarExpanded !== false;
     document.documentElement.classList.toggle("dark", theme === "dark");
     document.documentElement.classList.toggle("sidebar-expanded", expanded);
     document.documentElement.dataset.density = "comfortable";
@@ -141,7 +141,7 @@
         nBox.innerHTML = items.length
           ? items
               .map(
-                (item) => `<a href="${escapeHtml(item.url || "/notifications")}" hx-boost="true" class="flex items-start justify-between gap-3 px-4 py-3 hover:bg-subtle/60 transition-colors ${item.is_read ? "" : "bg-accent/[0.04]"}">
+                (item) => `<a href="${escapeHtml(item.url || "/my-day/notifications")}" hx-boost="true" class="flex items-start justify-between gap-3 px-4 py-3 hover:bg-subtle/60 transition-colors ${item.is_read ? "" : "bg-accent/[0.04]"}">
                   <div class="min-w-0 flex-1">
                     <div class="text-[13px] ${item.is_read ? "font-medium" : "font-semibold"} text-ink truncate">${escapeHtml(item.title)}</div>
                     <div class="text-[11.5px] text-muted truncate mt-0.5">${escapeHtml(item.body || item.category)}</div>
@@ -159,7 +159,7 @@
           ? items
               .map(
                 (fu) => `<div class="flex items-center justify-between gap-3 px-4 py-3 hover:bg-subtle/60 transition-colors">
-                  <a href="${escapeHtml(fu.related_url || "/follow-ups")}" hx-boost="true" class="min-w-0 flex-1">
+                  <a href="${escapeHtml(fu.related_url || "/my-day/follow-ups")}" hx-boost="true" class="min-w-0 flex-1">
                     <div class="text-[13px] font-semibold text-ink truncate">${escapeHtml(fu.title)}</div>
                     <div class="text-[11.5px] text-muted truncate mt-0.5">${escapeHtml(fu.priority)} · ${escapeHtml(fu.source || "manual")}</div>
                   </a>
@@ -256,6 +256,18 @@
       }
 
       const html = await resp.text();
+      // API-style JSON errors (403, 409, 422…) become a toast instead of raw JSON in the page.
+      if (!resp.ok && (resp.headers.get("content-type") || "").includes("application/json")) {
+        let msg = `Request failed (${resp.status})`;
+        try {
+          const err = JSON.parse(html).error || {};
+          msg = err.message || msg;
+          const first = Array.isArray(err.details) ? err.details[0] : null;
+          if (first && first.msg) msg = `${msg} ${first.loc?.slice(-1)[0] || ""}: ${first.msg}`;
+        } catch (_e) { /* keep generic message */ }
+        window.showToast(resp.status === 403 ? "Not allowed" : "Could not save", msg, "bad");
+        return;
+      }
       const doc = new DOMParser().parseFromString(html, "text/html");
       if (doc.title) document.title = doc.title;
 
@@ -373,7 +385,7 @@
         body,
         target: form.getAttribute("hx-target") || "#app-main",
         swap: form.getAttribute("hx-swap") || "innerHTML",
-        pushUrl: method === "GET" ? url : form.getAttribute("hx-push-url"),
+        pushUrl: form.getAttribute("hx-push-url") === "false" ? null : method === "GET" ? url : form.getAttribute("hx-push-url"),
       },
       false,
     );
@@ -916,6 +928,8 @@
       }
     }
 
+    initExpenseCharts(mutedColor, gridColor);
+
     const acctEl = document.getElementById("channelsAccountBarChart");
     if (acctEl) {
       if (acctEl._hgChart) acctEl._hgChart.destroy();
@@ -951,6 +965,59 @@
     }
   }
 
+  function initExpenseCharts(mutedColor, gridColor) {
+    const money = (v) => (v < 0 ? "-₹" : "₹") + Math.abs(Number(v)).toLocaleString("en-IN", { maximumFractionDigits: 0 });
+    const monthlyEl = document.getElementById("expensesMonthlyChart");
+    if (monthlyEl) {
+      if (monthlyEl._hgChart) monthlyEl._hgChart.destroy();
+      const d = JSON.parse(monthlyEl.dataset.chart || "{}");
+      monthlyEl._hgChart = new window.Chart(monthlyEl.getContext("2d"), {
+        data: {
+          labels: d.labels || [],
+          datasets: [
+            { type: "bar", label: "Money in", data: d.income || [], backgroundColor: "#1F9D6B", borderRadius: 4 },
+            { type: "bar", label: "Money out", data: d.expenses || [], backgroundColor: "#E5484D", borderRadius: 4 },
+            { type: "line", label: "Profit", data: d.profit || [], borderColor: "#3B3F9E", backgroundColor: "#3B3F9E", borderWidth: 2, pointRadius: 3, tension: 0.3 },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: true, position: "bottom", labels: { color: mutedColor, boxWidth: 10, boxHeight: 10, font: { size: 11 } } },
+            tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${money(c.parsed.y)}` } },
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: mutedColor, font: { size: 11 } } },
+            y: { grid: { color: gridColor }, ticks: { color: mutedColor, font: { size: 10 }, callback: money } },
+          },
+        },
+      });
+    }
+    const catEl = document.getElementById("expensesCategoryChart");
+    if (catEl) {
+      if (catEl._hgChart) catEl._hgChart.destroy();
+      const cats = JSON.parse(catEl.dataset.chart || "{}").categories || [];
+      const palette = ["#3B3F9E", "#1F9D6B", "#E5484D", "#F59E0B", "#A855F7", "#38BDF8", "#8FA6B3", "#EC4899", "#14B8A6", "#64748B"];
+      catEl._hgChart = new window.Chart(catEl.getContext("2d"), {
+        type: "doughnut",
+        data: {
+          labels: cats.map((c) => c.label),
+          datasets: [{ data: cats.map((c) => c.value), backgroundColor: palette, borderWidth: 0 }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: "62%",
+          plugins: {
+            legend: { display: false },
+            tooltip: { callbacks: { label: (c) => `${c.label}: ${money(c.parsed)}` } },
+          },
+        },
+      });
+    }
+  }
+
   window.submitInlineAiPrompt = async function (e, form) {
     e.preventDefault();
     const input = form.querySelector('input[name="prompt"]');
@@ -980,7 +1047,7 @@
       const msgData = await mRes.json();
       const answer = msgData?.reply?.content || msgData?.error?.message || "Opened in AI Studio.";
       if (out) {
-        out.innerHTML = `<div class="flex items-center justify-between gap-2"><strong class="text-[12px] text-ink">General Assistant</strong><a href="/ai/meeting?thread_id=${encodeURIComponent(thread.id)}" hx-boost="true" class="text-[12px] text-accent font-semibold hover:underline">Open Thread →</a></div><div class="text-[13px] text-ink mt-1 leading-relaxed break-words">${escapeHtml(answer)}</div>`;
+        out.innerHTML = `<div class="flex items-center justify-between gap-2"><strong class="text-[12px] text-ink">General Assistant</strong><a href="/ai/chat?thread_id=${encodeURIComponent(thread.id)}" hx-boost="true" class="text-[12px] text-accent font-semibold hover:underline">Open Thread →</a></div><div class="text-[13px] text-ink mt-1 leading-relaxed break-words">${escapeHtml(answer)}</div>`;
       }
     } catch (err) {
       if (out) out.innerHTML = `<span class="text-[12px] text-bad">${escapeHtml(String(err))}</span>`;
@@ -1125,8 +1192,8 @@
           const targetTid =
             this.threadId || Object.values(this.threadMap || {}).find(Boolean) || "";
           const url = targetTid
-            ? `/ai/meeting?thread_id=${encodeURIComponent(targetTid)}`
-            : "/ai/meeting";
+            ? `/ai/chat?thread_id=${encodeURIComponent(targetTid)}`
+            : "/ai/chat";
           const resp = await fetch(url, { credentials: "same-origin" });
           if (!resp.ok) return;
           const html = await resp.text();
@@ -1429,5 +1496,20 @@
   document.addEventListener("htmx:afterSwap", () => {
     restoreSettingsTab();
     window.refreshHubAiStatus();
+  });
+
+  // Busy state for every htmx form/button: blocks double submits and shows a spinner.
+  // htmx has already read the form values (incl. the clicked button) when this fires.
+  document.addEventListener("htmx:beforeRequest", (e) => {
+    const elt = e.detail.elt;
+    const btns = elt.tagName === "FORM"
+      ? [...elt.querySelectorAll('button[type="submit"], button:not([type])')]
+      : [elt.closest("button")].filter(Boolean);
+    btns.forEach((b) => { b.disabled = true; b.classList.add("is-loading"); b.setAttribute("aria-busy", "true"); });
+    elt._hgBusy = btns;
+  });
+  document.addEventListener("htmx:afterRequest", (e) => {
+    (e.detail.elt._hgBusy || []).forEach((b) => { b.disabled = false; b.classList.remove("is-loading"); b.removeAttribute("aria-busy"); });
+    e.detail.elt._hgBusy = null;
   });
 })();

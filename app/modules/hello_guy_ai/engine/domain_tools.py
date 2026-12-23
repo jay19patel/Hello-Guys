@@ -206,7 +206,7 @@ def build_default_tool_registry(
             assigned_to_id=ctx.user_id,
             created_by_id=ctx.user_id,
             source=f"ai:{ctx.agent_id}",
-            related_url="/follow-ups",
+            related_url="/my-day/follow-ups",
         )
         return ToolResult(
             ok=True,
@@ -217,7 +217,7 @@ def build_default_tool_registry(
                 "priority": fu.priority,
                 "status": fu.status,
                 "due_at": fu.due_at.isoformat() if fu.due_at else None,
-                "url": "/follow-ups",
+                "url": "/my-day/follow-ups",
             },
         )
 
@@ -652,7 +652,7 @@ def build_default_tool_registry(
             name="delegate_to_agent",
             description=(
                 "Route or collaborate with a specialist agent ('sales_assistant', "
-                "'workspace_assistant', 'studio_producer', 'project_planner', "
+                "'workspace_assistant', 'project_planner', "
                 "'solution_estimator', 'site_analyst', 'ops_analyst', 'website_assistant')."
             ),
             parameters_schema={

@@ -4,12 +4,12 @@
 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
   <div class="min-w-0">
     <div class="cred-meta mb-1.5">AI Telemetry · Runtime &amp; Live Agents</div>
-    <h1 class="cred-hero-title">AI Analytics</h1>
+    <h1 class="cred-hero-title">AI Dashboard</h1>
     <p class="cred-body-copy text-muted mt-2">Live running agent monitor, LiteLLM token usage, memory store, and agent execution history.</p>
   </div>
   <div class="inline-flex items-center gap-1 bg-surface rounded-2xl p-1.5 text-[12.5px] shrink-0 cred-lower" style="border: 1px solid var(--border-dark);">
     {% for p, lbl in [('7d','7 Days'), ('30d','30 Days'), ('90d','90 Days'), ('all','All Time')] %}
-    <a href="/ai/analytics?period={{ p }}&agent_id={{ filter_agent_id|urlencode }}&status={{ filter_status|urlencode }}&q={{ filter_q|urlencode }}&page_size={{ dash.runs_meta.page_size }}" hx-boost="true" class="px-3 min-h-[40px] inline-flex items-center rounded-xl transition-colors {% if period == p %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
+    <a href="/ai/dash?period={{ p }}&agent_id={{ filter_agent_id|urlencode }}&status={{ filter_status|urlencode }}&q={{ filter_q|urlencode }}&page_size={{ dash.runs_meta.page_size }}" hx-boost="true" class="px-3 min-h-[40px] inline-flex items-center rounded-xl transition-colors {% if period == p %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ lbl }}</a>
     {% endfor %}
   </div>
 </div>
@@ -44,10 +44,10 @@
   </div>
 
   <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
-    <a href="/ai/meeting" hx-boost="true" class="btn btn-primary"><i class="fa-solid fa-comments"></i> Open AI Room</a>
+    <a href="/ai/chat" hx-boost="true" class="btn btn-primary"><i class="fa-solid fa-comments"></i> Open AI Room</a>
     <div class="flex items-center gap-2 text-[12px] text-[color:var(--text-dark-2)]">
       <span class="cred-proper">{{ dash.chat_model.model_id if dash.chat_model else 'No model saved' }}</span>
-      {% if session.is_admin %}<a href="/settings" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Configure →</a>{% endif %}
+      {% if session.is_admin %}<a href="/settings/ai" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Configure →</a>{% endif %}
     </div>
   </div>
 </div>
@@ -70,13 +70,13 @@
 
   <template x-if="runs.length === 0">
     <div class="card-raised p-6 text-center text-[13px] text-muted cred-lower">
-      No agents are actively running at this moment. Start a conversation in <a href="/agents" hx-boost="true" class="text-[color:var(--text-hero)] underline">AI Chat Studio</a> or <a href="/ai/meeting" hx-boost="true" class="text-[color:var(--text-hero)] underline">Meeting with AI</a>.
+      No agents are actively running at this moment. Start a conversation in <a href="/ai/agents" hx-boost="true" class="text-[color:var(--text-hero)] underline">AI Chat Studio</a> or <a href="/ai/chat" hx-boost="true" class="text-[color:var(--text-hero)] underline">Meeting with AI</a>.
     </div>
   </template>
 
   <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3" x-show="runs.length > 0">
     <template x-for="r in runs" :key="r.id">
-      <a :href="'/ai/meeting?thread_id=' + encodeURIComponent(r.thread_id)" hx-boost="true" class="card-raised p-4 hover:bg-subtle/80 transition-colors block min-w-0 space-y-2">
+      <a :href="'/ai/chat?thread_id=' + encodeURIComponent(r.thread_id)" hx-boost="true" class="card-raised p-4 hover:bg-subtle/80 transition-colors block min-w-0 space-y-2">
         <div class="flex items-center justify-between gap-2">
           <span class="text-[14px] font-semibold text-ink truncate cred-proper" x-text="r.assistant_name"></span>
           <span class="cred-chip cred-chip--success shrink-0" x-text="r.status"></span>
@@ -95,12 +95,12 @@
       <div class="cred-meta">utilization</div>
       <h2 class="cred-card-title text-[color:var(--text-hero)]">Agent Utilization ({{ period }})</h2>
     </div>
-    <a href="/ai/meeting" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Launch Meeting Room →</a>
+    <a href="/ai/chat" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Launch Meeting Room →</a>
   </div>
   <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
     {% for ag in agents %}
     {% set stat = dash.agent_totals.get(ag.agent_id, {'total': 0, 'tokens': 0}) %}
-    <a href="/ai/analytics?period={{ period }}&agent_id={{ ag.agent_id }}#executions" hx-boost="true" class="card-raised p-4 min-w-0 block transition-colors {% if filter_agent_id == ag.agent_id %}ring-2 ring-[color:var(--accent)]{% endif %}">
+    <a href="/ai/dash?period={{ period }}&agent_id={{ ag.agent_id }}#executions" hx-boost="true" class="card-raised p-4 min-w-0 block transition-colors {% if filter_agent_id == ag.agent_id %}ring-2 ring-[color:var(--accent)]{% endif %}">
       <div class="flex items-center justify-between gap-2">
         <span class="text-[14px] font-semibold text-ink truncate cred-proper">{{ ag.name }}</span>
         <span class="cred-chip cred-chip--neutral shrink-0">{{ stat.total }} runs</span>
@@ -127,7 +127,7 @@
         {% if meta.total %}Showing {{ meta.start_idx }}-{{ meta.end_idx }} of {{ meta.total }} matching runs{% else %}No runs match the current filters{% endif %}
       </p>
     </div>
-    <form method="get" action="/ai/analytics" hx-get="/ai/analytics" hx-target="#app-main" hx-push-url="true" class="flex flex-wrap items-center gap-2">
+    <form method="get" action="/ai/dash" hx-get="/ai/dash" hx-target="#app-main" hx-push-url="true" class="flex flex-wrap items-center gap-2">
       <input type="hidden" name="period" value="{{ period }}" />
       <input type="text" name="q" value="{{ filter_q }}" placeholder="Search prompt, thread, error…" class="hg-input w-48 cred-proper" />
       <select name="agent_id" onchange="this.form.requestSubmit()" class="hg-select w-44">
@@ -149,7 +149,7 @@
       </select>
       <button type="submit" class="btn btn-ghost btn-sm">Filter</button>
       {% if filter_agent_id or filter_status or filter_q %}
-      <a href="/ai/analytics?period={{ period }}&page_size={{ meta.page_size }}" hx-boost="true" class="btn btn-ghost btn-sm">Reset</a>
+      <a href="/ai/dash?period={{ period }}&page_size={{ meta.page_size }}" hx-boost="true" class="btn btn-ghost btn-sm">Reset</a>
       {% endif %}
     </form>
   </div>
@@ -176,7 +176,7 @@
           <div class="text-[14px] font-bold tabular-nums text-ink">{{ '{:,}'.format(r.total_tokens) }}</div>
           <div class="cred-caption">{{ r.prompt_tokens or 0 }} in · {{ r.completion_tokens or 0 }} out</div>
         </div>
-        <a href="/ai/meeting?thread_id={{ r.thread_id }}" hx-boost="true" class="btn btn-ghost btn-sm px-4">Inspect</a>
+        <a href="/ai/chat?thread_id={{ r.thread_id }}" hx-boost="true" class="btn btn-ghost btn-sm px-4">Inspect</a>
       </div>
     </div>
     {% else %}
@@ -190,7 +190,7 @@
     <div class="cred-caption">Page <strong class="text-ink">{{ meta.page }}</strong> of <strong class="text-ink">{{ meta.total_pages }}</strong> · {{ meta.total }} total runs</div>
     <div class="flex flex-wrap items-center gap-1.5">
       {% if meta.has_prev %}
-      <a href="/ai/analytics?{{ qs_base }}&page={{ meta.page - 1 }}#executions" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">← Previous</a>
+      <a href="/ai/dash?{{ qs_base }}&page={{ meta.page - 1 }}#executions" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">← Previous</a>
       {% else %}
       <span class="btn btn-ghost btn-sm px-3.5 opacity-40 pointer-events-none">← Previous</span>
       {% endif %}
@@ -198,11 +198,11 @@
       {% set start_p = [1, meta.page - 2]|max %}
       {% set end_p = [meta.total_pages, meta.page + 2]|min %}
       {% for pno in range(start_p, end_p + 1) %}
-      <a href="/ai/analytics?{{ qs_base }}&page={{ pno }}#executions" hx-boost="true" class="btn btn-sm px-3.5 {% if pno == meta.page %}bg-subtle text-ink font-semibold{% else %}btn-ghost{% endif %}">{{ pno }}</a>
+      <a href="/ai/dash?{{ qs_base }}&page={{ pno }}#executions" hx-boost="true" class="btn btn-sm px-3.5 {% if pno == meta.page %}bg-subtle text-ink font-semibold{% else %}btn-ghost{% endif %}">{{ pno }}</a>
       {% endfor %}
 
       {% if meta.has_next %}
-      <a href="/ai/analytics?{{ qs_base }}&page={{ meta.page + 1 }}#executions" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Next →</a>
+      <a href="/ai/dash?{{ qs_base }}&page={{ meta.page + 1 }}#executions" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Next →</a>
       {% else %}
       <span class="btn btn-ghost btn-sm px-3.5 opacity-40 pointer-events-none">Next →</span>
       {% endif %}

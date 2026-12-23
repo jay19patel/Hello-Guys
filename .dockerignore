@@ -6,9 +6,6 @@ data
 media
 backend
 node_modules
-remotion/node_modules
-hyperframes/node_modules
-remotion/out
 playwright_google_profile
 __pycache__
 .pytest_cache

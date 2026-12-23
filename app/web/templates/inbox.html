@@ -2,16 +2,21 @@
 {% block content %}
 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
   <div class="min-w-0">
-    <div class="cred-meta mb-1.5">Omnichannel Support · Live Visitor &amp; Social Chats</div>
-    <h1 class="cred-hero-title">Unified Inbox</h1>
+    <div class="cred-meta mb-1.5">Website, WhatsApp, Instagram &amp; more</div>
+    <h1 class="cred-hero-title">Inbox</h1>
     <p class="cred-body-copy text-muted mt-2">{{ 'Handle website widget visitors, WhatsApp/Instagram contacts, and AI-to-human handoffs.' if ai_enabled else 'Handle website widget visitors and WhatsApp/Instagram contacts manually.' }}</p>
   </div>
-  <a href="/channels" hx-boost="true" class="btn btn-ghost btn-sm shrink-0">Channels Overview →</a>
 </div>
 
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
   <!-- Conversation List -->
   <div class="lg:col-span-4 card p-4 space-y-2 max-h-[600px] overflow-y-auto min-w-0">
+    <div class="flex flex-wrap items-center gap-1.5 px-1 pt-1">
+      <a href="/chats/inbox" hx-boost="true" class="cred-chip {% if not source %}cred-chip--accent{% else %}cred-chip--neutral{% endif %}">all</a>
+      {% for src in sources %}
+      <a href="/chats/inbox?source={{ src }}" hx-boost="true" class="cred-chip {% if source == src %}cred-chip--accent{% else %}cred-chip--neutral{% endif %}">{{ src|lower }}</a>
+      {% endfor %}
+    </div>
     <div class="cred-meta px-2 pt-1">conversations ({{ items|length }})</div>
     {% for it in items %}
     {% set is_contact = (it.contact_id is defined) and (it.contact_id is not none) %}
@@ -19,20 +24,28 @@
     {% set ckind = 'contact' if is_contact else 'chat' %}
     {% set sel_is_contact = selected and (selected.contact_id is defined) and (selected.contact_id is not none) %}
     {% set active = selected and ((is_contact and sel_is_contact and selected.contact_id == it.contact_id) or (not is_contact and not sel_is_contact and selected.id == it.id)) %}
-    <a href="/inbox?kind={{ ckind }}&selected_id={{ cid }}" hx-boost="true" class="block rounded-2xl p-3.5 transition-colors min-w-0 {% if active %}bg-subtle ring-2 ring-[color:var(--accent)]{% else %}card-raised hover:bg-subtle{% endif %}">
+    <a href="/chats/inbox?kind={{ ckind }}&selected_id={{ cid }}{% if source %}&source={{ source }}{% endif %}" hx-boost="true" class="block rounded-2xl p-3.5 transition-colors min-w-0 {% if active %}bg-subtle ring-2 ring-[color:var(--accent)]{% else %}card-raised hover:bg-subtle{% endif %}">
       <div class="flex items-center justify-between gap-2">
         <span class="text-[14px] font-semibold text-ink truncate">{{ it.title or it.id }}</span>
+        <span class="text-[11px] text-muted shrink-0 tabular-nums ml-auto">{{ it.updated_at|dt('%d %b, %H:%M', '') }}</span>
         <span class="cred-chip {% if it.source == 'whatsapp' %}cred-chip--success{% elif it.source == 'instagram' %}cred-chip--accent{% else %}cred-chip--neutral{% endif %} shrink-0">{{ (it.source or 'website')|lower }}</span>
       </div>
       <div class="flex items-center justify-between gap-2 mt-1">
         <span class="text-[12px] text-muted truncate">{{ it.last_message or 'Open conversation' }}</span>
-        {% if is_contact and it.account_name %}
+        {% if it.needs_human %}
+        <span class="cred-chip cred-chip--danger shrink-0">needs reply</span>
+        {% elif not is_contact and it.handled_by_id %}
+        <span class="cred-chip cred-chip--neutral shrink-0">{{ 'you' if it.handled_by_id == session.user.id else 'taken' }}</span>
+        {% elif is_contact and it.account_name %}
         <span class="text-[11px] text-muted shrink-0 truncate max-w-[100px]">{{ it.account_name }}</span>
         {% endif %}
       </div>
     </a>
     {% else %}
-    <div class="p-8 text-center text-[13px] text-muted">Inbox is empty.</div>
+    <div class="p-8 text-center text-[13px] text-muted">
+      No conversations yet.
+      {% if session.is_admin %}<a href="/chats/accounts" hx-boost="true" class="text-[color:var(--text-hero)] underline">Connect WhatsApp or Instagram</a> to start receiving chats.{% endif %}
+    </div>
     {% endfor %}
   </div>
 
@@ -54,7 +67,15 @@
       </div>
       <div class="flex items-center gap-2 shrink-0">
         {% if sel_is_contact and selected.account_id %}
-        <a href="/channels/accounts/{{ selected.account_id }}" hx-boost="true" class="btn btn-ghost btn-sm">Account Stats →</a>
+        {% if linked_customer %}
+        <a href="/sales/customers/{{ linked_customer.id }}" hx-boost="true" class="btn btn-primary btn-sm"><i class="fa-regular fa-user text-[11px]"></i> {{ linked_customer.name }}</a>
+        {% elif session.is_staff %}
+        <form hx-post="/web/inbox/lead" hx-target="#app-main" class="m-0">
+          <input type="hidden" name="contact_id" value="{{ selected.contact_id }}" />
+          <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-user-plus text-[11px]"></i> Create lead</button>
+        </form>
+        {% endif %}
+        <a href="/chats/accounts/{{ selected.account_id }}" hx-boost="true" class="btn btn-ghost btn-sm">Account Stats →</a>
         {% elif not sel_is_contact and ai_enabled %}
         <button type="button" hx-post="/web/inbox/handoff/{{ sel_id }}?action=take" hx-target="#app-main" class="btn btn-ghost btn-sm px-3.5">Take Over</button>
         <button type="button" hx-post="/web/inbox/handoff/{{ sel_id }}?action=release" hx-target="#app-main" class="btn btn-ghost btn-sm px-3.5">Release to AI</button>
@@ -87,12 +108,16 @@
       {% endfor %}
     </div>
 
+    {% if session.is_staff %}
     <form hx-post="/web/inbox/reply" hx-target="#app-main" class="p-4 bg-subtle/30 border-t border-line flex items-center gap-2.5">
       <input type="hidden" name="kind" value="{{ sel_kind }}" />
       <input type="hidden" name="selected_id" value="{{ sel_id }}" />
       <input type="text" name="text" required placeholder="Type a reply…" class="hg-input flex-1 min-w-0" />
       <button type="submit" class="btn btn-primary shrink-0">Send</button>
     </form>
+    {% else %}
+    <div class="p-4 border-t border-line text-[12.5px] text-muted">Read-only account: replies are disabled.</div>
+    {% endif %}
     {% else %}
     <div class="p-12 text-center text-[13.5px] text-muted my-auto">Select a conversation on the left to inspect and reply.</div>
     {% endif %}

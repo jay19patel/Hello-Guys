@@ -1,0 +1,51 @@
+{# Files card. Needs `files` and `file_target` ("task/5"); `file_sources` names where each file sits. #}
+{% set icons = {'sheet': 'fa-solid fa-table', 'doc': 'fa-solid fa-file-lines', 'slides': 'fa-solid fa-file-powerpoint', 'pdf': 'fa-solid fa-file-pdf', 'image': 'fa-regular fa-image', 'link': 'fa-solid fa-link'} %}
+{% set labels = {'sheet': 'Google Sheet', 'doc': 'Google Doc', 'slides': 'Google Slides', 'pdf': 'PDF', 'image': 'Image', 'link': 'Link'} %}
+{% set picker = 'drive-picker-' ~ file_target|replace('/', '-') %}
+<div class="card p-6 min-w-0 space-y-4" x-data="{ panel: '' }">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h2 class="cred-card-title text-[color:var(--text-hero)]">Files ({{ files|length }})</h2>
+    {% if session.is_staff %}
+    <div class="flex flex-wrap items-center gap-1.5">
+      {% for k, icon, lbl in [('upload', 'fa-solid fa-arrow-up-from-bracket', 'Upload'), ('create', 'fa-solid fa-plus', 'New'), ('link', 'fa-solid fa-link', 'Link')] %}
+      <button type="button" @click="panel = panel === '{{ k }}' ? '' : '{{ k }}'" :aria-expanded="panel === '{{ k }}'" :class="panel === '{{ k }}' && 'bg-subtle text-ink'" class="btn btn-ghost btn-sm"><i class="{{ icon }}" aria-hidden="true"></i> {{ lbl }}</button>
+      {% endfor %}
+      <button type="button" @click="panel = 'drive'" hx-get="/web/files/{{ file_target }}/pick" hx-target="#{{ picker }}" class="btn btn-ghost btn-sm"><i class="fa-brands fa-google-drive" aria-hidden="true"></i> My Drive</button>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if session.is_staff %}
+  <form x-show="panel === 'upload'" x-cloak hx-post="/web/files/{{ file_target }}/upload" hx-target="#app-main" class="card-raised rounded-2xl p-4 space-y-3">
+    <input type="file" name="files" multiple required aria-label="Files to upload" class="block w-full text-[13px] text-muted" />
+    <p class="text-[12px] text-muted">Images, PDFs or any file, up to 25 MB together. Saved in your Google Drive, in the "Hello Guys" folder.</p>
+    <button type="submit" class="btn btn-primary btn-sm">Upload</button>
+  </form>
+  <form x-show="panel === 'create'" x-cloak hx-post="/web/files/{{ file_target }}/create" hx-target="#app-main" class="card-raised rounded-2xl p-4 flex flex-wrap items-center gap-2">
+    <select name="file_kind" aria-label="Kind of file" class="hg-select w-auto"><option value="sheet">Google Sheet</option><option value="doc">Google Doc</option><option value="slides">Google Slides</option></select>
+    <input type="text" name="name" required maxlength="200" aria-label="File name" placeholder="File name" class="hg-input flex-1 min-w-[160px]" />
+    <button type="submit" class="btn btn-primary btn-sm">Create</button>
+  </form>
+  <form x-show="panel === 'link'" x-cloak hx-post="/web/files/{{ file_target }}/link" hx-target="#app-main" class="card-raised rounded-2xl p-4 space-y-2">
+    <input type="url" name="url" required maxlength="2000" aria-label="Link" placeholder="https://" class="hg-input" />
+    <div class="flex flex-wrap items-center gap-2"><input type="text" name="name" maxlength="200" aria-label="Name" placeholder="Name (optional)" class="hg-input flex-1 min-w-[160px]" /><button type="submit" class="btn btn-primary btn-sm">Add link</button></div>
+  </form>
+  <div x-show="panel === 'drive'" x-cloak class="card-raised rounded-2xl p-4 space-y-3">
+    <form hx-get="/web/files/{{ file_target }}/pick" hx-target="#{{ picker }}" hx-push-url="false" class="flex items-center gap-2 m-0"><input type="search" name="q" aria-label="Search your Drive" placeholder="Search your Drive" class="hg-input flex-1 min-w-0" /><button type="submit" class="btn btn-ghost btn-sm">Search</button></form>
+    <div id="{{ picker }}"><p class="text-[13px] text-muted">Loading your files…</p></div>
+  </div>
+  {% endif %}
+
+  <div class="cred-list">
+    {% for f in files %}
+    <div class="cred-list-row">
+      <i class="{{ icons.get(f.kind, 'fa-regular fa-file') }} w-5 text-center text-muted shrink-0" aria-hidden="true"></i>
+      <a href="/web/files/{{ f.id }}/open" target="_blank" rel="noopener noreferrer" class="min-w-0 flex-1 hover:underline">
+        <span class="block text-[14px] font-medium text-ink truncate cred-proper">{{ f.name }}</span>
+        <span class="block text-[12px] text-muted truncate cred-proper">{{ labels.get(f.kind, 'File') }}{% if file_sources and file_sources.get((f.target_type, f.target_id)) %} · {{ file_sources[(f.target_type, f.target_id)] }}{% endif %} · {{ f.created_at|dt('%d %b') }}</span>
+      </a>
+      {% if session.is_staff %}<button type="button" hx-post="/web/files/{{ f.id }}/remove" hx-confirm="Remove this file from here? The original stays in Google Drive." class="btn btn-ghost btn-sm shrink-0" aria-label="Remove {{ f.name }}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>{% endif %}
+    </div>
+    {% else %}<p class="py-2 text-[13px] text-muted">No files yet.</p>{% endfor %}
+  </div>
+</div>

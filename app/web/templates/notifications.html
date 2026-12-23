@@ -31,13 +31,13 @@
       </div>
     </div>
   </div>
-  <button type="button" hx-post="/web/notifications/read-all?return_to=/notifications" hx-target="#app-main" class="btn btn-primary shrink-0">
+  <button type="button" hx-post="/web/notifications/read-all?return_to=/my-day/notifications" hx-target="#app-main" class="btn btn-primary shrink-0">
     <i class="fa-solid fa-check-double text-[12px]"></i> Mark All Read
   </button>
 </div>
 
 <!-- Search & Filters (Dark Card) -->
-<form hx-get="/notifications" hx-target="#app-main" class="card p-5 flex flex-wrap items-center gap-3">
+<form hx-get="/my-day/notifications" hx-target="#app-main" class="card p-5 flex flex-wrap items-center gap-3">
   <div class="relative flex-1 min-w-[200px]">
     <i class="fa-solid fa-magnifying-glass text-muted text-[12px] absolute left-3.5 top-1/2 -translate-y-1/2"></i>
     <input type="search" name="q" value="{{ q or '' }}" placeholder="Search notifications…" class="hg-input pl-10 cred-proper" />
@@ -54,7 +54,7 @@
   </select>
   <button type="submit" class="btn btn-ghost btn-sm">Apply</button>
   {% if q or category or state == 'unread' %}
-  <a href="/notifications" hx-boost="true" class="btn btn-ghost btn-sm">Reset</a>
+  <a href="/my-day/notifications" hx-boost="true" class="btn btn-ghost btn-sm">Reset</a>
   {% endif %}
 </form>
 
@@ -78,11 +78,11 @@
           {% endif %}
         </div>
         {% if item.body %}<p class="text-[12.5px] text-muted mt-1 break-words cred-proper">{{ item.body }}</p>{% endif %}
-        <div class="cred-caption mt-1 cred-proper">{{ item.created_at.strftime('%d %b, %H:%M') if item.created_at else '' }}</div>
+        <div class="cred-caption mt-1 cred-proper">{{ item.created_at|dt('%d %b, %H:%M', '') }}</div>
       </div>
       <div class="shrink-0">
         {% if not item.is_read %}
-        <button type="button" hx-post="/web/notifications/{{ item.id }}/read?return_to=/notifications" hx-target="#app-main" class="btn btn-ghost btn-sm">Mark read</button>
+        <button type="button" hx-post="/web/notifications/{{ item.id }}/read?return_to=/my-day/notifications" hx-target="#app-main" class="btn btn-ghost btn-sm">Mark read</button>
         {% else %}
         <span class="cred-chip cred-chip--success">done</span>
         {% endif %}

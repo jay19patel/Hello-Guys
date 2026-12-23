@@ -27,7 +27,7 @@ logger = logging.getLogger("local_ai.mlx_stt_server")
 DEFAULT_WHISPER_MODEL = "mlx-community/whisper-small-mlx"
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
 _MULTILINGUAL_PROMPT = (
-    "नमस्ते, Hello, Creative Studio, CRM, Hello-Guys — Hindi, Gujarati and English conversation."
+    "नमस्ते, Hello, CRM, Hello-Guys — Hindi, Gujarati and English conversation."
 )
 
 

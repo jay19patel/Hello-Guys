@@ -1,0 +1,308 @@
+{% extends "base.html" %}
+{% set stage_labels = {'lead':'New lead','prospect':'Talking','customer':'Paying customer','vip':'VIP','churned':'Lost / inactive'} %}
+{% set here = '/sales/customers/' ~ c.id %}
+{% set digits = (c.phone or '')|replace('+','')|replace(' ','')|replace('-','') %}
+{% if digits|length == 10 %}{% set digits = '91' ~ digits %}{% endif %}
+{% block content %}
+<!-- Header: who this is + one-tap contact actions -->
+<div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+  <div class="min-w-0">
+    <a href="/sales/customers" hx-boost="true" class="cred-meta mb-1.5 inline-flex items-center gap-1.5 hover:text-ink"><i class="fa-solid fa-chevron-left text-[9px]"></i> Customers</a>
+    <div class="flex flex-wrap items-center gap-2.5">
+      <h1 class="cred-hero-title">{{ c.name }}</h1>
+      <span class="cred-chip {% if c.lifecycle_stage in ('vip', 'customer') %}cred-chip--success{% elif c.lifecycle_stage == 'churned' %}cred-chip--danger{% else %}cred-chip--neutral{% endif %}">{{ stage_labels.get(c.lifecycle_stage, c.lifecycle_stage) }}</span>
+    </div>
+    <p class="cred-body-copy text-muted mt-2">
+      {{ [c.job_title, c.company]|select|join(' at ') or 'No company added' }}
+      {% if c.source and c.source != 'manual' %} · came from {{ c.source }}{% endif %}
+      · added {{ c.created_at|dt('%d %b %Y') }}
+    </p>
+  </div>
+  <div class="flex flex-wrap items-center gap-2 shrink-0">
+    {% if digits %}
+    <a href="https://wa.me/{{ digits }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm"><i class="fa-brands fa-whatsapp"></i> WhatsApp</a>
+    <a href="tel:{{ c.phone }}" class="btn btn-ghost btn-sm"><i class="fa-solid fa-phone text-[11px]"></i> Call</a>
+    {% endif %}
+    {% if c.email %}<a href="mailto:{{ c.email }}" class="btn btn-ghost btn-sm"><i class="fa-regular fa-envelope"></i> Email</a>{% endif %}
+    {% if c.instagram_username %}<a href="https://instagram.com/{{ c.instagram_username }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm"><i class="fa-brands fa-instagram"></i> Instagram</a>{% endif %}
+    <a href="#add-deal" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus"></i> New deal</a>
+  </div>
+</div>
+
+<!-- Money at a glance (hidden until there is money to show) -->
+{% if p.totals.open or p.totals.won or p.totals.paid or p.totals.due %}
+<div class="cred-hero-card p-6 sm:p-7">
+  <div class="grid grid-cols-2 sm:grid-cols-4 gap-5">
+    <div class="cred-value-pair"><span class="cred-value-md">{{ p.totals.open|currency }}</span><span class="cred-caption">Open deals ({{ p.deals|selectattr('status', 'in', ['new','contacted','qualified','proposal'])|list|length }})</span></div>
+    <div class="cred-value-pair"><span class="cred-value-md">{{ p.totals.won|currency }}</span><span class="cred-caption">Won</span></div>
+    <div class="cred-value-pair"><span class="cred-value-md">{{ p.totals.paid|currency }}</span><span class="cred-caption">Received</span></div>
+    <div class="cred-value-pair"><span class="cred-value-md {% if p.totals.due %}text-[color:var(--danger,#f87171)]{% endif %}">{{ p.totals.due|currency }}</span><span class="cred-caption">Still to collect</span></div>
+  </div>
+</div>
+{% endif %}
+
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+  <!-- Left: work and money -->
+  <div class="lg:col-span-8 stack min-w-0">
+
+    <!-- Deals -->
+    <div class="card p-6 space-y-4">
+      <div>
+        <div class="cred-meta">deals</div>
+        <h2 class="cred-card-title text-[color:var(--text-hero)]">Deals &amp; services ({{ p.deals|length }})</h2>
+      </div>
+      <div class="cred-list">
+        {% for d in p.deals %}
+        <a href="/sales/deals/{{ d.id }}" hx-boost="true" class="cred-list-row hover:bg-subtle">
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-[14.5px] font-semibold text-ink truncate">{{ d.title }}</span>
+              <span class="cred-chip {% if d.status == 'won' %}cred-chip--success{% elif d.status == 'lost' %}cred-chip--danger{% else %}cred-chip--neutral{% endif %}">{{ d.status|deal_stage }}</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 mt-1 text-[12px] text-muted">
+              <span class="text-[14px] font-bold tabular-nums text-ink">{{ (d.won_value if d.status == 'won' and d.won_value else d.estimated_value or 0)|currency(d.currency) }}</span>
+              {% if d.service_id and p.services.get(d.service_id) %}<span><i class="fa-solid fa-tag text-[10px]"></i> {{ p.services[d.service_id] }}</span>{% endif %}
+              <span>updated {{ d.updated_at|dt('%d %b') }}</span>
+            </div>
+          </div>
+          <i class="fa-solid fa-chevron-right text-[11px] text-muted"></i>
+        </a>
+        {% else %}
+        <div class="py-4 text-[13px] text-muted">No deals with {{ c.name }} yet.</div>
+        {% endfor %}
+      </div>
+      {% if session.is_staff %}
+      <form id="add-deal" hx-post="/web/crm/opportunities?next={{ here|urlencode }}" hx-target="#app-main" class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-2">
+        <input type="hidden" name="customer_id" value="{{ c.id }}" />
+        <input type="hidden" name="customer_name" value="{{ c.name }}" />
+        <input type="text" name="title" required placeholder="New deal: what are you selling? *" class="hg-input sm:col-span-5" />
+        <select name="service_id" class="hg-select sm:col-span-3">
+          <option value="">Service (optional)</option>
+          {% for s in services %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
+        </select>
+        <input type="text" inputmode="decimal" name="estimated_value" placeholder="Value (₹)" class="hg-input sm:col-span-2" />
+        <button type="submit" class="btn btn-primary sm:col-span-2 justify-center">Add deal</button>
+      </form>
+      {% endif %}
+    </div>
+
+    <!-- Payments -->
+    <div class="card p-6 space-y-4">
+      <div class="flex items-center justify-between gap-3">
+        <div>
+          <div class="cred-meta">money</div>
+          <h2 class="cred-card-title text-[color:var(--text-hero)]">Payments ({{ p.payments|length }})</h2>
+        </div>
+        {% if p.deals %}<span class="cred-caption">Add a payment from a deal page</span>{% endif %}
+      </div>
+      <div class="cred-list">
+        {% for ms in p.payments %}
+        {% set opp = p.deals|selectattr('id', 'equalto', ms.opportunity_id)|first %}
+        {% set cust = c %}{% set back = here %}
+        {% include "_payment_row.html" %}
+        {% else %}
+        <div class="py-4 text-[13px] text-muted">No payments yet.</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    {% set file_target = 'customer/' ~ c.id %}{% set file_sources = {} %}{% for d in p.deals %}{% set _ = file_sources.update({('deal', d.id): 'Deal: ' ~ d.title}) %}{% endfor %}
+    {% include "_files.html" %}
+
+    {% include "_expenses_card.html" %}
+
+    <!-- Conversations -->
+    <div class="card p-6 space-y-4">
+      <div>
+        <div class="cred-meta">conversations</div>
+        <h2 class="cred-card-title text-[color:var(--text-hero)]">Chats &amp; emails</h2>
+        <p class="text-[12px] text-muted mt-1">WhatsApp and Instagram chats appear here when the phone number, email or Instagram username matches this customer.</p>
+      </div>
+      {% for chat in p.chats %}
+      <div class="rounded-[12px] bg-subtle/40 p-4 space-y-2" style="border: 1px solid var(--border-dark);">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="text-[13px] font-semibold text-ink">
+            {% if 'Instagram' in chat.platform %}<i class="fa-brands fa-instagram"></i>{% else %}<i class="fa-brands fa-whatsapp"></i>{% endif %}
+            {{ chat.platform }} · {{ chat.contact.name or chat.contact.username or chat.contact.phone }}
+            <span class="text-[11px] text-muted font-normal">(matched by {{ chat.matched_by }})</span>
+          </div>
+          <a href="/chats/inbox?kind=contact&amp;selected_id={{ chat.contact.id }}" hx-boost="true" class="btn btn-ghost btn-sm">Open chat ↗</a>
+        </div>
+        {% for m in chat.messages %}
+        <div class="flex {% if m.direction == 'outgoing' %}justify-end{% endif %}">
+          <div class="max-w-[85%] rounded-[10px] px-3 py-1.5 text-[12.5px] {% if m.direction == 'outgoing' %}bg-[color:var(--text-hero)]/15 text-ink{% else %}bg-surface text-ink{% endif %}">
+            {{ m.text or ('[' ~ m.message_type ~ ']') }}
+            <div class="text-[10px] text-muted mt-0.5">{{ m.created_at|dt('%d %b, %H:%M') }}</div>
+          </div>
+        </div>
+        {% else %}
+        <div class="text-[12px] text-muted">No messages yet.</div>
+        {% endfor %}
+      </div>
+      {% endfor %}
+      {% for wc in p.website_chats %}
+      <div class="rounded-[12px] bg-subtle/40 p-4 space-y-2" style="border: 1px solid var(--border-dark);">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="text-[13px] font-semibold text-ink"><i class="fa-solid fa-globe"></i> Website chat · {{ wc.deal_title }}</div>
+          <a href="/chats/inbox?kind=chat&amp;selected_id={{ wc.thread.id }}" hx-boost="true" class="btn btn-ghost btn-sm">Open chat ↗</a>
+        </div>
+        {% for m in wc.messages %}
+        <div class="flex {% if m.role != 'user' %}justify-end{% endif %}">
+          <div class="max-w-[85%] rounded-[10px] px-3 py-1.5 text-[12.5px] {% if m.role != 'user' %}bg-[color:var(--text-hero)]/15{% else %}bg-surface{% endif %} text-ink">{{ m.content|truncate(400) }}</div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endfor %}
+      {% if gmail_state == 'ok' %}
+      <div class="space-y-1">
+        <div class="text-[13px] font-semibold text-ink"><i class="fa-regular fa-envelope"></i> Gmail</div>
+        <div class="cred-list">
+          {% for m in emails %}
+          <a href="{{ m.url }}" target="_blank" rel="noopener" class="cred-list-row hover:bg-subtle">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2"><span class="text-[13px] truncate {% if m.unread %}font-semibold text-ink{% else %}text-muted{% endif %}">{{ m.subject }}</span><span class="text-[11px] text-muted ml-auto shrink-0">{{ m.received_at|dt('%d %b', '') }}</span></div>
+              <div class="text-[12px] text-muted truncate">{{ m.sender }} · {{ m.snippet }}</div>
+            </div>
+          </a>
+          {% else %}
+          <div class="py-2 text-[12px] text-muted">No emails with {{ c.email }}.</div>
+          {% endfor %}
+        </div>
+      </div>
+      {% elif gmail_state == 'reconnect' %}
+      <div class="text-[12px] text-muted"><a href="/auth/google/login?consent=true" class="underline">Reconnect Google</a> to see emails with this customer.</div>
+      {% endif %}
+      {% if not p.chats and not p.website_chats and gmail_state != 'ok' %}
+      <div class="text-[13px] text-muted">No chats linked yet.{% if not c.phone and not c.email and not c.instagram_username %} Add a phone, email or Instagram username in Details to link them.{% endif %}</div>
+      {% endif %}
+    </div>
+
+    <!-- Projects & meetings -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div class="card p-6 space-y-3">
+        <div><div class="cred-meta">delivery</div><h2 class="cred-card-title text-[color:var(--text-hero)]">Projects ({{ p.projects|length }})</h2></div>
+        <div class="cred-list">
+          {% for pr in p.projects %}
+          <a href="/projects/{{ pr.id }}/tasks" hx-boost="true" class="cred-list-row hover:bg-subtle">
+            <div class="min-w-0 flex-1">
+              <div class="text-[13.5px] font-semibold text-ink truncate">{{ pr.name }}</div>
+              <div class="text-[12px] text-muted">{{ pr.status|replace('_',' ') }} · {{ pr.health|replace('_',' ') }}{% if pr.due_date %} · due {{ pr.due_date.strftime('%d %b') }}{% endif %}</div>
+            </div>
+          </a>
+          {% else %}
+          <div class="py-2 text-[12.5px] text-muted">No projects. Start one from a won deal.</div>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="card p-6 space-y-3">
+        <div><div class="cred-meta">calendar</div><h2 class="cred-card-title text-[color:var(--text-hero)]">Meetings ({{ meetings|length }})</h2></div>
+        {% set ctx = 'customer' %}
+        {% for deal, rows in meetings|groupby('deal_title') %}
+        <div>
+          <h3 class="text-[12.5px] font-semibold text-ink pt-1">{% if deal %}<a href="/sales/deals/{{ rows[0].deal_id }}" hx-boost="true" class="hover:underline">Deal: {{ deal }}</a>{% else %}Not linked to a deal{% endif %}</h3>
+          <div class="cred-list">{% for m in rows %}{% include "_meeting_row.html" %}{% endfor %}</div>
+        </div>
+        {% else %}<div class="py-2 text-[12.5px] text-muted">No meetings yet.</div>{% endfor %}
+        {% if session.is_staff %}
+        <details class="text-[13px]">
+          <summary class="cursor-pointer text-muted hover:text-ink">+ Schedule a meeting</summary>
+          <form hx-post="/web/crm/meetings?next={{ here|urlencode }}" hx-target="#app-main" class="space-y-2 mt-3">
+            <input type="hidden" name="customer_id" value="{{ c.id }}" />
+            {% set meeting_title = 'Call with ' ~ c.name %}{% set meeting_guests = c.email %}
+            {% include "_meeting_form.html" %}
+            <button type="submit" class="btn btn-primary btn-sm w-full justify-center">Schedule</button>
+          </form>
+        </details>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Right: details, follow-ups, notes -->
+  <div class="lg:col-span-4 stack min-w-0">
+    <div class="card p-6 space-y-3">
+      <div class="cred-meta">follow-ups</div>
+      <div class="cred-list">
+        {% for f in p.followups %}
+        <div class="cred-list-row">
+          <div class="min-w-0 flex-1">
+            <div class="text-[13px] {% if f.status == 'pending' %}text-ink font-medium{% else %}text-muted line-through{% endif %}">{{ f.title }}</div>
+            <div class="text-[11.5px] text-muted">{{ f.due_at|dt('%d %b, %H:%M', 'no date') }}{% if f.status != 'pending' %} · {{ f.status }}{% endif %}</div>
+          </div>
+        </div>
+        {% else %}
+        <div class="py-1 text-[12.5px] text-muted">Nothing planned.</div>
+        {% endfor %}
+      </div>
+      <form hx-post="/web/crm/customers/{{ c.id }}/followup" hx-target="#app-main" class="space-y-2">
+        <input type="text" name="title" required placeholder="Remind me to… e.g. Send proposal" class="hg-input" />
+        <div class="flex gap-2">
+          <input type="datetime-local" name="due_at" class="hg-input flex-1" title="Empty = tomorrow 10:00" />
+          <button type="submit" class="btn btn-ghost btn-sm shrink-0">Add</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card p-6 space-y-3">
+      <div class="cred-meta">notes &amp; history</div>
+      {% if session.is_staff %}
+      <form hx-post="/web/crm/customers/{{ c.id }}/note" hx-target="#app-main" class="space-y-2">
+        <textarea name="body" rows="2" required placeholder="Add a note: what did they say?" class="hg-textarea"></textarea>
+        <button type="submit" class="btn btn-ghost btn-sm w-full justify-center">Save note</button>
+      </form>
+      {% endif %}
+      <div class="space-y-3 pt-1">
+        {% for a in p.activities %}
+        <div class="text-[12.5px]">
+          <div class="{% if a.kind == 'note' %}text-ink{% else %}text-muted{% endif %} whitespace-pre-line">{{ a.body }}</div>
+          <div class="text-[11px] text-muted">{{ a.created_at|dt('%d %b %Y, %H:%M') }}{% if a.opportunity_id and p.deal_title(a.opportunity_id) %} · {{ p.deal_title(a.opportunity_id) }}{% endif %}</div>
+        </div>
+        {% else %}
+        <div class="text-[12.5px] text-muted">No history yet.</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="card p-6 space-y-3" x-data="{ editing: false }">
+      <div class="flex items-center justify-between gap-2">
+        <div class="cred-meta">details</div>
+        {% if session.is_staff %}<button type="button" x-show="!editing" @click="editing = true; $nextTick(() => $refs.firstField.focus())" class="btn btn-ghost btn-sm px-3"><i class="fa-solid fa-pen text-[11px]"></i> Edit</button>{% endif %}
+      </div>
+      {# Read view: only fields that have a value. #}
+      <dl x-show="!editing" class="space-y-2.5 text-[13.5px]">
+        {% for lbl, val in [('Phone / WhatsApp', c.phone), ('Email', c.email), ('Instagram', ('@' ~ c.instagram_username) if c.instagram_username else ''), ('Company', c.company), ('Job title', c.job_title), ('Industry', c.industry), ('City / country', c.country), ('Website', c.website), ('Stage', stage_labels.get(c.lifecycle_stage, c.lifecycle_stage)), ('Tags', c.tags), ('About', c.notes)] if val %}
+        <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">{{ lbl }}</dt><dd class="min-w-0 text-ink break-words whitespace-pre-line">{{ val }}</dd></div>
+        {% else %}
+        <p class="text-muted">No details yet.</p>
+        {% endfor %}
+      </dl>
+      {% if session.is_staff %}
+      <form x-show="editing" x-cloak hx-post="/web/crm/customers/{{ c.id }}/edit" hx-target="#app-main" class="space-y-2">
+        <label class="block text-[12.5px] text-muted">Name<input type="text" name="name" required value="{{ c.name }}" class="hg-input mt-1" x-ref="firstField" /></label>
+        <label class="block text-[12.5px] text-muted">Phone / WhatsApp<input type="tel" name="phone" value="{{ c.phone }}" class="hg-input mt-1" /></label>
+        <label class="block text-[12.5px] text-muted">Email<input type="email" name="email" value="{{ c.email }}" class="hg-input mt-1" /></label>
+        <label class="block text-[12.5px] text-muted">Instagram username<input type="text" name="instagram_username" value="{{ c.instagram_username }}" placeholder="without @" class="hg-input mt-1" /></label>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="block text-[12.5px] text-muted">Company<input type="text" name="company" value="{{ c.company }}" class="hg-input mt-1" /></label>
+          <label class="block text-[12.5px] text-muted">Job title<input type="text" name="job_title" value="{{ c.job_title }}" class="hg-input mt-1" /></label>
+          <label class="block text-[12.5px] text-muted">Industry<input type="text" name="industry" value="{{ c.industry }}" class="hg-input mt-1" /></label>
+          <label class="block text-[12.5px] text-muted">City / country<input type="text" name="country" value="{{ c.country }}" class="hg-input mt-1" /></label>
+        </div>
+        <label class="block text-[12.5px] text-muted">Website<input type="text" name="website" value="{{ c.website }}" class="hg-input mt-1" /></label>
+        <label class="block text-[12.5px] text-muted">Stage
+          <select name="lifecycle_stage" class="hg-select mt-1">
+            {% for st, lbl in stage_labels.items() %}<option value="{{ st }}" {% if c.lifecycle_stage == st %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+          </select>
+        </label>
+        <label class="block text-[12.5px] text-muted">Tags<input type="text" name="tags" value="{{ c.tags }}" placeholder="comma separated" class="hg-input mt-1" /></label>
+        <label class="block text-[12.5px] text-muted">About this customer<textarea name="notes" rows="3" class="hg-textarea mt-1">{{ c.notes }}</textarea></label>
+        <div class="flex gap-2">
+          <button type="button" @click="editing = false" class="btn btn-ghost btn-sm flex-1 justify-center">Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm flex-1 justify-center">Save details</button>
+        </div>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

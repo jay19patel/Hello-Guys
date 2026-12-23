@@ -1,6 +1,5 @@
 """Unit tests covering Phase 0 core infrastructure, SQLite, security, and HTTP resilience."""
 
-import base64
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,7 +17,6 @@ from app.core.http_client import ExternalHttpClient
 from app.core.permissions import AuthenticatedPrincipal, RoleGuard, UserRole
 from app.core.security import (
     CipherService,
-    HybridArgon2Hasher,
     PyJWTProvider,
     verify_hmac_sha256_signature,
 )
@@ -105,30 +103,6 @@ def test_non_prod_fallback_encryption_key_is_deterministic() -> None:
     assert first.field_encryption_key == second.field_encryption_key
     token = CipherService(first.field_encryption_key).encrypt("persisted-across-reloads")
     assert CipherService(second.field_encryption_key).decrypt(token) == "persisted-across-reloads"
-
-
-def test_hybrid_argon2_and_legacy_django_pbkdf2() -> None:
-    hasher = HybridArgon2Hasher()
-    argon_hash = hasher.hash("MySecret!123")
-    ok, upgrade = hasher.verify_and_check_rehash("MySecret!123", argon_hash)
-    assert ok is True
-    assert upgrade is None
-
-    # Construct authentic Django-style pbkdf2_sha256 hash.
-    salt = "testsalt123"
-    iterations = 100_000
-    digest = base64.b64encode(
-        hashlib.pbkdf2_hmac("sha256", b"LegacyPass99", salt.encode("utf-8"), iterations)
-    ).decode("ascii")
-    django_hash = f"pbkdf2_sha256${iterations}${salt}${digest}"
-
-    ok_legacy, rehash = hasher.verify_and_check_rehash("LegacyPass99", django_hash)
-    assert ok_legacy is True
-    assert rehash is not None and rehash.startswith("$argon2")
-
-    bad_legacy, no_rehash = hasher.verify_and_check_rehash("Wrong", django_hash)
-    assert bad_legacy is False
-    assert no_rehash is None
 
 
 def test_jwt_and_hmac_and_role_guard() -> None:

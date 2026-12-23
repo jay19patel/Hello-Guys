@@ -69,6 +69,7 @@ class GoogleSheetsService:
 
         record = GoogleFile(
             customer_id=customer_id,
+            owner_user_id=self._oauth.owner_user_id,
             kind="spreadsheet",
             google_id=spreadsheet_id,
             name=title,

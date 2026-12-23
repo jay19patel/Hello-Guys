@@ -1,7 +1,7 @@
 """Repositories for Channel accounts, contacts, idempotent messages, approvals, and auto-DM."""
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -289,23 +289,60 @@ class ChannelMessageRepository(SQLAlchemyRepository[ChannelMessage, int]):
         rows = (await self._session.execute(stmt)).all()
         return [(row[0], row[1]) for row in rows]
 
-    async def list_window_rows(self, since: datetime) -> list[tuple[int, int, str, str, datetime]]:
-        """Fetch lightweight message tuples from `since` onward for dashboard charts/KPIs."""
-        stmt = select(
-            ChannelMessage.account_id,
-            ChannelMessage.contact_id,
-            ChannelMessage.direction,
-            ChannelMessage.message_type,
-            ChannelMessage.created_at,
-        ).where(ChannelMessage.created_at >= since)
+    async def list_window_rows(
+        self, since: datetime
+    ) -> list[tuple[int, int, str, str, datetime, int]]:
+        """Daily message counts per (account, contact, direction, type) from `since` onward.
+
+        Aggregated in SQL so the dashboard never loads raw message rows into memory."""
+        day = func.date(ChannelMessage.created_at)
+        stmt = (
+            select(
+                ChannelMessage.account_id,
+                ChannelMessage.contact_id,
+                ChannelMessage.direction,
+                ChannelMessage.message_type,
+                day,
+                func.count(ChannelMessage.id),
+            )
+            .where(ChannelMessage.created_at >= since)
+            .group_by(
+                ChannelMessage.account_id,
+                ChannelMessage.contact_id,
+                ChannelMessage.direction,
+                ChannelMessage.message_type,
+                day,
+            )
+        )
         rows = (await self._session.execute(stmt)).all()
-        return [(int(r[0]), int(r[1]), str(r[2]), str(r[3]), r[4]) for r in rows]
+        return [
+            (
+                int(r[0]),
+                int(r[1]),
+                str(r[2]),
+                str(r[3]),
+                datetime.fromisoformat(str(r[4])).replace(tzinfo=UTC),
+                int(r[5]),
+            )
+            for r in rows
+        ]
 
     async def list_recent_non_comment_rows(
-        self, *, limit: int = 2000
+        self, *, contact_limit: int = 500, per_contact: int = 20
     ) -> list[tuple[int, int, str, str, str, datetime]]:
-        """Fetch recent non-comment messages ordered newest-first per contact."""
-        stmt = (
+        """Latest messages (newest-first) for the most recently active contacts.
+
+        Picks contacts by their newest message, so new conversations are never pushed out
+        by old ones, and caps rows per contact so one long thread cannot fill the window."""
+        active = (
+            select(ChannelMessage.contact_id)
+            .where(ChannelMessage.message_type != "comment")
+            .group_by(ChannelMessage.contact_id)
+            .order_by(func.max(ChannelMessage.created_at).desc())
+            .limit(contact_limit)
+            .subquery()
+        )
+        ranked = (
             select(
                 ChannelMessage.account_id,
                 ChannelMessage.contact_id,
@@ -313,14 +350,30 @@ class ChannelMessageRepository(SQLAlchemyRepository[ChannelMessage, int]):
                 ChannelMessage.message_type,
                 ChannelMessage.text,
                 ChannelMessage.created_at,
+                func.row_number()
+                .over(
+                    partition_by=ChannelMessage.contact_id,
+                    order_by=(ChannelMessage.created_at.desc(), ChannelMessage.id.desc()),
+                )
+                .label("rn"),
             )
-            .where(ChannelMessage.message_type != "comment")
-            .order_by(
-                ChannelMessage.contact_id.asc(),
-                ChannelMessage.created_at.desc(),
-                ChannelMessage.id.desc(),
+            .where(
+                ChannelMessage.message_type != "comment",
+                ChannelMessage.contact_id.in_(select(active.c.contact_id)),
             )
-            .limit(limit)
+            .subquery()
+        )
+        stmt = (
+            select(
+                ranked.c.account_id,
+                ranked.c.contact_id,
+                ranked.c.direction,
+                ranked.c.message_type,
+                ranked.c.text,
+                ranked.c.created_at,
+            )
+            .where(ranked.c.rn <= per_contact)
+            .order_by(ranked.c.contact_id.asc(), ranked.c.rn.asc())
         )
         rows = (await self._session.execute(stmt)).all()
         return [(int(r[0]), int(r[1]), str(r[2]), str(r[3]), str(r[4] or ""), r[5]) for r in rows]
@@ -345,6 +398,10 @@ class PendingAIReplyRepository(SQLAlchemyRepository[PendingAIReply, int]):
 
     def __init__(self, session: AsyncSession) -> None:
         super().__init__(session, PendingAIReply)
+
+    async def count_pending(self) -> int:
+        stmt = select(func.count(PendingAIReply.id)).where(PendingAIReply.status == "pending")
+        return int((await self._session.execute(stmt)).scalar_one())
 
     async def claim_for_sending(self, pending_id: int) -> PendingAIReply | None:
         """Compare-and-swap transition from pending -> sending preventing double send."""
@@ -437,56 +494,6 @@ class AutoReplyRepository(SQLAlchemyRepository[AutoReplyRule, int]):
         )
         rows = (await self._session.execute(stmt)).all()
         return [(row[0], row[1]) for row in rows]
-
-    async def list_window_rows(self, since: datetime) -> list[tuple[int, int, str, str, datetime]]:
-        """Fetch lightweight message tuples from `since` onward for dashboard charts/KPIs."""
-        stmt = select(
-            ChannelMessage.account_id,
-            ChannelMessage.contact_id,
-            ChannelMessage.direction,
-            ChannelMessage.message_type,
-            ChannelMessage.created_at,
-        ).where(ChannelMessage.created_at >= since)
-        rows = (await self._session.execute(stmt)).all()
-        return [(int(r[0]), int(r[1]), str(r[2]), str(r[3]), r[4]) for r in rows]
-
-    async def list_recent_non_comment_rows(
-        self, *, limit: int = 2000
-    ) -> list[tuple[int, int, str, str, str, datetime]]:
-        """Fetch recent non-comment messages ordered newest-first per contact."""
-        stmt = (
-            select(
-                ChannelMessage.account_id,
-                ChannelMessage.contact_id,
-                ChannelMessage.direction,
-                ChannelMessage.message_type,
-                ChannelMessage.text,
-                ChannelMessage.created_at,
-            )
-            .where(ChannelMessage.message_type != "comment")
-            .order_by(
-                ChannelMessage.contact_id.asc(),
-                ChannelMessage.created_at.desc(),
-                ChannelMessage.id.desc(),
-            )
-            .limit(limit)
-        )
-        rows = (await self._session.execute(stmt)).all()
-        return [(int(r[0]), int(r[1]), str(r[2]), str(r[3]), str(r[4] or ""), r[5]) for r in rows]
-
-    async def list_recent_global(
-        self, *, limit: int = 12
-    ) -> list[tuple[ChannelMessage, ChannelContact, ChannelAccount]]:
-        """List recent messages across all channel accounts."""
-        stmt = (
-            select(ChannelMessage, ChannelContact, ChannelAccount)
-            .join(ChannelContact, ChannelContact.id == ChannelMessage.contact_id)
-            .join(ChannelAccount, ChannelAccount.id == ChannelMessage.account_id)
-            .order_by(ChannelMessage.created_at.desc(), ChannelMessage.id.desc())
-            .limit(limit)
-        )
-        rows = (await self._session.execute(stmt)).all()
-        return [(row[0], row[1], row[2]) for row in rows]
 
     async def record_log_once(
         self,

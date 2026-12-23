@@ -62,9 +62,6 @@ async def update_settings(
         stt_model=payload.stt_model,
         stt_api_key=payload.stt_api_key,
         clear_stt_api_key=payload.clear_stt_api_key,
-        research_topics=payload.research_topics,
-        youtube_api_key=payload.youtube_api_key,
-        clear_youtube_api_key=payload.clear_youtube_api_key,
     )
     return AIConfigRead.model_validate(cfg)
 

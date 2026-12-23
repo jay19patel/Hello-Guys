@@ -2,17 +2,9 @@
 {% block content %}
 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
   <div class="min-w-0">
-    <div class="cred-meta mb-1.5">Core · Operations, Briefs &amp; Audit</div>
-    <h1 class="cred-hero-title">Ops, Jobs &amp; Briefs</h1>
-    <p class="cred-body-copy text-muted mt-2">Executive workspace briefs, ARQ background workers, cron schedulers, and immutable audit logs.</p>
-  </div>
-  <div class="inline-flex items-center gap-1 bg-surface rounded-2xl p-1.5 text-[13px] overflow-x-auto max-w-full shrink-0 cred-lower" style="border: 1px solid var(--border-dark);">
-    {% if session.is_admin %}
-    <a href="/ops?tab=jobs" hx-boost="true" class="px-3.5 min-h-[40px] inline-flex items-center rounded-xl whitespace-nowrap {% if tab == 'jobs' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">Background Jobs</a>
-    <a href="/ops?tab=schedulers" hx-boost="true" class="px-3.5 min-h-[40px] inline-flex items-center rounded-xl whitespace-nowrap {% if tab == 'schedulers' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">Schedulers</a>
-    <a href="/ops?tab=audits" hx-boost="true" class="px-3.5 min-h-[40px] inline-flex items-center rounded-xl whitespace-nowrap {% if tab == 'audits' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">Audit Log</a>
-    {% endif %}
-    <a href="/ops?tab=briefs" hx-boost="true" class="px-3.5 min-h-[40px] inline-flex items-center rounded-xl whitespace-nowrap {% if tab == 'briefs' %}bg-subtle text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">Briefs &amp; Plans</a>
+    <div class="cred-meta mb-1.5">{{ 'My Day' if tab == 'briefs' else 'Settings · System' }}</div>
+    <h1 class="cred-hero-title">{{ {'briefs': 'Briefs & Plans', 'jobs': 'Background Jobs', 'schedulers': 'Schedules'}.get(tab, 'Audit Log') }}</h1>
+    <p class="cred-body-copy text-muted mt-2">{{ {'briefs': 'A saved summary of deals, tasks and progress.', 'jobs': 'Work the app does in the background, and whether it succeeded.', 'schedulers': 'What runs automatically, and how often.'}.get(tab, 'Who changed what, and when.') }}</p>
   </div>
 </div>
 
@@ -76,7 +68,7 @@
       <div class="cred-caption">failed</div>
     </div>
   </div>
-  <button type="button" hx-post="/web/ops/jobs/trigger?job_name=ping_worker&return_to=/ops?tab=jobs" hx-target="#app-main" class="btn btn-primary shrink-0">Trigger Ping Worker</button>
+  <button type="button" hx-post="/web/ops/jobs/trigger?job_name=ping_worker&return_to=/settings/jobs" hx-target="#app-main" class="btn btn-primary shrink-0">Trigger Ping Worker</button>
 </div>
 
 <div class="card p-6">
@@ -85,7 +77,7 @@
     <div class="cred-list-row">
       <div class="min-w-0 flex-1">
         <div class="text-[14px] font-semibold text-ink truncate cred-proper">{{ j.job_name or j.task_name }}</div>
-        <div class="cred-caption cred-proper">{{ j.created_at.strftime('%d %b, %H:%M') if j.created_at else '' }}</div>
+        <div class="cred-caption cred-proper">{{ j.created_at|dt('%d %b, %H:%M', '') }}</div>
       </div>
       <span class="cred-chip {% if j.status in ('completed', 'succeeded', 'done') %}cred-chip--success{% elif j.status == 'failed' %}cred-chip--danger{% else %}cred-chip--neutral{% endif %}">{{ (j.status or 'queued')|lower }}</span>
     </div>
@@ -109,9 +101,9 @@
           <span class="cred-chip cred-chip--success">active</span>
           {% endif %}
         </div>
-        <div class="cred-caption cred-proper mt-0.5">{{ s.task or s.description or 'worker' }}</div>
+        <div class="cred-caption cred-proper mt-0.5">{{ s.summary }}{% if s.last_run_at %} · last run {{ s.last_run_at|dt }}{% if s.last_status == 'failed' %} (failed){% endif %}{% endif %}</div>
       </div>
-      <span class="cred-chip cred-chip--neutral font-mono cred-proper shrink-0">{{ s.cron or s.schedule or 'interval' }}</span>
+      <span class="cred-chip cred-chip--neutral font-mono cred-proper shrink-0">{{ s.schedule }}</span>
     </div>
     {% else %}
     <div class="py-8 text-center text-[13px] text-muted cred-lower">No scheduled tasks registered.</div>
@@ -126,9 +118,9 @@
     <div class="cred-list-row">
       <div class="min-w-0 flex-1">
         <div class="text-[14px] font-semibold text-ink truncate cred-proper">{{ a.action }}</div>
-        <div class="cred-caption cred-proper">{{ a.entity_type }} #{{ a.entity_id }}</div>
+        <div class="cred-caption cred-proper">{{ a.target_label }}</div>
       </div>
-      <span class="cred-caption tabular-nums cred-proper shrink-0">{{ a.created_at.strftime('%d %b, %H:%M') if a.created_at else '' }}</span>
+      <span class="cred-caption tabular-nums cred-proper shrink-0">{{ a.created_at|dt('%d %b, %H:%M', '') }}</span>
     </div>
     {% else %}
     <div class="py-8 text-center text-[13px] text-muted cred-lower">No audit events recorded yet.</div>

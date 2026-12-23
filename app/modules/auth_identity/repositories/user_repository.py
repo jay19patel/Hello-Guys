@@ -18,14 +18,16 @@ class UserRepository(SQLAlchemyRepository[User, int]):
     def __init__(self, session: AsyncSession) -> None:
         super().__init__(session, User)
 
-    async def get_by_username(
-        self, username: str, *, case_insensitive: bool = False
-    ) -> User | None:
-        col = func.lower(User.username) if case_insensitive else User.username
-        name = username.strip().lower() if case_insensitive else username.strip()
-        stmt = select(User).where(col == name)
-        res = await self._session.execute(stmt)
+    async def get_by_google_sub(self, google_sub: str) -> User | None:
+        res = await self._session.execute(select(User).where(User.google_sub == google_sub))
         return res.scalar_one_or_none()
+
+    async def list_by_email(self, email: str) -> Sequence[User]:
+        """People (not bots) with this email, ignoring case."""
+        stmt = select(User).where(
+            func.lower(User.email) == email.strip().lower(), User.is_system_bot.is_(False)
+        )
+        return (await self._session.execute(stmt)).scalars().all()
 
     async def list_team_users(self, *, offset: int = 0, limit: int = 50) -> Sequence[User]:
         stmt = (

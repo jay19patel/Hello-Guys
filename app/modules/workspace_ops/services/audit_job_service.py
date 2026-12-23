@@ -12,11 +12,11 @@ from app.modules.workspace_ops.repositories.ops_log_repository import (
     AuditLogRepository,
     JobRunLogRepository,
 )
+from app.shared.constants import CALENDAR_SYNC_MINUTES
 from app.shared.schemas import Page, PageParams
 from app.workers.job_tracker import execute_tracked_job
 from app.workers.settings import (
     run_ping_task,
-    run_studio_research,
     run_sweep_due_followups,
     run_sync_cms_knowledge,
 )
@@ -26,7 +26,7 @@ _SCHEDULER_CATALOG: tuple[dict[str, str], ...] = (
         "key": "sweep_due_followups",
         "name": "Due Follow-Up Notification Sweep",
         "category": "Workspace Ops",
-        "schedule": "Every 15 min (cron :00,:15,:30,:45)",
+        "schedule": "Every 5 min",
         "summary": (
             "Scans pending follow-ups whose due time passed and delivers real-time notifications."
         ),
@@ -36,18 +36,26 @@ _SCHEDULER_CATALOG: tuple[dict[str, str], ...] = (
         "key": "sync_cms_knowledge",
         "name": "CMS -> AI Knowledge Base Sync",
         "category": "CMS & RAG",
-        "schedule": "Daily at 02:00 UTC",
+        "schedule": "Daily at 02:00",
         "summary": (
             "Re-indexes Solutions, Projects, About, FAQs, and Blogs into company-public RAG store."
         ),
         "queue": "default",
     },
     {
-        "key": "studio_research_task",
-        "name": "Creative Studio Trend Research",
-        "category": "Creative Studio",
-        "schedule": "Daily at 07:30 UTC",
-        "summary": "Fetches Google News & YouTube trends to suggest new content ideas.",
+        "key": "sync_google_calendars",
+        "name": "Google Calendar Sync",
+        "category": "Google",
+        "schedule": f"Every {CALENDAR_SYNC_MINUTES} min",
+        "summary": "Reads everyone's Google Calendar and links customer meetings to the CRM.",
+        "queue": "default",
+    },
+    {
+        "key": "transcribe_recordings",
+        "name": "Meeting Recordings to Text",
+        "category": "Meetings",
+        "schedule": "Every minute, when a recording is waiting",
+        "summary": "Turns uploaded or recorded meeting audio into a transcript.",
         "queue": "default",
     },
     {
@@ -148,7 +156,7 @@ class AuditJobService(BaseService):
         rows: list[dict[str, Any]] = []
         for entry in _SCHEDULER_CATALOG:
             last = latest_map.get(entry["key"])
-            is_ai_job = entry["key"] in ("sync_cms_knowledge", "studio_research_task")
+            is_ai_job = entry["key"] in ("sync_cms_knowledge", "transcribe_recordings")
             rows.append(
                 {
                     **entry,
@@ -181,10 +189,6 @@ class AuditJobService(BaseService):
                 "Manual CMS -> AI Knowledge Base re-index",
                 run_sync_cms_knowledge,
             ),
-            "studio_research_task": (
-                "Manual Creative Studio trend research",
-                lambda s: run_studio_research(s, realtime=realtime, origin="manual"),
-            ),
         }
         detail, runner = runners[job_name]
         saved: JobRunLog = await execute_tracked_job(
@@ -199,7 +203,7 @@ class AuditJobService(BaseService):
             app="ops",
             action="trigger_job",
             target_label=job_name,
-            target_url="/ops",
+            target_url="/settings/jobs",
             metadata={"job_log_id": saved.id, "status": saved.status},
             commit=True,
         )

@@ -147,6 +147,7 @@ class VoiceCallSession:
             realtime=state.realtime_hub,
             http=state.external_http,
             event_bus=state.event_bus,
+            user_id=self._actor.user_id,
         )
 
     async def _emit_greeting(self, turn_id: int) -> None:

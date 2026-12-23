@@ -262,27 +262,29 @@ h1, h2, h3, .font-display {
 }
 
 /* List Rows (Concentric 12px radius, balanced proportions) */
+/* List rows sit on the card surface, split by hairlines (no box inside a box). */
 .cred-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
 }
 
 .cred-list-row {
   min-height: 52px;
-  padding: 11px 14px;
+  padding: 11px 10px;
+  margin: 0 -10px;
   border-radius: var(--radius-row);
-  background: var(--surface-2);
-  border: 1px solid var(--border-dark);
+  background: transparent;
+  border-bottom: 1px solid var(--border-dark);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+  transition: background var(--dur-fast) var(--ease-out);
 }
+.cred-list-row:last-child { border-bottom-color: transparent; }
+a.cred-list-row:hover,
 .cred-list-row:hover {
-  background: var(--surface-2-hover);
-  border-color: var(--border-dark-hover);
+  background: var(--surface-2);
 }
 
 .cred-row-icon {
@@ -601,13 +603,14 @@ button:focus-visible, a:focus-visible {
   to { opacity: 1; transform: translateY(0); }
 }
 
-.cred-enter { animation: credEnter var(--dur-enter) var(--ease-out) both; }
-.cred-stagger > *:nth-child(1) { animation: credEnter var(--dur-enter) var(--ease-out) 0ms both; }
-.cred-stagger > *:nth-child(2) { animation: credEnter var(--dur-enter) var(--ease-out) 40ms both; }
-.cred-stagger > *:nth-child(3) { animation: credEnter var(--dur-enter) var(--ease-out) 80ms both; }
-.cred-stagger > *:nth-child(4) { animation: credEnter var(--dur-enter) var(--ease-out) 120ms both; }
-.cred-stagger > *:nth-child(5) { animation: credEnter var(--dur-enter) var(--ease-out) 160ms both; }
-.cred-stagger > *:nth-child(6) { animation: credEnter var(--dur-enter) var(--ease-out) 200ms both; }
+/* "backwards", never "both": a kept end transform makes every card its own layer, above open menus. */
+.cred-enter { animation: credEnter var(--dur-enter) var(--ease-out) backwards; }
+.cred-stagger > *:nth-child(1) { animation: credEnter var(--dur-enter) var(--ease-out) 0ms backwards; }
+.cred-stagger > *:nth-child(2) { animation: credEnter var(--dur-enter) var(--ease-out) 40ms backwards; }
+.cred-stagger > *:nth-child(3) { animation: credEnter var(--dur-enter) var(--ease-out) 80ms backwards; }
+.cred-stagger > *:nth-child(4) { animation: credEnter var(--dur-enter) var(--ease-out) 120ms backwards; }
+.cred-stagger > *:nth-child(5) { animation: credEnter var(--dur-enter) var(--ease-out) 160ms backwards; }
+.cred-stagger > *:nth-child(6) { animation: credEnter var(--dur-enter) var(--ease-out) 200ms backwards; }
 
 .divide-y.divide-line > * + * {
   border-top-color: var(--border-dark) !important;
@@ -759,6 +762,30 @@ button:focus-visible, a:focus-visible {
     padding: 10px 14px 2px;
   }
 }
+
+/* Busy button while its htmx request runs (see app.js). */
+.btn.is-loading,
+button.is-loading {
+  position: relative;
+  color: transparent !important;
+  pointer-events: none;
+}
+.btn.is-loading > *,
+button.is-loading > * { visibility: hidden; }
+.btn.is-loading::after,
+button.is-loading::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 2px solid currentColor;
+  border-color: var(--text-muted) var(--text-muted) var(--text-muted) transparent;
+  animation: hgSpin 0.7s linear infinite;
+}
+@keyframes hgSpin { to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

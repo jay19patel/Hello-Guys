@@ -2,13 +2,13 @@
 {% block content %}
 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
   <div class="min-w-0">
-    <div class="cred-meta mb-1.5">Core · Daily Focus</div>
+    <div class="cred-meta mb-1.5">My Day</div>
     <h1 class="cred-hero-title">My Day</h1>
     <p class="cred-body-copy text-muted mt-2"><span class="cred-proper">{{ today_label }}</span> · Prioritize urgent follow-ups, today's meetings, and pending actions.</p>
   </div>
   <div class="flex items-center gap-2 shrink-0">
-    <a href="/core" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-chart-column"></i> Overview</a>
-    <a href="/follow-ups" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-regular fa-circle-check"></i> All Follow-ups</a>
+    <a href="/my-day/reports" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-solid fa-chart-column"></i> Reports</a>
+    <a href="/my-day/follow-ups" hx-boost="true" class="btn btn-ghost btn-sm"><i class="fa-regular fa-circle-check"></i> All Follow-ups</a>
   </div>
 </div>
 
@@ -44,7 +44,7 @@
   </div>
 
   <form hx-post="/web/follow-ups/quick-add" hx-target="#app-main" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
-    <input type="hidden" name="return_to" value="/core/today" />
+    <input type="hidden" name="return_to" value="/my-day/dash" />
     <input type="text" name="text" required placeholder="Quick add task… e.g. Call Priya tomorrow 11am !high" class="hg-input flex-1 min-w-0 cred-proper" />
     <button type="submit" class="btn btn-primary shrink-0">Add to My Day</button>
   </form>
@@ -58,7 +58,7 @@
         <div class="cred-meta">priority items</div>
         <h2 class="cred-card-title text-[color:var(--text-hero)]">Action Queue</h2>
       </div>
-      <a href="/follow-ups" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Manage all →</a>
+      <a href="/my-day/follow-ups" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Manage all →</a>
     </div>
     <div class="cred-list">
       {% for fu in followups %}
@@ -71,8 +71,8 @@
           {% if fu.note %}<p class="text-[12px] text-muted mt-1 truncate cred-proper">{{ fu.note }}</p>{% endif %}
         </div>
         <div class="flex items-center gap-2 shrink-0">
-          <button type="button" hx-post="/web/follow-ups/{{ fu.id }}/action?action=snooze&return_to=/core/today" hx-target="#app-main" class="btn btn-ghost btn-sm px-3.5">+1h</button>
-          <button type="button" hx-post="/web/follow-ups/{{ fu.id }}/action?action=done&return_to=/core/today" hx-target="#app-main" class="btn btn-ghost btn-sm px-4">Done</button>
+          <button type="button" hx-post="/web/follow-ups/{{ fu.id }}/action?action=snooze&return_to=/my-day/dash" hx-target="#app-main" class="btn btn-ghost btn-sm px-3.5">+1h</button>
+          <button type="button" hx-post="/web/follow-ups/{{ fu.id }}/action?action=done&return_to=/my-day/dash" hx-target="#app-main" class="btn btn-ghost btn-sm px-4">Done</button>
         </div>
       </div>
       {% else %}
@@ -82,22 +82,54 @@
   </div>
 
   <div class="lg:col-span-5 stack min-w-0">
+    {% if overdue_payments or stalled_deals %}
+    <div class="card p-6 min-w-0 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <div class="cred-meta">money &amp; deals</div>
+          <h2 class="cred-card-title text-[color:var(--text-hero)]">Needs a nudge</h2>
+        </div>
+        <a href="/sales/payments" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Payments →</a>
+      </div>
+      <div class="cred-list">
+        {% for ms, opp, cust in overdue_payments %}
+        <div class="cred-list-row">
+          <div class="min-w-0 flex-1">
+            <div class="text-[13.5px] font-semibold text-ink truncate"><a href="/sales/customers/{{ cust.id }}" hx-boost="true" class="hover:underline">{{ cust.name }}</a> owes {{ ms.amount|currency(ms.currency) }}</div>
+            <div class="text-[12px] text-muted truncate"><a href="/sales/deals/{{ opp.id }}" hx-boost="true" class="hover:underline">{{ opp.title }}</a> · due {{ ms.due_date.strftime('%d %b') }}</div>
+          </div>
+          <span class="cred-chip cred-chip--danger shrink-0">overdue</span>
+        </div>
+        {% endfor %}
+        {% for opp, cust in stalled_deals %}
+        <div class="cred-list-row">
+          <div class="min-w-0 flex-1">
+            <div class="text-[13.5px] font-semibold text-ink truncate"><a href="/sales/deals/{{ opp.id }}" hx-boost="true" class="hover:underline">{{ opp.title }}</a></div>
+            <div class="text-[12px] text-muted truncate"><a href="/sales/customers/{{ cust.id }}" hx-boost="true" class="hover:underline">{{ cust.name }}</a> · {{ opp.status|deal_stage }} · no update since {{ opp.updated_at|dt('%d %b', '') }}</div>
+          </div>
+          <a href="/sales/deals/{{ opp.id }}" hx-boost="true" class="cred-chip cred-chip--neutral shrink-0">stalled</a>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
     <div class="card p-6 min-w-0 space-y-4">
       <div class="flex items-center justify-between gap-2">
         <div>
           <div class="cred-meta">agenda</div>
           <h2 class="cred-card-title text-[color:var(--text-hero)]">Meetings</h2>
         </div>
-        <a href="/crm?tab=meetings" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Calendar →</a>
+        <a href="/google/meetings" hx-boost="true" class="btn btn-ghost btn-sm px-3.5">Calendar →</a>
       </div>
       <div class="cred-list">
         {% for m in meetings %}
         <div class="cred-list-row">
           <div class="min-w-0 flex-1">
             <div class="text-[13.5px] font-semibold text-ink truncate cred-proper">{{ m.title }}</div>
-            <div class="text-[12px] text-muted truncate cred-proper">{{ m.starts_at.strftime('%b %d, %H:%M') if m.starts_at else 'Unscheduled' }}</div>
+            <div class="text-[12px] text-muted truncate cred-proper">{{ m.start_at|dt('%a %d %b') ~ ', all day' if m.all_day else m.start_at|dt('%a %d %b, %H:%M') }}</div>
           </div>
-          {% if m.meet_link %}<a href="{{ m.meet_link }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm px-3.5 shrink-0">Join</a>{% endif %}
+          {% if m.meet_url %}<a href="{{ m.meet_url }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm px-3.5 shrink-0">Join</a>{% endif %}
         </div>
         {% else %}
         <div class="py-4 text-[13px] text-muted cred-lower">No meetings on your agenda.</div>

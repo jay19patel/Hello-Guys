@@ -1,28 +1,11 @@
 """Integration tests for Phase 1: auth_identity & workspace_ops."""
 
 import httpx
+from tests.helpers import auth_headers, web_login
 
 
 async def _bootstrap_admin_headers(client: httpx.AsyncClient) -> dict[str, str]:
-    reg = await client.post(
-        "/api/v1/auth/register",
-        json={
-            "username": "admin",
-            "password": "StrongPassword!123",
-            "email": "admin@helloguys.ai",
-            "full_name": "Admin User",
-        },
-    )
-    assert reg.status_code == 201
-    assert reg.json()["role"] == "Admin"
-
-    login = await client.post(
-        "/api/v1/auth/login",
-        json={"username": "admin", "password": "StrongPassword!123"},
-    )
-    assert login.status_code == 200
-    tokens = login.json()
-    return {"Authorization": f"Bearer {tokens['access_token']}"}
+    return await auth_headers(client, "admin")
 
 
 async def test_auth_bootstrap_refresh_and_rbac(client: httpx.AsyncClient) -> None:
@@ -32,28 +15,23 @@ async def test_auth_bootstrap_refresh_and_rbac(client: httpx.AsyncClient) -> Non
     assert me.status_code == 200
     assert me.json()["username"] == "admin"
 
-    # Second registration without token must fail with 401.
-    unauth = await client.post(
-        "/api/v1/auth/register",
-        json={"username": "agent1", "password": "Password!123"},
-    )
-    assert unauth.status_code == 401
+    # Password sign-in and self-registration are gone.
+    for path in ("login", "token", "register"):
+        gone = await client.post(f"/api/v1/auth/{path}", json={"username": "a", "password": "b"})
+        assert gone.status_code == 404
 
-    # Admin creates an Agent user.
+    # Only an Admin can invite; the invited person has no session until they use Google.
+    assert (await client.post("/api/v1/users", json={"email": "a@x.in"})).status_code == 401
     agent_resp = await client.post(
-        "/api/v1/users",
-        headers=headers,
-        json={"username": "agent1", "password": "AgentPassword!1", "role": "Agent"},
+        "/api/v1/users", headers=headers, json={"email": "Agent1@X.in", "role": "Agent"}
     )
     assert agent_resp.status_code == 201
-    assert agent_resp.json()["role"] == "Agent"
+    assert agent_resp.json()["email"] == "agent1@x.in"
 
     # Refresh token rotation + reuse protection.
-    login = await client.post(
-        "/api/v1/auth/login",
-        json={"username": "agent1", "password": "AgentPassword!1"},
-    )
-    refresh_1 = login.json()["refresh_token"]
+    await web_login(client, "agent1", "Agent")
+    refresh_1 = client.cookies["hg_refresh_token"]
+    client.cookies.clear()
     rotated = await client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_1})
     assert rotated.status_code == 200
     assert rotated.json()["refresh_token"] != refresh_1

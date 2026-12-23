@@ -2,15 +2,18 @@
 
 from datetime import UTC, datetime, timedelta
 from typing import Any, ClassVar
+from zoneinfo import ZoneInfo
 
 from arq import cron
 from arq.connections import RedisSettings
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cache import CachePort, RedisCacheAdapter
 from app.core.config import get_settings
 from app.core.realtime import RealtimeHub
 from app.core.unit_of_work import SQLAlchemyUnitOfWork
+from app.shared.constants import CALENDAR_SYNC_MINUTES
 from app.workers.job_tracker import (
     execute_tracked_job,
     on_job_end,
@@ -72,7 +75,7 @@ async def run_sweep_due_followups(
                 user_ids=[recipient],
                 title=(f"Coming up: {item.title}" if early else f"Due Follow-up: {item.title}"),
                 body=item.note[:120] or f"Priority {item.priority} follow-up is due.",
-                url=item.related_url or "/follow-ups",
+                url=item.related_url or "/my-day/follow-ups",
                 category="follow_up",
                 level="warning" if item.priority in ("urgent", "high") else "info",
                 metadata={"followup_id": item.id},
@@ -153,111 +156,72 @@ async def sync_cms_knowledge(ctx: dict[str, Any]) -> str:
     return str(log.result)
 
 
-async def run_studio_research(
-    session: AsyncSession, *, realtime: RealtimeHub | None = None, origin: str = "daily"
-) -> str:
-    """Run Creative Studio Google News & YouTube trend research."""
+async def run_sync_google_calendars(session: AsyncSession, *, cache: CachePort) -> str:
+    """Read every connected person's Google Calendar and link customer meetings to the CRM."""
     import httpx
 
     from app.core.http_client import ExternalHttpClient
     from app.core.security import CipherService
-    from app.modules.creative_studio.pipeline import run_research_pipeline
-    from app.modules.hello_guy_ai.engine.llm_gateway import LiteLLMGateway
-    from app.modules.hello_guy_ai.services.ai_mode import is_ai_enabled
-
-    if not await is_ai_enabled(session):
-        return "Skipped Creative Studio trend research (AI mode is OFF)."
+    from app.modules.crm.services.calendar_sync_service import CalendarSyncService
 
     settings = get_settings()
-    cipher = CipherService(settings.field_encryption_key)
-    async with httpx.AsyncClient(timeout=httpx.Timeout(240.0, connect=5.0)) as client:
-        llm = LiteLLMGateway(ExternalHttpClient(client))
-        return await run_research_pipeline(
-            session, cipher=cipher, llm=llm, realtime=realtime, origin=origin
+    async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0)) as client:
+        return await CalendarSyncService.sync_everyone(
+            uow=_BoundSessionUoW(session),
+            cipher=CipherService(settings.field_encryption_key),
+            cache=cache,
+            http=ExternalHttpClient(client),
         )
 
 
-async def studio_research_task(ctx: dict[str, Any], origin: str = "daily") -> str:
-    """Tracked Creative Studio trend research task."""
-    sf = ctx["session_factory"]
-    realtime: RealtimeHub | None = ctx.get("realtime_hub")
+async def sync_google_calendars(ctx: dict[str, Any]) -> str:
+    """Periodic Google Calendar sync for the Meetings page."""
     log = await execute_tracked_job(
-        sf,
-        job_name="studio_research_task",
+        ctx["session_factory"],
+        job_name="sync_google_calendars",
         queue="default",
-        detail="Research news & YouTube for Creative Studio ideas",
+        detail="Read team Google Calendars into Meetings",
         message_id=str(ctx.get("job_id") or ""),
-        runner=lambda s: run_studio_research(s, realtime=realtime, origin=origin),
+        runner=lambda s: run_sync_google_calendars(s, cache=RedisCacheAdapter(ctx["redis"])),
     )
     return str(log.result)
 
 
-async def studio_script_task(ctx: dict[str, Any], asset_id: int) -> str:
-    """Tracked Creative Studio script-writing task."""
-    import httpx
-
-    from app.core.http_client import ExternalHttpClient
+async def run_transcribe_recordings(session: AsyncSession) -> str:
+    """Turn waiting meeting recordings into text."""
     from app.core.security import CipherService
-    from app.modules.creative_studio.pipeline import run_script_pipeline
-    from app.modules.hello_guy_ai.engine.llm_gateway import LiteLLMGateway
+    from app.core.storage import LocalStorageAdapter
+    from app.modules.crm.services.recording_service import RecordingService
+    from app.modules.hello_guy_ai.dependencies import get_speech_adapter
 
-    sf = ctx["session_factory"]
-    realtime: RealtimeHub | None = ctx.get("realtime_hub")
     settings = get_settings()
-    cipher = CipherService(settings.field_encryption_key)
+    uow = _BoundSessionUoW(session)
+    speech = await get_speech_adapter(uow, CipherService(settings.field_encryption_key))
+    return await RecordingService(
+        uow=uow, storage=LocalStorageAdapter(settings.media_root)
+    ).transcribe_waiting(speech)
 
-    async def _runner(session: AsyncSession) -> str:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=5.0)) as client:
-            llm = LiteLLMGateway(ExternalHttpClient(client))
-            asset = await run_script_pipeline(
-                session, asset_id=asset_id, cipher=cipher, llm=llm, realtime=realtime
-            )
-            if asset is not None and asset.status == "failed":
-                raise RuntimeError(asset.error or f"Script failed for asset {asset_id}")
-            return f"Scripted asset {asset_id} ({asset.status if asset else 'missing'})"
 
+async def transcribe_recordings(ctx: dict[str, Any]) -> str:
+    """Every minute, but only logged as a job when there is something to do."""
+    from app.core.storage import LocalStorageAdapter
+    from app.modules.crm.services.recording_service import RecordingService
+    from app.modules.hello_guy_ai.services.ai_mode import is_ai_enabled
+
+    async with ctx["session_factory"]() as session:
+        service = RecordingService(
+            uow=_BoundSessionUoW(session),
+            storage=LocalStorageAdapter(get_settings().media_root),
+        )
+        if not await service.has_waiting() or not await is_ai_enabled(session):
+            return "Nothing to transcribe."
     log = await execute_tracked_job(
-        sf,
-        job_name="studio_script_task",
+        ctx["session_factory"],
+        job_name="transcribe_recordings",
         queue="default",
-        detail=f"Write Creative Studio script for asset #{asset_id}",
+        detail="Turn meeting recordings into text",
         message_id=str(ctx.get("job_id") or ""),
-        runner=_runner,
-    )
-    return str(log.result)
-
-
-async def studio_render_task(ctx: dict[str, Any], asset_id: int) -> str:
-    """Tracked Creative Studio media rendering task."""
-    import httpx
-
-    from app.core.http_client import ExternalHttpClient
-    from app.core.security import CipherService
-    from app.modules.creative_studio.pipeline import run_render_pipeline
-    from app.modules.hello_guy_ai.engine.llm_gateway import LiteLLMGateway
-
-    sf = ctx["session_factory"]
-    realtime: RealtimeHub | None = ctx.get("realtime_hub")
-    settings = get_settings()
-    cipher = CipherService(settings.field_encryption_key)
-
-    async def _runner(session: AsyncSession) -> str:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=5.0)) as client:
-            llm = LiteLLMGateway(ExternalHttpClient(client))
-            asset = await run_render_pipeline(
-                session, asset_id=asset_id, cipher=cipher, llm=llm, realtime=realtime
-            )
-            if asset is not None and asset.status == "failed":
-                raise RuntimeError(asset.error or f"Render failed for asset {asset_id}")
-            return f"Rendered asset {asset_id} ({asset.status if asset else 'missing'})"
-
-    log = await execute_tracked_job(
-        sf,
-        job_name="studio_render_task",
-        queue="default",
-        detail=f"Render Creative Studio asset #{asset_id}",
-        message_id=str(ctx.get("job_id") or ""),
-        runner=_runner,
+        runner=run_transcribe_recordings,
     )
     return str(log.result)
 
@@ -269,14 +233,15 @@ class WorkerSettings:
         ping_worker,
         sweep_due_followups,
         sync_cms_knowledge,
-        studio_research_task,
-        studio_script_task,
-        studio_render_task,
+        sync_google_calendars,
+        transcribe_recordings,
     ]
     cron_jobs: ClassVar[list[Any]] = [
-        cron(sweep_due_followups, minute={0, 15, 30, 45}),
+        # Every 5 min so a reminder is never more than 5 min late.
+        cron(sweep_due_followups, minute=set(range(0, 60, 5))),
         cron(sync_cms_knowledge, hour={2}, minute={0}),
-        cron(studio_research_task, hour={7}, minute={30}),
+        cron(sync_google_calendars, minute=set(range(0, 60, CALENDAR_SYNC_MINUTES))),
+        cron(transcribe_recordings, second=30),
     ]
     on_startup = on_startup
     on_shutdown = on_shutdown
@@ -284,6 +249,8 @@ class WorkerSettings:
     on_job_end = on_job_end
     max_jobs = 10
     job_timeout = 3600
+    # Cron hours above are workspace-local (IST), not the container's UTC clock.
+    timezone = ZoneInfo(get_settings().timezone)
 
     @classmethod
     def get_redis_settings(cls) -> RedisSettings:

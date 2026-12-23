@@ -5,35 +5,19 @@ from datetime import UTC, datetime, timedelta
 import httpx
 from app.workers.settings import run_sweep_due_followups
 from fastapi import FastAPI
+from tests.helpers import auth_headers
 
 API = "/api/v1"
 
 
-async def _login(client: httpx.AsyncClient, username: str, password: str) -> dict[str, str]:
-    resp = await client.post(f"{API}/auth/login", json={"username": username, "password": password})
-    assert resp.status_code == 200, resp.text
-    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
-
-
 async def _setup(client: httpx.AsyncClient) -> tuple[dict[str, str], dict[str, str], int, int]:
-    await client.post(f"{API}/auth/register", json={"username": "boss", "password": "Password!1"})
-    admin = await _login(client, "boss", "Password!1")
-    agent = await client.post(
-        f"{API}/users",
-        headers=admin,
-        json={"username": "agent", "password": "Password!1", "role": "Agent"},
-    )
-    viewer = await client.post(
-        f"{API}/users",
-        headers=admin,
-        json={"username": "viewer", "password": "Password!1", "role": "Viewer"},
-    )
-    return (
-        admin,
-        await _login(client, "agent", "Password!1"),
-        agent.json()["id"],
-        viewer.json()["id"],
-    )
+    admin = await auth_headers(client, "boss")
+    agent = await auth_headers(client, "agent", "Agent")
+    viewer = await auth_headers(client, "viewer", "Viewer")
+    ids = [
+        (await client.get(f"{API}/auth/me", headers=h)).json()["id"] for h in (agent, viewer)
+    ]
+    return admin, agent, ids[0], ids[1]
 
 
 async def test_followup_visibility_validation_and_edit(client: httpx.AsyncClient) -> None:
@@ -181,14 +165,8 @@ async def test_admin_cannot_lock_themselves_out(client: httpx.AsyncClient) -> No
     assert demote.status_code == 403
     off = await client.patch(f"{API}/users/{me['id']}", headers=admin, json={"is_active": False})
     assert off.status_code == 403
-    reset = await client.patch(
-        f"{API}/users/{agent_id}", headers=admin, json={"password": "NewPass!23"}
-    )
-    assert reset.status_code == 200
-    await _login(client, "agent", "NewPass!23")
-    dup = await client.post(
-        f"{API}/users", headers=admin, json={"username": "AGENT", "password": "Password!1"}
-    )
+    dup = await client.post(f"{API}/users", headers=admin, json={"email": "AGENT@example.com"})
     assert dup.status_code == 409
+    assert agent_id
     users = (await client.get(f"{API}/users", headers=admin)).json()
     assert users["total"] == len(users["items"])

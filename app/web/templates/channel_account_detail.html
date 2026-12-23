@@ -3,7 +3,7 @@
 <div x-data="{ editOpen: false }">
   <!-- Back Navigation -->
   <div class="flex items-center justify-between gap-3 flex-wrap mb-4">
-    <a href="/channels?tab=accounts" hx-boost="true" class="btn btn-ghost btn-sm">
+    <a href="/chats/accounts" hx-boost="true" class="btn btn-ghost btn-sm">
       <i class="fa-solid fa-arrow-left text-[11px]"></i> All Channel Accounts
     </a>
     <div class="cred-meta">{{ account.platform_label }} · Account #{{ account.id }}</div>
@@ -268,9 +268,9 @@
       </div>
       <div class="flex items-center gap-2">
         {% if stats.pending_approvals > 0 %}
-        <a href="/channels?tab=approvals" hx-boost="true" class="cred-chip cred-chip--warn">{{ stats.pending_approvals }} pending approvals</a>
+        <a href="/chats/approvals" hx-boost="true" class="cred-chip cred-chip--warn">{{ stats.pending_approvals }} pending approvals</a>
         {% endif %}
-        <a href="/inbox" hx-boost="true" class="btn btn-ghost btn-sm">Open Inbox <i class="fa-solid fa-arrow-right text-[11px]"></i></a>
+        <a href="/chats/inbox" hx-boost="true" class="btn btn-ghost btn-sm">Open Inbox <i class="fa-solid fa-arrow-right text-[11px]"></i></a>
       </div>
     </div>
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-5">
@@ -423,7 +423,7 @@
           </div>
           <div class="inline-flex items-center gap-1 rounded-xl p-1 bg-subtle text-[12px]" title="Items per page">
             {% for sz in (6, 9, 12, 24) %}
-            <a href="/channels/accounts/{{ account.id }}?media_limit={{ sz }}&media_open=true" hx-boost="true"
+            <a href="/chats/accounts/{{ account.id }}?media_limit={{ sz }}&media_open=true" hx-boost="true"
                class="px-2.5 h-7 rounded-lg inline-flex items-center transition-colors {% if media_limit == sz %}bg-surface text-ink font-semibold{% else %}text-muted hover:text-ink{% endif %}">{{ sz }}</a>
             {% endfor %}
           </div>
@@ -431,17 +431,17 @@
 
         <div class="flex items-center gap-2">
           {% if request.query_params.get('after') or request.query_params.get('before') %}
-          <a href="/channels/accounts/{{ account.id }}?media_limit={{ media_limit }}&media_open=true" hx-boost="true" class="btn btn-ghost btn-sm">
+          <a href="/chats/accounts/{{ account.id }}?media_limit={{ media_limit }}&media_open=true" hx-boost="true" class="btn btn-ghost btn-sm">
             <i class="fa-solid fa-angles-left text-[11px]"></i> Newest
           </a>
           {% endif %}
           {% if prev_cursor %}
-          <a href="/channels/accounts/{{ account.id }}?before={{ prev_cursor|urlencode }}&media_limit={{ media_limit }}&media_open=true" hx-boost="true" class="btn btn-ghost btn-sm">
+          <a href="/chats/accounts/{{ account.id }}?before={{ prev_cursor|urlencode }}&media_limit={{ media_limit }}&media_open=true" hx-boost="true" class="btn btn-ghost btn-sm">
             <i class="fa-solid fa-angle-left text-[11px]"></i> Newer
           </a>
           {% endif %}
           {% if next_cursor %}
-          <a href="/channels/accounts/{{ account.id }}?after={{ next_cursor|urlencode }}&media_limit={{ media_limit }}&media_open=true" hx-boost="true" class="btn btn-ghost btn-sm">
+          <a href="/chats/accounts/{{ account.id }}?after={{ next_cursor|urlencode }}&media_limit={{ media_limit }}&media_open=true" hx-boost="true" class="btn btn-ghost btn-sm">
             Older <i class="fa-solid fa-angle-right text-[11px]"></i>
           </a>
           {% endif %}
@@ -535,13 +535,13 @@
         <span class="cred-caption">Showing up to {{ media_limit }} items per page</span>
         <div class="flex items-center gap-2">
           {% if request.query_params.get('after') or request.query_params.get('before') %}
-          <a href="/channels/accounts/{{ account.id }}?media_limit={{ media_limit }}&media_open=true" hx-boost="true" class="btn btn-ghost btn-sm">Newest</a>
+          <a href="/chats/accounts/{{ account.id }}?media_limit={{ media_limit }}&media_open=true" hx-boost="true" class="btn btn-ghost btn-sm">Newest</a>
           {% endif %}
           {% if prev_cursor %}
-          <a href="/channels/accounts/{{ account.id }}?before={{ prev_cursor|urlencode }}&media_limit={{ media_limit }}&media_open=true" hx-boost="true" class="btn btn-ghost btn-sm">← Newer</a>
+          <a href="/chats/accounts/{{ account.id }}?before={{ prev_cursor|urlencode }}&media_limit={{ media_limit }}&media_open=true" hx-boost="true" class="btn btn-ghost btn-sm">← Newer</a>
           {% endif %}
           {% if next_cursor %}
-          <a href="/channels/accounts/{{ account.id }}?after={{ next_cursor|urlencode }}&media_limit={{ media_limit }}&media_open=true" hx-boost="true" class="btn btn-ghost btn-sm">Older →</a>
+          <a href="/chats/accounts/{{ account.id }}?after={{ next_cursor|urlencode }}&media_limit={{ media_limit }}&media_open=true" hx-boost="true" class="btn btn-ghost btn-sm">Older →</a>
           {% endif %}
         </div>
       </div>
@@ -621,7 +621,7 @@
       <div class="cred-list">
         {% for row in contacts %}
         {% set c = row.contact %}
-        <a href="/inbox?kind=contact&selected_id={{ c.id }}" hx-boost="true" class="cred-list-row">
+        <a href="/chats/inbox?kind=contact&selected_id={{ c.id }}" hx-boost="true" class="cred-list-row">
           <div class="flex items-center gap-3 min-w-0 flex-1">
             <span class="cred-row-icon font-semibold text-[13px]">{{ (c.name or c.username or c.external_user_id or '?')[:1]|upper }}</span>
             <div class="min-w-0 flex-1">
@@ -660,7 +660,7 @@
               {% if m.message_type != 'text' %}
               <span class="cred-chip cred-chip--neutral">{{ m.message_type }}</span>
               {% endif %}
-              <a href="/inbox?kind=contact&selected_id={{ mc.id }}" hx-boost="true" class="text-[13px] font-semibold text-ink hover:underline truncate">
+              <a href="/chats/inbox?kind=contact&selected_id={{ mc.id }}" hx-boost="true" class="text-[13px] font-semibold text-ink hover:underline truncate">
                 {{ mc.name or mc.username or mc.external_user_id }}
               </a>
             </div>

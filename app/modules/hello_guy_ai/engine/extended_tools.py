@@ -17,23 +17,17 @@ from app.modules.cms.models.cms_models import (
     TechSkill,
 )
 from app.modules.cms.models.cms_models import Project as CmsProject
-from app.modules.creative_studio.models.studio_models import (
-    AssetImage,
-    ContentIdea,
-    CreativeAsset,
-)
-from app.modules.creative_studio.pipeline import enqueue_studio_job, missing_pictures
 from app.modules.crm.models.crm_models import Customer, CustomerFact, Opportunity, Proposal, Service
 from app.modules.crm.services.customer_service import CustomerService
 from app.modules.crm.services.opportunity_service import OpportunityService
 from app.modules.hello_guy_ai.engine.tool_protocol import ToolContext, ToolRegistry, ToolResult
 from app.modules.pms.models.pms_models import Milestone, Task
 from app.modules.pms.models.pms_models import Project as PmsProject
-from app.modules.pms.services.pms_service import ProjectService
-from app.modules.workspace_ops.models.audit_job import JobRunLog
+from app.modules.pms.services.pms_service import ProjectService, derive_health
 from app.modules.workspace_ops.models.brief import Brief
 from app.modules.workspace_ops.models.followup import FollowUp
 from app.modules.workspace_ops.models.notification import GlobalNotification
+from app.modules.workspace_ops.services.followup_service import local_tz
 from app.shared.schemas import PageParams
 from app.shared.text_utils import slugify
 
@@ -213,7 +207,7 @@ def register_extended_tools(
         await session.flush()
         return ToolResult(
             ok=True,
-            data={"id": post.id, "title": post.title, "slug": post.slug, "url": "/cms?tab=blog"},
+            data={"id": post.id, "title": post.title, "slug": post.slug, "url": "/website/blog"},
         )
 
     # ---- CRM Extended Tools ------------------------------------------------
@@ -373,7 +367,7 @@ def register_extended_tools(
         pid = int(args.get("project_id", 0))
         stmt = select(PmsProject) if pid <= 0 else select(PmsProject).where(PmsProject.id == pid)
         projects = (await session.execute(stmt.limit(20))).scalars().all()
-        today = date.today()
+        today = datetime.now(local_tz()).date()
         report: list[dict[str, Any]] = []
         for p in projects:
             tasks = (
@@ -389,7 +383,14 @@ def register_extended_tools(
                     "id": p.id,
                     "name": p.name,
                     "status": p.status,
-                    "health": p.health,
+                    "health": derive_health(
+                        manual=p.health,
+                        project_due=p.due_date,
+                        total=total,
+                        done=done,
+                        overdue=overdue,
+                        today=today,
+                    ),
                     "progress_pct": round(done / total * 100) if total else 0,
                     "total_tasks": total,
                     "done_tasks": done,
@@ -518,7 +519,7 @@ def register_extended_tools(
             user_id=ctx.user_id,
             title=str(args["title"])[:200],
             body=str(args.get("body") or "")[:500],
-            url=str(args.get("url") or "/notifications")[:500],
+            url=str(args.get("url") or "/my-day/notifications")[:500],
             category="ai",
         )
         session.add(notif)
@@ -551,229 +552,6 @@ def register_extended_tools(
                 {"id": b.id, "title": b.title, "scope": b.app_scope, "status": b.status}
                 for b in rows
             ],
-        )
-
-    # ---- Creative Studio Tools ---------------------------------------------
-
-    def _asset_summary(a: CreativeAsset) -> dict[str, Any]:
-        outputs: dict[str, str] = {}
-        if a.output_path:
-            outputs["long"] = f"/media/{a.output_path}"
-        if a.short_output_path:
-            outputs["short"] = f"/media/{a.short_output_path}"
-        if a.images_output_path:
-            outputs["images"] = f"/media/{a.images_output_path}"
-        return {
-            "id": a.id,
-            "title": a.title,
-            "kind": a.kind,
-            "format": a.format,
-            "status": a.status,
-            "stage": a.stage,
-            "queued_for": a.queued_for,
-            "busy": a.busy,
-            "review": a.review,
-            "duration_seconds": a.duration_seconds,
-            "has_output": a.has_output,
-            "outputs": outputs,
-            "url": f"/studio/{a.id}",
-            "error": (a.error or "")[:300],
-            "updated_at": a.updated_at.isoformat() if a.updated_at else None,
-        }
-
-    async def _studio_pipeline_status(_ctx: ToolContext, _args: dict[str, Any]) -> ToolResult:
-        assets = (
-            await session.execute(
-                select(CreativeAsset).order_by(CreativeAsset.updated_at.desc()).limit(50)
-            )
-        ).scalars().all()
-        counts: dict[str, int] = {
-            "draft": 0,
-            "queued": 0,
-            "scripting": 0,
-            "rendering": 0,
-            "done": 0,
-            "failed": 0,
-        }
-        for a in assets:
-            counts[a.status] = counts.get(a.status, 0) + 1
-        active_queue = [_asset_summary(a) for a in assets if a.busy]
-        recent_failed = [_asset_summary(a) for a in assets if a.status == "failed"][:5]
-        recent_done = [_asset_summary(a) for a in assets if a.status == "done"][:5]
-
-        idea_rows = (
-            await session.execute(
-                select(ContentIdea.status, func.count(ContentIdea.id)).group_by(ContentIdea.status)
-            )
-        ).all()
-        idea_counts = {str(st): int(cnt) for st, cnt in idea_rows}
-
-        job_rows = (
-            await session.execute(
-                select(JobRunLog)
-                .where(JobRunLog.job_name.like("studio_%"))
-                .order_by(JobRunLog.started_at.desc())
-                .limit(5)
-            )
-        ).scalars().all()
-        recent_jobs = [
-            {
-                "id": j.id,
-                "job_name": j.job_name,
-                "status": j.status,
-                "result": (j.result or "")[:200],
-                "error": (j.error or "")[:200],
-                "duration_ms": j.duration_ms,
-                "started_at": j.started_at.isoformat() if j.started_at else None,
-            }
-            for j in job_rows
-        ]
-        summary = (
-            f"{len(assets)} total assets | active={len(active_queue)} "
-            f"(queued={counts['queued']}, scripting={counts['scripting']}, "
-            f"rendering={counts['rendering']}) | done={counts['done']} | "
-            f"failed={counts['failed']} | pending_ideas={idea_counts.get('pending', 0)}"
-        )
-        return ToolResult(
-            ok=True,
-            data={
-                "summary": summary,
-                "counts_by_status": counts,
-                "active_queue": active_queue,
-                "recent_failed": recent_failed,
-                "recent_done": recent_done,
-                "idea_counts": idea_counts,
-                "recent_jobs": recent_jobs,
-            },
-        )
-
-    async def _list_studio_assets(_ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-        status_f = str(args.get("status") or "").strip().lower()
-        kind_f = str(args.get("kind") or "").strip().lower()
-        query = str(args.get("query") or "").strip()
-        limit = min(int(args.get("limit", 15)), 30)
-        stmt = select(CreativeAsset).order_by(CreativeAsset.updated_at.desc()).limit(limit)
-        if status_f == "active":
-            stmt = stmt.where(CreativeAsset.status.in_(("queued", "scripting", "rendering")))
-        elif status_f:
-            stmt = stmt.where(CreativeAsset.status == status_f)
-        if kind_f:
-            stmt = stmt.where(CreativeAsset.kind == kind_f)
-        if query:
-            stmt = stmt.where(
-                or_(
-                    CreativeAsset.title.ilike(f"%{query}%"),
-                    CreativeAsset.brief.ilike(f"%{query}%"),
-                )
-            )
-        rows = (await session.execute(stmt)).scalars().all()
-        return ToolResult(ok=True, data=[_asset_summary(a) for a in rows])
-
-    async def _get_studio_asset(_ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-        aid = int(args["asset_id"])
-        asset = await session.get(CreativeAsset, aid)
-        if asset is None:
-            return ToolResult(ok=False, data=None, error=f"Creative Studio asset #{aid} not found.")
-        uploaded = list(
-            (await session.execute(select(AssetImage.slot).where(AssetImage.asset_id == aid)))
-            .scalars()
-            .all()
-        )
-        missing = await missing_pictures(session, asset)
-        script = asset.script_json or {}
-        beats_count = len(script.get("beats") or script.get("scenes") or script.get("slides") or [])
-        return ToolResult(
-            ok=True,
-            data={
-                **_asset_summary(asset),
-                "brief": asset.brief[:600],
-                "hook": str(script.get("hook") or ""),
-                "beats_or_scenes_count": beats_count,
-                "uploaded_slots": uploaded,
-                "missing_image_slots": [m["slot"] for m in missing],
-                "feedback": asset.feedback,
-            },
-        )
-
-    async def _list_studio_ideas(_ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-        status_f = str(args.get("status") or "pending").strip().lower()
-        limit = min(int(args.get("limit", 15)), 30)
-        stmt = select(ContentIdea).order_by(ContentIdea.created_at.desc()).limit(limit)
-        if status_f and status_f != "all":
-            stmt = stmt.where(ContentIdea.status == status_f)
-        rows = (await session.execute(stmt)).scalars().all()
-        return ToolResult(
-            ok=True,
-            data=[
-                {
-                    "id": i.id,
-                    "title": i.title,
-                    "angle": i.angle,
-                    "kind": i.kind,
-                    "format": i.format,
-                    "origin": i.origin,
-                    "status": i.status,
-                    "asset_id": i.asset_id,
-                }
-                for i in rows
-            ],
-        )
-
-    async def _create_studio_asset(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-        title = str(args["title"]).strip()[:200]
-        brief = str(args.get("brief") or title).strip()
-        kind = str(args.get("kind") or "pack").strip().lower()
-        fmt = str(args.get("format") or ("story" if kind != "image" else "square")).strip().lower()
-        if kind not in {"video", "product", "image", "pack"}:
-            kind = "pack"
-        if fmt not in CreativeAsset.SIZES:
-            fmt = "story"
-        queue_script = bool(args.get("queue_script", False))
-        asset = CreativeAsset(
-            title=title,
-            brief=brief,
-            kind=kind,
-            format=fmt,
-            make_long=bool(args.get("make_long", True)),
-            make_short=bool(args.get("make_short", True)),
-            make_images=bool(args.get("make_images", True)),
-            status="queued" if queue_script else "draft",
-            queued_for="script" if queue_script else "",
-            created_by_id=ctx.user_id,
-        )
-        session.add(asset)
-        await session.commit()
-        await session.refresh(asset)
-        enqueued = False
-        if queue_script:
-            enqueued = await enqueue_studio_job("studio_script_task", asset.id)
-        return ToolResult(
-            ok=True,
-            data={**_asset_summary(asset), "job_enqueued": enqueued},
-        )
-
-    async def _queue_studio_render(_ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-        aid = int(args["asset_id"])
-        asset = await session.get(CreativeAsset, aid)
-        if asset is None:
-            return ToolResult(ok=False, data=None, error=f"Creative Studio asset #{aid} not found.")
-        if asset.busy:
-            return ToolResult(
-                ok=False,
-                data=_asset_summary(asset),
-                error=f"Asset #{aid} is already {asset.status} ({asset.queued_for}).",
-            )
-        has_script = bool(asset.script_json)
-        job_name = "studio_render_task" if has_script else "studio_script_task"
-        asset.status = "queued"
-        asset.queued_for = "render" if has_script else "script"
-        asset.error = ""
-        await session.commit()
-        await session.refresh(asset)
-        enqueued = await enqueue_studio_job(job_name, asset.id)
-        return ToolResult(
-            ok=True,
-            data={**_asset_summary(asset), "job_name": job_name, "job_enqueued": enqueued},
         )
 
     def _obj(props: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
@@ -923,64 +701,6 @@ def register_extended_tools(
             "List recent saved operational briefs.",
             _obj({"limit": {"type": "integer"}}),
             _list_briefs,
-        ),
-        (
-            "studio_pipeline_status",
-            (
-                "Get live Creative Studio pipeline status: active queued/scripting/rendering "
-                "items, recent failures with error messages, completed outputs, and idea counts."
-            ),
-            _obj({}),
-            _studio_pipeline_status,
-        ),
-        (
-            "list_studio_assets",
-            "List Creative Studio content packs, videos, and posters filtered by status or kind.",
-            _obj(
-                {
-                    "status": {"type": "string"},
-                    "kind": {"type": "string"},
-                    "query": {"type": "string"},
-                    "limit": {"type": "integer"},
-                }
-            ),
-            _list_studio_assets,
-        ),
-        (
-            "get_studio_asset",
-            "Inspect full details, beat count, missing images, and errors for one Studio asset.",
-            _obj({"asset_id": {"type": "integer"}}, ["asset_id"]),
-            _get_studio_asset,
-        ),
-        (
-            "list_studio_ideas",
-            "List Creative Studio researched content ideas (pending/approved/dismissed/all).",
-            _obj({"status": {"type": "string"}, "limit": {"type": "integer"}}),
-            _list_studio_ideas,
-        ),
-        (
-            "create_studio_asset",
-            "Create a new Creative Studio content pack, video, product video, or poster draft.",
-            _obj(
-                {
-                    "title": {"type": "string"},
-                    "brief": {"type": "string"},
-                    "kind": {"type": "string"},
-                    "format": {"type": "string"},
-                    "make_long": {"type": "boolean"},
-                    "make_short": {"type": "boolean"},
-                    "make_images": {"type": "boolean"},
-                    "queue_script": {"type": "boolean"},
-                },
-                ["title"],
-            ),
-            _create_studio_asset,
-        ),
-        (
-            "queue_studio_render",
-            "Queue or retry scripting/rendering for an existing Creative Studio asset.",
-            _obj({"asset_id": {"type": "integer"}}, ["asset_id"]),
-            _queue_studio_render,
         ),
     ]
     _ = PageParams

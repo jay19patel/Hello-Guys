@@ -13,11 +13,8 @@ htmlcov/
 .mypy_cache/
 .venv/
 
-# Node / Next.js / Studio Renderers
+# Node / Next.js
 node_modules/
-hyperframes/node_modules/
-remotion/node_modules/
-remotion/out/
 frontend/node_modules/
 frontend/.next/
 frontend/out/

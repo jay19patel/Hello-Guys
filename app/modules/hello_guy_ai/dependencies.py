@@ -175,6 +175,7 @@ async def build_call_services(
     realtime: RealtimeHub,
     http: ExternalHttpClient,
     event_bus: EventBus,
+    user_id: int,
 ) -> tuple[MeetingService, EdgeWhisperSpeechAdapter]:
     """Construct scoped MeetingService and SpeechAdapter for WebSocket call turns."""
     llm = LiteLLMGateway(http)
@@ -184,6 +185,7 @@ async def build_call_services(
         cipher=cipher,
         cache=cache,
         http=http,
+        current_user_id=lambda: user_id,
     )
     calendar = GoogleCalendarService(oauth=google_oauth, http=http)
     sheets = GoogleSheetsService(

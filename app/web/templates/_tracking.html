@@ -1,0 +1,27 @@
+{# Progress pieces shared by the Projects dashboard and each project's Overview. #}
+{% set STATUS = [('done', 'Done', 'var(--tile-green)'), ('review', 'In review', 'var(--tile-teal)'), ('working', 'In progress', 'var(--tile-indigo)'), ('open', 'To do', 'var(--border-dark-hover, #475569)')] %}
+{% macro status_bar(tr, tall=False) %}
+<div class="flex {{ 'h-3' if tall else 'h-1.5' }} rounded-full overflow-hidden bg-subtle" role="img" aria-label="{{ tr.pct }}% done: {% for k, label, _ in STATUS %}{{ tr.by_status[k] }} {{ label|lower }}{{ ', ' if not loop.last }}{% endfor %}">
+  {% for k, label, color in STATUS if tr.by_status[k] %}<span style="width: {{ tr.by_status[k] / tr.total * 100 }}%; background: {{ color }};"></span>{% endfor %}
+</div>
+{% endmacro %}
+{% macro legend(tr) %}
+<div class="flex flex-wrap gap-x-5 gap-y-1 text-[12.5px] text-muted">
+  {% for k, label, color in STATUS %}<span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full" style="background: {{ color }};" aria-hidden="true"></span>{{ label }} <b class="text-ink tabular-nums">{{ tr.by_status[k] }}</b></span>{% endfor %}
+</div>
+{% endmacro %}
+{% macro task_rows(tasks, people, today, names={}) %}
+{% for t in tasks[:8] %}
+<a href="/projects/tasks/{{ t.id }}" hx-boost="true" class="cred-list-row hover:bg-subtle">
+  <div class="min-w-0 flex-1"><div class="text-[13.5px] font-medium text-ink truncate cred-proper">{{ t.title }}</div>
+    <div class="text-[12px] text-muted truncate cred-proper">{% if names %}{{ names[t.project_id] }} · {% endif %}{{ people.get(t.assignee_id, 'Nobody assigned') }}</div></div>
+  <span class="text-[12.5px] tabular-nums shrink-0 {{ 'text-bad font-semibold' if t.due_date < today else 'text-muted' }}">{% if t.due_date < today %}{{ (today - t.due_date).days }}d late{% elif t.due_date == today %}Today{% else %}{{ t.due_date.strftime('%d %b') }}{% endif %}</span>
+</a>
+{% endfor %}
+{% if tasks|length > 8 %}<p class="pt-2 text-[12.5px] text-muted">and {{ tasks|length - 8 }} more</p>{% endif %}
+{% endmacro %}
+{% macro workload(tr, people) %}
+{% for uid, n, late in tr.people %}
+<div class="cred-list-row text-[13.5px]"><span class="min-w-0 flex-1 truncate text-ink cred-proper">{{ people.get(uid, 'Former team member') if uid else 'Nobody assigned' }}</span><span class="text-muted tabular-nums">{{ n }} open</span>{% if late %}<span class="text-bad font-semibold tabular-nums">{{ late }} late</span>{% endif %}</div>
+{% else %}<p class="py-3 text-[13px] text-muted">No open tasks.</p>{% endfor %}
+{% endmacro %}

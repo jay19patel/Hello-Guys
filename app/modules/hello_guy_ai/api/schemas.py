@@ -249,9 +249,6 @@ class AIConfigUpdate(BaseModel):
     stt_model: str | None = None
     stt_api_key: str | None = None
     clear_stt_api_key: bool = False
-    research_topics: str | None = None
-    youtube_api_key: str | None = None
-    clear_youtube_api_key: bool = False
 
 
 class AIConfigRead(BaseModel):
@@ -271,7 +268,6 @@ class AIConfigRead(BaseModel):
     tts_voice_gu: str = ""
     stt_base_url: str = ""
     stt_model: str = ""
-    research_topics: str = ""
 
 
 class TranscribeRead(BaseModel):

@@ -6,7 +6,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.permissions import AuthenticatedPrincipal
+from app.core.permissions import AuthenticatedPrincipal, UserRole
 from app.core.realtime import RealtimeEvent, RealtimeHub
 from app.core.unit_of_work import SQLAlchemyUnitOfWork
 from app.modules.channels.models.channel_models import (
@@ -14,7 +14,7 @@ from app.modules.channels.models.channel_models import (
     ChannelContact,
     ChannelMessage,
 )
-from app.modules.conversations.exceptions import ConversationNotFoundError
+from app.modules.conversations.exceptions import ConversationNotFoundError, HandoffStateError
 from app.modules.hello_guy_ai.models.ai_models import Message, Thread
 from app.shared.mixins import utc_now
 
@@ -39,31 +39,27 @@ class ConversationsService:
         items: list[dict[str, Any]] = []
 
         # Customer conversations only (Django bot_threads): staff's own AI chats stay private.
-        ai_threads = (
-            (
-                await self._session.execute(
-                    select(Thread)
-                    .where(Thread.source == PUBLIC_WIDGET_SOURCE)
-                    .order_by(Thread.updated_at.desc())
-                    .limit(limit)
-                )
+        last_ai = (
+            select(Message.content)
+            .where(
+                Message.thread_id == Thread.id,
+                Message.role.in_(("user", "assistant")),
+                Message.content != "",
             )
-            .scalars()
-            .all()
+            .order_by(Message.created_at.desc(), Message.id.desc())
+            .limit(1)
+            .correlate(Thread)
+            .scalar_subquery()
         )
-        for t in ai_threads:
-            last_ai_msg = (
-                await self._session.execute(
-                    select(Message.content)
-                    .where(
-                        Message.thread_id == t.id,
-                        Message.role.in_(("user", "assistant")),
-                        Message.content != "",
-                    )
-                    .order_by(Message.created_at.desc(), Message.id.desc())
-                    .limit(1)
-                )
-            ).scalar_one_or_none()
+        ai_rows = (
+            await self._session.execute(
+                select(Thread, last_ai)
+                .where(Thread.source == PUBLIC_WIDGET_SOURCE)
+                .order_by(Thread.updated_at.desc())
+                .limit(limit)
+            )
+        ).all()
+        for t, last_ai_msg in ai_rows:
             items.append(
                 {
                     "id": t.id,
@@ -174,16 +170,30 @@ class ConversationsService:
         )
         return thread
 
+    @staticmethod
+    def _ensure_not_owned_by_other(thread: Thread, actor: AuthenticatedPrincipal) -> None:
+        """One human owns a chat at a time; only Admins may take it over from a colleague."""
+        owner = thread.handled_by_id
+        if (
+            thread.human_mode
+            and owner is not None
+            and owner != actor.user_id
+            and actor.role != UserRole.ADMIN
+        ):
+            raise HandoffStateError("Another team member is already handling this chat.")
+
     async def take_over(self, thread_id: str, actor: AuthenticatedPrincipal) -> Thread:
         thread = await self.get_website_thread(thread_id)
+        self._ensure_not_owned_by_other(thread, actor)
         thread.human_mode = True
         thread.needs_human = False
         thread.handled_by_id = actor.user_id
         await self._uow.commit()
         return thread
 
-    async def release(self, thread_id: str) -> Thread:
+    async def release(self, thread_id: str, actor: AuthenticatedPrincipal) -> Thread:
         thread = await self.get_website_thread(thread_id)
+        self._ensure_not_owned_by_other(thread, actor)
         thread.human_mode = False
         thread.needs_human = False
         thread.handled_by_id = None
@@ -194,6 +204,7 @@ class ConversationsService:
         self, *, thread_id: str, body: str, actor: AuthenticatedPrincipal
     ) -> Message:
         thread = await self.get_website_thread(thread_id)
+        self._ensure_not_owned_by_other(thread, actor)
         thread.human_mode = True
         thread.needs_human = False
         thread.handled_by_id = actor.user_id

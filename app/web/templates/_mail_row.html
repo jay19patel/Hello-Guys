@@ -1,0 +1,10 @@
+<a href="{{ m.url }}" target="_blank" rel="noopener" class="cred-list-row hover:bg-subtle">
+  <div class="min-w-0 flex-1">
+    <div class="flex items-center gap-2 min-w-0">
+      <span class="text-[13.5px] truncate {% if m.unread %}font-semibold text-ink{% else %}text-muted{% endif %}">{{ m.sender }}</span>
+      <span class="text-[11px] text-muted shrink-0 ml-auto tabular-nums">{{ m.received_at|dt('%d %b, %H:%M', '') }}</span>
+    </div>
+    <div class="text-[13px] truncate {% if m.unread %}text-ink font-medium{% else %}text-muted{% endif %}">{{ m.subject }}</div>
+    <div class="text-[12px] text-muted truncate">{{ m.snippet }}</div>
+  </div>
+</a>

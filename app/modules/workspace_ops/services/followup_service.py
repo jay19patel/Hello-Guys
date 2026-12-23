@@ -91,6 +91,7 @@ class ParsedQuickTodo:
     kind: str
     priority: str
     due_at: datetime
+    recurrence: str = ""
 
 
 _DAY_WORDS = {
@@ -104,13 +105,27 @@ _DAY_WORDS = {
     "parso": 2,
 }
 _WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
-_TIME_RE = re.compile(r"\b(?:at\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|baje)?\b", re.I)
+_TIME_RE = re.compile(r"\b(?:at\s+)?(\d{1,2})(?:([:.])(\d{2}))?\s*(am|pm|baje)?\b", re.I)
 _PART_OF_DAY = {
+    "tonight": time(20, 0),
+    "raat": time(21, 0),
+    "night": time(21, 0),
     "shaam": time(18, 0),
     "evening": time(18, 0),
+    "dopahar": time(14, 0),
+    "afternoon": time(14, 0),
     "subah": time(9, 30),
     "morning": time(9, 30),
 }
+_RECURRENCE_RE = [
+    ("weekdays", re.compile(r"\b(?:every\s+weekday|weekdays|on\s+weekdays)\b", re.I)),
+    ("daily", re.compile(r"\b(?:every\s*day|daily|roz(?:ana)?|har\s+din)\b", re.I)),
+    ("weekly", re.compile(r"\b(?:every\s+week|weekly|har\s+hafte)\b", re.I)),
+    ("monthly", re.compile(r"\b(?:every\s+month|monthly|har\s+mahine)\b", re.I)),
+]
+# "!urgent" style flags only set priority; they never belong in the title.
+_FLAG_RE = re.compile(r"(?<!\w)!(?:urgent|asap|high|important|low|normal)\b", re.I)
+_EVENING_WORDS = ("tonight", "raat", "night", "shaam", "evening", "dopahar", "afternoon")
 
 
 class QuickTodoParser:
@@ -126,7 +141,13 @@ class QuickTodoParser:
         ref = (now or datetime.now(UTC)).astimezone(tz)
         text = raw_text.strip()
         lower = text.lower()
-        words = text
+        words = _FLAG_RE.sub("", text)
+        recurrence = ""
+        for name, pattern in _RECURRENCE_RE:
+            if pattern.search(words):
+                recurrence = name
+                words = pattern.sub("", words)
+                break
 
         day = None
         for word, offset in _DAY_WORDS.items():
@@ -142,33 +163,44 @@ class QuickTodoParser:
                     break
 
         at = None
+        evening = any(re.search(rf"\b{w}\b", lower) for w in _EVENING_WORDS)
+        morning = any(re.search(rf"\b{w}\b", lower) for w in ("subah", "morning"))
         for m in _TIME_RE.finditer(words):
-            hour, minute, suffix = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower()
-            if not suffix and not m.group(2) and "at" not in m.group(0).lower():
-                continue  # a bare number like "2 invoices" is not a time
+            hour, sep, minute = int(m.group(1)), m.group(2), int(m.group(3) or 0)
+            suffix = (m.group(4) or "").lower()
+            has_at = m.group(0).lower().startswith("at")
+            if not suffix and not has_at and sep != ":":
+                continue  # "2 invoices" or "2.50 lakh" is not a time
             if hour > 23 or minute > 59:
                 continue
             if suffix == "pm" and hour < 12:
                 hour += 12
             elif suffix == "am" and hour == 12:
                 hour = 0
-            elif suffix == "baje" and 1 <= hour <= 7:
-                hour += 12  # "3 baje" in office talk means 3 PM
+            elif (
+                suffix in ("", "baje")
+                and 1 <= hour <= 11
+                and not morning
+                and (evening or hour <= 7)
+            ):
+                hour += 12  # "at 5" / "3 baje" / "shaam 8" in office talk mean PM
             at = time(hour, minute)
             words = words[: m.start()] + words[m.end() :]
             break
         if at is None:
             for word, part_time in _PART_OF_DAY.items():
-                if re.search(rf"\b{word}\b", words, re.I):
+                if re.search(rf"\b{word}\b", lower):
                     at = part_time
-                    words = re.sub(rf"\b{word}\b", "", words, flags=re.I)
                     break
+        for word in _PART_OF_DAY:
+            words = re.sub(rf"\b{word}\b", "", words, flags=re.I)
 
         if day is None and at is None:
             due = (ref + timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
         else:
             due = datetime.combine(day or ref.date(), at or time(10, 0), tzinfo=tz)
-            if day is None and due <= ref:
+            if (day is None or day == ref.date()) and due <= ref:
+                # A time already gone today means the next one; never create an overdue item.
                 due += timedelta(days=1)
 
         kind = "todo"
@@ -193,6 +225,7 @@ class QuickTodoParser:
             kind=kind,
             priority=priority,
             due_at=due.astimezone(UTC),
+            recurrence=recurrence,
         )
 
 
@@ -316,7 +349,7 @@ class FollowUpService(BaseService):
                     user_ids=[assigned_to_id],
                     title=f"Follow-up: {item.title}",
                     body=item.note or f"Priority: {item.priority} · Kind: {item.kind}",
-                    url=item.related_url or "/follow-ups",
+                    url=item.related_url or "/my-day/follow-ups",
                     category="follow_up",
                     level="warning" if item.priority in ("urgent", "high") else "info",
                     metadata={"followup_id": item.id, "priority": item.priority},
@@ -331,6 +364,7 @@ class FollowUpService(BaseService):
             kind=parsed.kind,
             priority=parsed.priority,
             due_at=parsed.due_at,
+            recurrence=parsed.recurrence,
             assigned_to_id=actor.user_id,
             created_by_id=actor.user_id,
             source="quick_add",
@@ -394,6 +428,8 @@ class FollowUpService(BaseService):
             item.status = "done"
             item.completed_at = now
             await self._maybe_spawn_next_recurrence(item, now=now)
+        elif action in ("cancel", "snooze") and item.status != "pending":
+            raise FollowUpTransitionError("Only pending follow-ups can be cancelled or snoozed.")
         elif action == "cancel":
             item.status = "cancelled"
         elif action == "snooze":
@@ -429,6 +465,8 @@ class FollowUpService(BaseService):
             changes["related_url"] = safe_url(changes["related_url"])[:500]
         if "title" in changes:
             changes["title"] = changes["title"].strip()[:240]
+            if not changes["title"]:
+                raise FollowUpTransitionError("Title cannot be blank.")
         for name, value in changes.items():
             setattr(item, name, value)
         await self._uow.commit()

@@ -4,18 +4,11 @@ import json
 
 import httpx
 import respx
+from tests.helpers import auth_headers
 
 
 async def _admin_headers(client: httpx.AsyncClient) -> dict[str, str]:
-    await client.post(
-        "/api/v1/auth/register",
-        json={"username": "cmsadmin", "password": "StrongPassword!123"},
-    )
-    login = await client.post(
-        "/api/v1/auth/login",
-        json={"username": "cmsadmin", "password": "StrongPassword!123"},
-    )
-    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    headers = await auth_headers(client, "cmsadmin")
     await client.patch("/api/v1/ai/console/settings", headers=headers, json={"ai_enabled": True})
     return headers
 

@@ -1,6 +1,6 @@
 """Opportunity pipeline orchestration and lead capture service."""
 
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from app.core.base_service import BaseService
@@ -66,21 +66,42 @@ class OpportunityService(BaseService):
         source: str = "manual",
         thread_id: str = "",
         allow_backfill: bool = True,
+        customer_id: int | None = None,
+        instagram_username: str = "",
     ) -> Opportunity:
         if service_id is not None and await self._services.get_by_id(service_id) is None:
             raise ValidationError(
                 f"Service {service_id} does not exist.", code="crm.invalid_service"
             )
-        customer, _created = await self._customers.get_or_create_customer(
-            name=customer_name,
-            email=email,
-            phone=phone,
-            company=company,
-            source=source,
-            owner_id=assigned_to_id,
-            commit=False,
-            allow_backfill=allow_backfill,
-        )
+        if customer_id is not None:
+            # Caller picked an exact customer (Customer 360 page): never match or create.
+            customer, _created = await self._customers.get_customer(customer_id), False
+        else:
+            customer, _created = await self._customers.get_or_create_customer(
+                name=customer_name,
+                email=email,
+                phone=phone,
+                instagram_username=instagram_username,
+                company=company,
+                source=source,
+                owner_id=assigned_to_id,
+                commit=False,
+                allow_backfill=allow_backfill,
+            )
+        if not _created and source == "website":
+            # A double-click or refresh on the public form must not open a second deal.
+            recent, _ = await self._opps.list_filtered(customer_id=customer.id, limit=5)
+            cutoff = datetime.now(UTC) - timedelta(hours=24)
+            for prev in recent:
+                created_at = prev.created_at
+                if created_at.tzinfo is None:
+                    created_at = created_at.replace(tzinfo=UTC)
+                if (
+                    prev.status not in ("won", "lost")
+                    and prev.title.strip().lower() == title.strip().lower()
+                    and created_at >= cutoff
+                ):
+                    return prev
         opp = Opportunity(
             customer_id=customer.id,
             service_id=service_id,
@@ -100,7 +121,7 @@ class OpportunityService(BaseService):
                 customer_id=customer.id,
                 opportunity_id=opp.id,
                 kind="status",
-                body=f"Opportunity '{opp.title}' opened ({opp.reference}).",
+                body=f"New deal: {opp.title}.",
                 created_by_id=assigned_to_id,
             )
         )
@@ -137,6 +158,13 @@ class OpportunityService(BaseService):
             raise InvalidStageTransitionError(f"Unsupported stage '{new_status}'.")
         opp = await self.get_opportunity(opp_id)
         old_status = opp.status
+        if new_status == old_status:
+            return opp  # no-op: keeps the timeline free of fake stage changes
+        # Reopening a closed deal clears the outcome it no longer has.
+        if old_status == "lost":
+            opp.lost_reason = ""
+        if old_status == "won" and new_status != "won":
+            opp.won_value = None
         if new_status == "won":
             # Django set_status: an unpriced win is booked at the estimate.
             if won_value is not None:
@@ -151,7 +179,11 @@ class OpportunityService(BaseService):
                 customer_id=opp.customer_id,
                 opportunity_id=opp.id,
                 kind="status",
-                body=f"Stage changed from '{old_status}' to '{new_status}'.",
+                body=(
+                    f"Deal reopened: '{old_status}' to '{new_status}'."
+                    if old_status in ("won", "lost")
+                    else f"Stage changed from '{old_status}' to '{new_status}'."
+                ),
                 created_by_id=actor_id,
             )
         )

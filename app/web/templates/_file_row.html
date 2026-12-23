@@ -1,0 +1,8 @@
+<a href="{{ f.url }}" target="_blank" rel="noopener" class="cred-list-row hover:bg-subtle">
+  <i class="{{ {'sheet': 'fa-solid fa-table', 'doc': 'fa-solid fa-file-lines', 'slides': 'fa-solid fa-file-powerpoint', 'pdf': 'fa-solid fa-file-pdf'}.get(f.kind, 'fa-solid fa-file') }} w-5 text-center text-muted" aria-hidden="true"></i>
+  <div class="min-w-0 flex-1">
+    <div class="text-[14px] font-medium text-ink truncate cred-proper">{{ f.name }}</div>
+    <div class="text-[12px] text-muted">{{ {'sheet': 'Sheet', 'doc': 'Doc', 'slides': 'Slides', 'pdf': 'PDF'}.get(f.kind, 'File') }}{% if f.shared_with_me %} · Shared with you{% endif %}</div>
+  </div>
+  <span class="text-[12px] text-muted tabular-nums shrink-0">{{ f.modified_at|dt('%d %b, %H:%M') }}</span>
+</a>

@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import Depends
 
 from app.core.dependencies import PortRegistryDep, RealtimeHubDep, UnitOfWorkDep
+from app.modules.google_workspace.dependencies import DriveForUserDep
 from app.modules.workspace_ops.repositories.brief_repository import (
     BriefCategoryRepository,
     BriefRepository,
@@ -20,6 +21,7 @@ from app.modules.workspace_ops.repositories.ops_log_repository import (
     AuditLogRepository,
     JobRunLogRepository,
 )
+from app.modules.workspace_ops.services.attachment_service import AttachmentService
 from app.modules.workspace_ops.services.audit_job_service import AuditJobService
 from app.modules.workspace_ops.services.brief_service import BriefService
 from app.modules.workspace_ops.services.followup_service import FollowUpService
@@ -77,3 +79,10 @@ BriefServiceDep = Annotated[BriefService, Depends(get_brief_service)]
 AuditJobServiceDep = Annotated[AuditJobService, Depends(get_audit_job_service)]
 SearchServiceDep = Annotated[QuickSearchService, Depends(get_search_service)]
 PortalServiceDep = Annotated[PortalOverviewService, Depends(get_portal_service)]
+
+
+def get_attachment_service(uow: UnitOfWorkDep, drive_for: DriveForUserDep) -> AttachmentService:
+    return AttachmentService(uow=uow, drive_for=drive_for)
+
+
+AttachmentServiceDep = Annotated[AttachmentService, Depends(get_attachment_service)]

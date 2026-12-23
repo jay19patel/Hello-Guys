@@ -1,0 +1,7 @@
+{# Schedule form. Set `meeting_title`, `meeting_guests` and hidden ids before including. #}
+<label class="block text-[12px] text-muted">Title<input type="text" name="title" required maxlength="200" value="{{ meeting_title|default('') }}" class="hg-input mt-1" /></label>
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+  <label class="block text-[12px] text-muted">Starts<input type="datetime-local" name="start_at" required class="hg-input mt-1" /></label>
+  <label class="block text-[12px] text-muted">Length<select name="minutes" class="hg-select mt-1">{% for n, lbl in [(15, '15 min'), (30, '30 min'), (45, '45 min'), (60, '1 hour'), (90, '1.5 hours'), (120, '2 hours')] %}<option value="{{ n }}" {% if n == 30 %}selected{% endif %}>{{ lbl }}</option>{% endfor %}</select></label>
+</div>
+<label class="block text-[12px] text-muted">Guests<input type="text" name="attendees" value="{{ meeting_guests|default('') }}" placeholder="Emails, comma separated" class="hg-input mt-1" /></label>

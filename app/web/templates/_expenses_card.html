@@ -1,0 +1,49 @@
+{# Costs spent on one customer (any of their deals). Needs: p, c, here, session, expense_categories. #}
+{% if session.is_staff %}
+<div class="card p-6 space-y-4">
+  <div class="flex items-center justify-between gap-3">
+    <div>
+      <div class="cred-meta">costs</div>
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">Spent on this customer ({{ p.expenses|length }})</h2>
+    </div>
+    <div class="text-right text-[12px] text-muted">
+      <div>Spent <b class="text-ink tabular-nums">{{ p.totals.cost|currency }}</b></div>
+      <a href="/sales/expenses?year={{ today.year }}&customer_id={{ c.id }}" hx-boost="true" class="hover:underline">All expenses ↗</a>
+      <div>Profit so far <b class="tabular-nums {% if p.totals.paid - p.totals.cost < 0 %}text-[color:var(--danger,#f87171)]{% else %}text-ink{% endif %}">{{ (p.totals.paid - p.totals.cost)|currency }}</b></div>
+    </div>
+  </div>
+  <div class="cred-list">
+    {% for e in p.expenses %}
+    <div class="cred-list-row">
+      <div class="min-w-0 flex-1">
+        <div class="text-[13.5px] font-semibold text-ink truncate">{{ e.vendor or expense_categories.get(e.category, expense_categories['other'])[0] }}{% if e.recurring %} <span class="cred-chip cred-chip--neutral">{{ e.recurring }}</span>{% endif %}</div>
+        <div class="text-[12px] text-muted truncate">{{ e.spent_on.strftime('%d %b %Y') }}{% if e.opportunity_id and p.deal_title(e.opportunity_id) %} · <a href="/sales/deals/{{ e.opportunity_id }}" hx-boost="true" class="hover:underline">{{ p.deal_title(e.opportunity_id) }}</a>{% endif %}{% if e.note %} · {{ e.note }}{% endif %}</div>
+      </div>
+      <span class="text-[13.5px] font-bold tabular-nums text-ink">{{ e.amount|currency }}</span>
+      <button type="button" hx-post="/web/expenses/{{ e.id }}/repeat?next={{ here|urlencode }}" hx-target="#app-main" class="btn btn-ghost btn-sm px-3" title="Log the same cost again, dated today" aria-label="Log again today"><i class="fa-solid fa-rotate-right text-[11px]"></i></button>
+    </div>
+    {% else %}
+    <div class="py-2 text-[13px] text-muted">No costs yet. Add server, domain or ad spend you pay for this client.</div>
+    {% endfor %}
+  </div>
+  <form hx-post="/web/expenses?next={{ here|urlencode }}" hx-target="#app-main" class="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
+    <input type="hidden" name="customer_id" value="{{ c.id }}" />
+    {# Row 1: what and how much. Row 2: who was paid, repeat, add. Selects get room for full labels. #}
+    <input type="text" inputmode="decimal" name="amount" required placeholder="Amount *" aria-label="Amount" class="hg-input col-span-2 sm:col-span-2" />
+    <select name="category" aria-label="Category" class="hg-select col-span-2 {{ 'sm:col-span-2' if p.deals else 'sm:col-span-4' }}">
+      {% for k, v in expense_categories.items() %}<option value="{{ k }}">{{ v[0] }}</option>{% endfor %}
+    </select>
+    {% if p.deals %}
+    <select name="opportunity_id" aria-label="Deal" class="hg-select col-span-2 sm:col-span-2">
+      <option value="">Any deal</option>
+      {% for d in p.deals %}<option value="{{ d.id }}">{{ d.title }}</option>{% endfor %}
+    </select>
+    {% endif %}
+    <input type="text" name="vendor" maxlength="120" placeholder="Paid to (e.g. DigitalOcean)" aria-label="Paid to" class="hg-input col-span-2 sm:col-span-3" />
+    <select name="recurring" aria-label="Repeats" class="hg-select sm:col-span-2">
+      <option value="">One-time</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option>
+    </select>
+    <button type="submit" class="btn btn-primary sm:col-span-1 justify-center">Add</button>
+  </form>
+</div>
+{% endif %}

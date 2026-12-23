@@ -12,6 +12,7 @@ from app.modules.workspace_ops.repositories.brief_repository import (
     BriefCategoryRepository,
     BriefRepository,
 )
+from app.modules.workspace_ops.services.followup_service import local_tz
 from app.shared.schemas import Page, PageParams
 
 
@@ -109,7 +110,7 @@ class BriefService(BaseService):
             key_points_json=resolved_points,
             next_plan_json=list(next_plan or []),
             metrics_json=resolved_metrics,
-            brief_date=datetime.now(UTC).date(),
+            brief_date=datetime.now(local_tz()).date(),  # IST day, not UTC
             for_user_id=for_user_id,
             created_by_id=created_by_id,
         )

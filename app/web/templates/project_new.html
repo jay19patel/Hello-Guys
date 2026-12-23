@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="min-w-0">
+  <h1 class="cred-hero-title">New Project</h1>
+  <p class="cred-body-copy text-muted mt-2">Only the name is needed. Everything else can be changed later.</p>
+</div>
+<form hx-post="/web/pms/projects" hx-target="#app-main" class="card p-6 max-w-3xl space-y-4">
+  <label class="block text-[12.5px] text-muted">Project name<input type="text" name="name" required maxlength="200" autofocus placeholder="e.g. Website redesign" class="hg-input mt-1" /></label>
+  <label class="block text-[12.5px] text-muted">Customer<select name="customer_id" class="hg-select mt-1"><option value="">No customer (own work)</option>{% for c in customers %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></label>
+  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+    <label class="block text-[12.5px] text-muted">Start<input type="date" name="start_date" class="hg-input mt-1" /></label>
+    <label class="block text-[12.5px] text-muted">Deadline<input type="date" name="due_date" class="hg-input mt-1" /></label>
+    <label class="block text-[12.5px] text-muted">Budget (₹)<input type="text" inputmode="decimal" name="budget" placeholder="0" class="hg-input mt-1" /></label>
+  </div>
+  <label class="block text-[12.5px] text-muted">Milestones, one per line<textarea name="milestones" rows="4" maxlength="4000" placeholder="Design approved&#10;First version ready&#10;Go live" class="hg-textarea mt-1"></textarea></label>
+  <label class="block text-[12.5px] text-muted">Description<textarea name="description" rows="3" maxlength="5000" class="hg-textarea mt-1"></textarea></label>
+  <div class="flex items-center gap-2"><button type="submit" class="btn btn-primary">Create project</button><a href="/projects/dash" hx-boost="true" class="btn btn-ghost">Cancel</a></div>
+</form>
+{% endblock %}

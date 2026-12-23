@@ -1,6 +1,7 @@
 """Repositories for PMS."""
 
 from collections.abc import Sequence
+from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import func, or_, select
@@ -52,12 +53,41 @@ class TaskRepository(SQLAlchemyRepository[Task, int]):
     def __init__(self, session: AsyncSession) -> None:
         super().__init__(session, Task)
 
+    async def health_counts(
+        self, project_ids: list[int], today: date
+    ) -> dict[int, tuple[int, int, int]]:
+        """(total, done, overdue) leaf-task counts per project, in one query."""
+        if not project_ids:
+            return {}
+        stmt = (
+            select(
+                Task.project_id,
+                func.count(Task.id),
+                func.count(Task.id).filter(Task.status == "done"),
+                func.count(Task.id).filter(
+                    Task.status != "done", Task.due_date.is_not(None), Task.due_date < today
+                ),
+            )
+            .where(
+                Task.project_id.in_(project_ids),
+                Task.is_group.is_(False),
+                Task.status != "cancelled",  # dropped work is neither open nor late
+            )
+            .group_by(Task.project_id)
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return {int(r[0]): (int(r[1]), int(r[2]), int(r[3])) for r in rows}
+
     async def list_for_project(self, project_id: int) -> Sequence[Task]:
         stmt = (
             select(Task)
             .where(Task.project_id == project_id)
             .order_by(Task.order.asc(), Task.id.asc())
         )
+        return (await self._session.execute(stmt)).scalars().all()
+
+    async def list_for_projects(self, project_ids: list[int]) -> Sequence[Task]:
+        stmt = select(Task).where(Task.project_id.in_(project_ids))
         return (await self._session.execute(stmt)).scalars().all()
 
     async def check_no_cycle(self, task_id: int, new_parent_id: int) -> bool:
@@ -89,5 +119,13 @@ class MilestoneRepository(SQLAlchemyRepository[Milestone, int]):
             select(Milestone)
             .where(Milestone.project_id == project_id)
             .order_by(Milestone.due_date.asc(), Milestone.id.asc())
+        )
+        return (await self._session.execute(stmt)).scalars().all()
+
+    async def list_for_projects(self, project_ids: list[int]) -> Sequence[Milestone]:
+        stmt = (
+            select(Milestone)
+            .where(Milestone.project_id.in_(project_ids))
+            .order_by(Milestone.due_date.is_(None), Milestone.due_date, Milestone.id)
         )
         return (await self._session.execute(stmt)).scalars().all()

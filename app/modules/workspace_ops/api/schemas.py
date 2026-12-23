@@ -44,7 +44,7 @@ class UnreadCountRead(BaseModel):
 class FollowUpChannelCreate(BaseModel):
     """Create follow-up channel."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     name: str = Field(min_length=1, max_length=80)
     icon: str = Field(default="check", max_length=40)
@@ -67,7 +67,7 @@ class FollowUpChannelRead(BaseModel):
 class FollowUpCreate(BaseModel):
     """Create a follow-up task or reminder."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     title: str = Field(min_length=1, max_length=240)
     note: str = Field(default="", max_length=2000)
@@ -87,7 +87,7 @@ class FollowUpCreate(BaseModel):
 class FollowUpUpdate(BaseModel):
     """Partial edit of a follow-up (only sent fields change)."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     title: str | None = Field(default=None, min_length=1, max_length=240)
     note: str | None = Field(default=None, max_length=2000)
@@ -146,7 +146,7 @@ class FollowUpRead(BaseModel):
 class BriefCreateRequest(BaseModel):
     """Generate or create an operational brief."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     title: str = Field(min_length=1, max_length=240)
     target_type: str = ""
@@ -159,7 +159,7 @@ class BriefCreateRequest(BaseModel):
 class BriefUpdateRequest(BaseModel):
     """Update brief review status, pin, or notes."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     status: Literal["new", "reviewed", "actioned", "archived"] | None = None
     is_pinned: bool | None = None
@@ -254,7 +254,7 @@ class SchedulerTaskRead(BaseModel):
 class TriggerJobRequest(BaseModel):
     """Trigger a background task execution."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     job_name: Literal["ping_worker", "sweep_due_followups", "sync_cms_knowledge"]
 

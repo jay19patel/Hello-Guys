@@ -25,7 +25,7 @@ from app.core.http_client import ExternalHttpClient
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
 from app.core.realtime import RealtimeHub
-from app.core.security import CipherService, HybridArgon2Hasher, PyJWTProvider
+from app.core.security import CipherService, PyJWTProvider
 from app.core.storage import LocalStorageAdapter
 from app.core.unit_of_work import SQLAlchemyUnitOfWork
 from app.modules.auth_identity.api.router import router as auth_router
@@ -43,7 +43,6 @@ from app.modules.channels.services.channel_service import ChannelService
 from app.modules.channels.services.meta_inspector import MetaChannelInspector
 from app.modules.cms.api import router as cms_router
 from app.modules.conversations.router import router as conversations_router
-from app.modules.creative_studio.service_router import router as studio_router
 from app.modules.crm.api import router as crm_router
 from app.modules.google_workspace.api import router as google_router
 from app.modules.hello_guy_ai.api import router as ai_router
@@ -56,7 +55,7 @@ from app.modules.workspace_ops.services.portal_providers import (
     WorkspaceSearchProvider,
 )
 from app.web import web_router
-from app.web.deps import STATIC_DIR, WebLoginRequiredError
+from app.web.deps import STATIC_DIR, PersistRotatedCookiesMiddleware, WebLoginRequiredError
 
 logger = structlog.get_logger(__name__)
 
@@ -124,7 +123,6 @@ async def _default_lifespan(app: FastAPI) -> AsyncIterator[None]:
         algorithm=settings.jwt_algorithm,
         access_ttl_minutes=settings.access_token_expire_minutes,
     )
-    app.state.password_hasher = HybridArgon2Hasher()
     app.state.ports = PortRegistry()
     wire_event_subscribers(app)
 
@@ -160,15 +158,17 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
     """Create and configure the modular FastAPI application instance."""
     resolved_settings = settings or get_settings()
     configure_logging(log_level=resolved_settings.log_level, json_logs=resolved_settings.log_json)
+    is_prod = resolved_settings.app_env == "production"
 
     app = FastAPI(
         title=resolved_settings.app_name,
         version="0.1.0",
         debug=resolved_settings.debug,
         lifespan=_default_lifespan,
-        docs_url="/docs",
-        redoc_url="/redoc",
-        openapi_url=f"{resolved_settings.api_v1_prefix}/openapi.json",
+        # API docs are a recon map; keep them off in production.
+        docs_url=None if is_prod else "/docs",
+        redoc_url=None if is_prod else "/redoc",
+        openapi_url=None if is_prod else f"{resolved_settings.api_v1_prefix}/openapi.json",
     )
     app.state.settings = resolved_settings
 
@@ -182,6 +182,7 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
         allow_headers=["*"],
     )
     app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(PersistRotatedCookiesMiddleware)
 
     register_exception_handlers(app)
 
@@ -208,7 +209,6 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
     v1_router.include_router(webhooks_router)
     v1_router.include_router(channels_router)
     v1_router.include_router(conversations_router)
-    v1_router.include_router(studio_router)
     v1_router.include_router(ai_router)
     app.include_router(v1_router)
 

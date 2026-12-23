@@ -30,6 +30,9 @@ services:
       DATABASE_URL: sqlite+aiosqlite:////app/data/app.db
       REDIS_URL: redis://redis:6379/0
       MEDIA_ROOT: /app/media
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
       CORS_ORIGINS: '["http://localhost:8081","http://127.0.0.1:8081","http://localhost:3000","http://127.0.0.1:3000"]'
       LITELLM_LOCAL_MODEL_COST_MAP: "True"
       # Optional AI / Voice URLs (configure in Settings UI or .env; zero local dependency by default)
@@ -50,9 +53,6 @@ services:
       - ./app:/app/app
       - ./alembic:/app/alembic
       - ./scripts:/app/scripts
-      - ./remotion/src:/app/remotion/src
-      - ./remotion/public:/app/remotion/public
-      - ./remotion/stills.mjs:/app/remotion/stills.mjs
       - ./data:/app/data
       - media_data:/app/media
     depends_on:
@@ -79,6 +79,8 @@ services:
       DATABASE_URL: sqlite+aiosqlite:////app/data/app.db
       REDIS_URL: redis://redis:6379/0
       MEDIA_ROOT: /app/media
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       LITELLM_LOCAL_MODEL_COST_MAP: "True"
       AI_MODE: ${AI_MODE:-auto}
       TTS_PROVIDER: ${TTS_PROVIDER:-edge}
@@ -93,9 +95,6 @@ services:
     volumes:
       - ./app:/app/app
       - ./scripts:/app/scripts
-      - ./remotion/src:/app/remotion/src
-      - ./remotion/public:/app/remotion/public
-      - ./remotion/stills.mjs:/app/remotion/stills.mjs
       - ./data:/app/data
       - media_data:/app/media
     depends_on:

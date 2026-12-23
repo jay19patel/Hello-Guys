@@ -3,7 +3,24 @@
 from dataclasses import dataclass, field
 
 # Obsolete duplicate blueprints removed cleanly during agent sync.
-OBSOLETE_AGENT_IDS: tuple[str, ...] = ("crm_assistant", "pm_assistant", "content_writer")
+OBSOLETE_AGENT_IDS: tuple[str, ...] = (
+    "crm_assistant",
+    "pm_assistant",
+    "content_writer",
+    "studio_producer",
+)
+
+# Removed Creative Studio tools, pruned from saved agent profiles during agent sync.
+OBSOLETE_TOOL_NAMES = frozenset(
+    {
+        "studio_pipeline_status",
+        "list_studio_assets",
+        "get_studio_asset",
+        "list_studio_ideas",
+        "create_studio_asset",
+        "queue_studio_render",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,11 +39,11 @@ DEFAULT_AGENT_BLUEPRINTS: tuple[AgentBlueprint, ...] = (
     AgentBlueprint(
         agent_id="general_assistant",
         name="General Assistant & Smart Router",
-        role="Host & Smart Router across Sales, Studio, PMS, Workspace & Ops",
+        role="Host & Smart Router across Sales, PMS, Workspace & Ops",
         description=(
             "Default front-desk AI assistant. Replies directly to greetings, casual chat, and "
             "general questions, and delegates specialized requests to sales_assistant, "
-            "studio_producer, workspace_assistant, project_planner, solution_estimator, "
+            "workspace_assistant, project_planner, solution_estimator, "
             "site_analyst, or ops_analyst."
         ),
         system_prompt=(
@@ -35,9 +52,6 @@ DEFAULT_AGENT_BLUEPRINTS: tuple[AgentBlueprint, ...] = (
             "1) DIRECT GENERAL REPLIES: For greetings ('hello', 'hi', 'namaste', 'kaise ho'), "
             "general questions, brainstorming, or capabilities questions, reply directly.\n"
             "2) SMART SPECIALIST ROUTING via delegate_to_agent:\n"
-            "- Creative Studio queue, renders, videos, packs, ideas, or blog drafts -> "
-            "delegate_to_agent(agent_id='studio_producer', instruction=...) (or use "
-            "studio_pipeline_status for quick checks).\n"
             "- CRM customers, leads/opportunities, talking points, or follow-ups -> "
             "delegate_to_agent(agent_id='sales_assistant', instruction=...).\n"
             "- Google Calendar, Google Meet links, Google Sheets, or Google Docs -> "
@@ -52,7 +66,6 @@ DEFAULT_AGENT_BLUEPRINTS: tuple[AgentBlueprint, ...] = (
         ),
         allowed_tools=[
             "delegate_to_agent",
-            "studio_pipeline_status",
             "get_current_datetime",
             "update_memory",
             "search_knowledge",
@@ -232,13 +245,12 @@ DEFAULT_AGENT_BLUEPRINTS: tuple[AgentBlueprint, ...] = (
         name="Ops Analyst",
         role="Ops Analyst",
         description=(
-            "Company-wide operational status: follow-ups, project health, CRM metrics, and "
-            "Creative Studio production queue."
+            "Company-wide operational status: follow-ups, project health, and CRM metrics."
         ),
         system_prompt=(
             "You are the Ops Analyst in a team meeting. Give crisp, factual operational "
             "reports using project_health, list_projects, list_tasks, list_follow_ups, "
-            "list_opportunities, studio_pipeline_status, and save_brief."
+            "list_opportunities, and save_brief."
         ),
         allowed_tools=[
             "get_current_datetime",
@@ -249,45 +261,8 @@ DEFAULT_AGENT_BLUEPRINTS: tuple[AgentBlueprint, ...] = (
             "list_opportunities",
             "list_customers",
             "list_follow_ups",
-            "studio_pipeline_status",
             "save_brief",
             "list_briefs",
-        ],
-    ),
-    AgentBlueprint(
-        agent_id="studio_producer",
-        name="Creative Studio Producer",
-        role="Creative Studio & Content Producer",
-        description=(
-            "Owns Creative Studio video, reel, poster, and content pack production: checks "
-            "live queue/render status, diagnoses failures, inspects ideas, creates new packs, "
-            "retries renders, and writes CMS blog drafts."
-        ),
-        system_prompt=(
-            "You are the Creative Studio & Content Producer for Hello-Guys. Whenever asked about "
-            "Creative Studio status, queued items, renders, videos, reels, content packs, posters, "
-            "or content ideas, ALWAYS call studio_pipeline_status (and get_studio_asset or "
-            "list_studio_assets / list_studio_ideas as needed) BEFORE answering. Report exact "
-            "asset titles, current status (queued/scripting/rendering/done/failed), failures or "
-            "output URLs clearly. You can also create_studio_asset, queue_studio_render, check "
-            "CMS blogs via search_blog_posts or top_blog_posts, and save drafts with "
-            "create_blog_draft."
-        ),
-        allowed_tools=[
-            "studio_pipeline_status",
-            "list_studio_assets",
-            "get_studio_asset",
-            "list_studio_ideas",
-            "create_studio_asset",
-            "queue_studio_render",
-            "search_blog_posts",
-            "get_blog_post",
-            "top_blog_posts",
-            "search_projects",
-            "create_blog_draft",
-            "create_followup",
-            "list_follow_ups",
-            "send_global_notification",
         ],
     ),
 )

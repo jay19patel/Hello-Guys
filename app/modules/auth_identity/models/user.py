@@ -20,7 +20,14 @@ class User(TimestampMixin, Base):
     username: Mapped[str] = mapped_column(String(150), unique=True, nullable=False, index=True)
     email: Mapped[str] = mapped_column(String(254), default="", nullable=False, index=True)
     full_name: Mapped[str] = mapped_column(String(200), default="", nullable=False)
-    hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Google's permanent account id; empty until the invited person signs in the first time.
+    google_sub: Mapped[str | None] = mapped_column(
+        String(64), unique=True, nullable=True, index=True
+    )
+    avatar_url: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    phone: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    job_title: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    about: Mapped[str] = mapped_column(String(500), default="", nullable=False)
     role: Mapped[str] = mapped_column(String(32), default=UserRole.AGENT.value, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_system_bot: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

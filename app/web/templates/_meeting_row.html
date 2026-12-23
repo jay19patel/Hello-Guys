@@ -1,0 +1,24 @@
+{# One AgendaItem `m`; `ctx` names the page it is on, so that is not repeated. #}{% set ctx = ctx|default('') %}
+<div class="cred-list-row">
+  <div class="w-[92px] shrink-0 text-[12.5px] tabular-nums text-ink">
+    <div class="font-semibold">{{ m.start_at|dt('%a %d %b') }}</div>
+    <div class="text-muted">{% if m.all_day %}All day{% else %}{{ m.start_at|dt('%H:%M') }}–{{ m.end_at|dt('%H:%M') }}{% endif %}</div>
+  </div>
+  <div class="min-w-0 flex-1">
+    <div class="text-[14px] font-semibold text-ink truncate cred-proper {% if m.status == 'cancelled' %}line-through opacity-60{% endif %}">{% if m.meeting_id %}<a href="/google/meetings/{{ m.meeting_id }}" hx-boost="true" class="hover:underline">{{ m.title }}</a>{% elif m.event_url %}<a href="{{ m.event_url }}" target="_blank" rel="noopener" class="hover:underline">{{ m.title }}</a>{% else %}{{ m.title }}{% endif %}</div>
+    <div class="text-[12px] text-muted truncate cred-proper">
+      {% if not m.meeting_id %}<i class="fa-solid fa-lock text-[10px]" aria-hidden="true"></i> Only you can see this
+      {%- else %}{% set ns = namespace(sep='') %}
+      {%- if m.customer_id and ctx not in ('customer', 'deal') %}<a href="/sales/customers/{{ m.customer_id }}" hx-boost="true" class="text-[color:var(--text-hero)] hover:underline">{{ m.customer_name }}</a>{% set ns.sep = ' · ' %}{% endif %}
+      {%- if m.task_id and ctx != 'task' %}{{ ns.sep }}<a href="/projects/tasks/{{ m.task_id }}" hx-boost="true" class="hover:underline">Task: {{ m.task_title }}</a>{% set ns.sep = ' · ' %}
+      {%- elif m.project_id and ctx not in ('project', 'task') %}{{ ns.sep }}<a href="/projects/{{ m.project_id }}/meetings" hx-boost="true" class="hover:underline">{{ m.project_name }}</a>{% set ns.sep = ' · ' %}{% endif %}
+      {%- if not ns.sep %}{{ 'Whole project' if ctx == 'project' else 'Team meeting' if not ctx else '' }}{% endif %}
+      {%- if m.recordings %} · <i class="fa-solid fa-microphone text-[10px]" aria-hidden="true"></i> Recording{% endif %}{% if m.has_transcript %} · Transcript{% endif %}{% endif %}{% if m.location %} · {{ m.location }}{% endif %}{% if m.status == 'cancelled' %} · Cancelled{% endif %}
+    </div>
+    {% if m.sync_error %}<div class="text-[12px] text-bad truncate">Not on Google Calendar: {{ m.sync_error }}</div>{% endif %}
+  </div>
+  {% if m.meeting_id and not m.on_google and m.status == 'scheduled' and session.is_staff %}
+  <button type="button" hx-post="/web/crm/meetings/{{ m.meeting_id }}/google" class="btn btn-ghost btn-sm shrink-0">Add to Google</button>
+  {% endif %}
+  {% if m.meet_url and m.status == 'scheduled' %}<a href="{{ m.meet_url }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm shrink-0">Join</a>{% endif %}
+</div>

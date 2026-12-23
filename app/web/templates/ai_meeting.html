@@ -36,8 +36,8 @@
         <i class="fa-solid" :class="voiceEnabled ? 'fa-volume-high text-[color:var(--accent)]' : 'fa-volume-xmark'"></i>
         <span x-text="voiceEnabled ? 'Voice Reply: ON' : 'Voice Reply: OFF'"></span>
       </button>
-      <a href="/agents" hx-boost="true" class="btn btn-ghost btn-sm h-10 px-3.5"><i class="fa-solid fa-robot"></i> Agents</a>
-      <a href="/ai/analytics" hx-boost="true" class="btn btn-ghost btn-sm h-10 px-3.5"><i class="fa-solid fa-chart-line"></i> Telemetry</a>
+      <a href="/ai/agents" hx-boost="true" class="btn btn-ghost btn-sm h-10 px-3.5"><i class="fa-solid fa-robot"></i> Agents</a>
+      <a href="/ai/dash" hx-boost="true" class="btn btn-ghost btn-sm h-10 px-3.5"><i class="fa-solid fa-chart-line"></i> Telemetry</a>
     </div>
   </div>
 
@@ -73,7 +73,7 @@
         <div class="flex-1 space-y-2 overflow-y-auto pr-1 mt-3">
           {% for t in threads %}
           <div class="group relative rounded-2xl transition-colors min-w-0 {% if active_thread and active_thread.id == t.id %}bg-subtle ring-1 ring-[color:var(--accent)]{% else %}card-raised hover:bg-subtle{% endif %}">
-            <a href="/ai/meeting?thread_id={{ t.id }}" hx-boost="true" class="block px-3.5 py-2.5 pr-9 min-w-0">
+            <a href="/ai/chat?thread_id={{ t.id }}" hx-boost="true" class="block px-3.5 py-2.5 pr-9 min-w-0">
               <div class="text-[13px] font-semibold text-ink truncate cred-proper">{{ t.display_title }}</div>
               <div class="text-[12px] text-muted line-clamp-1 mt-0.5 leading-snug cred-proper">{{ t.last_preview }}</div>
               <div class="flex items-center justify-between gap-2 mt-2 text-[11px] text-muted">
