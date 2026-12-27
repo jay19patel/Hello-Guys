@@ -18,9 +18,13 @@ from app.core.http_client import ExternalHttpClient
 from app.core.realtime import RealtimeHub
 from app.core.security import CipherService
 from app.core.unit_of_work import SQLAlchemyUnitOfWork
+from app.modules.channels.dependencies import ChannelServiceDep, get_channel_service
+from app.modules.channels.services.channel_service import ChannelService
 from app.modules.crm.dependencies import (
+    BillingServiceDep,
     CustomerServiceDep,
     OpportunityServiceDep,
+    get_billing_service,
 )
 from app.modules.crm.dependencies import (
     MeetingServiceDep as CrmMeetingServiceDep,
@@ -34,10 +38,12 @@ from app.modules.crm.repositories.crm_repository import (
     OpportunityRepository,
     ServiceRepository,
 )
+from app.modules.crm.services.billing_analytics_service import BillingService
 from app.modules.crm.services.customer_service import CustomerService
 from app.modules.crm.services.meeting_service import MeetingService as CrmMeetingService
 from app.modules.crm.services.opportunity_service import OpportunityService
 from app.modules.google_workspace.dependencies import (
+    GmailDep,
     GoogleCalendarDep,
     GoogleDriveDep,
     GoogleSheetsDep,
@@ -48,6 +54,7 @@ from app.modules.google_workspace.repositories.google_repository import (
 )
 from app.modules.google_workspace.services.calendar_service import GoogleCalendarService
 from app.modules.google_workspace.services.drive_service import GoogleDriveService
+from app.modules.google_workspace.services.gmail_service import GmailService
 from app.modules.google_workspace.services.oauth_service import GoogleOAuthService
 from app.modules.google_workspace.services.sheets_service import GoogleSheetsService
 from app.modules.hello_guy_ai.engine.domain_tools import build_default_tool_registry
@@ -113,6 +120,9 @@ def build_chat_service_core(
     sheets: GoogleSheetsService,
     drive: GoogleDriveService,
     pms: ProjectService,
+    billing: BillingService,
+    channels: ChannelService,
+    gmail: GmailService,
 ) -> ChatService:
     """Build ChatService with complete tool registry and delegation support."""
     # Mutable holder enables recursive multi-agent delegation cleanly through the same runner.
@@ -134,6 +144,14 @@ def build_chat_service_core(
         sheets=sheets,
         drive=drive,
         pms=pms,
+        billing=billing,
+        channels=channels,
+        gmail=gmail,
+        notifier=NotificationService(
+            uow=uow, repo=NotificationRepository(uow.session), realtime=realtime
+        ),
+        cache=cache,
+        session=uow.session,
         knowledge_repo=KnowledgeRepository(uow.session),
         memory_repo=AgentMemoryRepository(uow.session),
         delegate_fn=_delegate_handler,
@@ -194,6 +212,7 @@ async def build_call_services(
     drive = GoogleDriveService(
         uow=uow, files=GoogleFileRepository(uow.session), oauth=google_oauth, http=http
     )
+    gmail = GmailService(oauth=google_oauth, http=http)
     customers = CustomerService(
         uow=uow,
         customers=CustomerRepository(uow.session),
@@ -245,6 +264,9 @@ async def build_call_services(
         sheets=sheets,
         drive=drive,
         pms=pms,
+        billing=get_billing_service(uow),
+        channels=get_channel_service(uow, http, cipher, realtime),
+        gmail=gmail,
     )
     ai_configs = AIConfigRepository(uow.session)
     cfg = await ai_configs.get_singleton()
@@ -284,6 +306,9 @@ def get_chat_service(
     sheets: GoogleSheetsDep,
     drive: GoogleDriveDep,
     pms: ProjectServiceDep,
+    billing: BillingServiceDep,
+    channels: ChannelServiceDep,
+    gmail: GmailDep,
 ) -> ChatService:
     return build_chat_service_core(
         uow=uow,
@@ -299,6 +324,9 @@ def get_chat_service(
         sheets=sheets,
         drive=drive,
         pms=pms,
+        billing=billing,
+        channels=channels,
+        gmail=gmail,
     )
 
 

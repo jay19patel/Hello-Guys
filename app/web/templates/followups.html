@@ -20,7 +20,7 @@
           <input type="datetime-local" name="due_at" class="hg-input mt-1" />
         </label>
         <div class="grid grid-cols-2 gap-2">
-          <select name="priority" class="hg-select">
+          <select aria-label="Priority" name="priority" class="hg-select">
             <option value="normal">Normal</option>
             <option value="high">High</option>
             <option value="urgent">Urgent</option>
@@ -86,13 +86,13 @@
       <i class="fa-solid fa-magnifying-glass text-muted text-[12px] absolute left-3.5 top-1/2 -translate-y-1/2"></i>
       <input type="search" name="q" value="{{ q or '' }}" placeholder="Search follow-ups…" class="hg-input pl-10 cred-proper" />
     </div>
-    <select name="status" class="hg-select w-auto min-w-[130px]">
+    <select aria-label="Filter by status" name="status" class="hg-select w-auto min-w-[130px]">
       <option value="pending" {% if status_filter == 'pending' %}selected{% endif %}>Pending</option>
       <option value="done" {% if status_filter == 'done' %}selected{% endif %}>Done</option>
       <option value="cancelled" {% if status_filter == 'cancelled' %}selected{% endif %}>Cancelled</option>
       <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All Statuses</option>
     </select>
-    <select name="priority" class="hg-select w-auto min-w-[130px]">
+    <select aria-label="Filter by priority" name="priority" class="hg-select w-auto min-w-[130px]">
       <option value="" {% if not priority_filter %}selected{% endif %}>All Priorities</option>
       <option value="urgent" {% if priority_filter == 'urgent' %}selected{% endif %}>Urgent</option>
       <option value="high" {% if priority_filter == 'high' %}selected{% endif %}>High</option>

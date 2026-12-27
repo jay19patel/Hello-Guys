@@ -59,9 +59,12 @@ class RefreshTokenRepository(SQLAlchemyRepository[RefreshToken, int]):
         return res.scalar_one_or_none()
 
     async def revoke_all_for_user(self, user_id: int) -> None:
+        now = datetime.now(UTC)
         stmt = (
             update(RefreshToken)
-            .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
-            .values(revoked_at=datetime.now(UTC))
+            .where(RefreshToken.user_id == user_id, RefreshToken.expires_at > now)
+            # Expire, not just revoke: just-rotated tokens must lose their reuse grace too.
+            .values(revoked_at=func.coalesce(RefreshToken.revoked_at, now), expires_at=now)
+            .execution_options(synchronize_session=False)
         )
         await self._session.execute(stmt)

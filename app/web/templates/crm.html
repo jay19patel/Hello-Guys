@@ -116,7 +116,7 @@
       <i class="fa-solid fa-magnifying-glass text-muted text-[12px] absolute left-3.5 top-1/2 -translate-y-1/2"></i>
       <input type="search" name="q" value="{{ q or '' }}" placeholder="Search customers, company, tags…" class="hg-input pl-10 cred-proper" />
     </div>
-    <select name="stage" class="hg-select w-auto min-w-[140px]">
+    <select aria-label="Filter by stage" name="stage" class="hg-select w-auto min-w-[140px]">
       <option value="" {% if not stage %}selected{% endif %}>All customers</option>
       {% for st, lbl in [('lead','New lead'), ('prospect','Talking'), ('customer','Paying customer'), ('vip','VIP'), ('churned','Lost / inactive')] %}
       <option value="{{ st }}" {% if stage == st %}selected{% endif %}>{{ lbl }}</option>
@@ -138,7 +138,7 @@
         <input type="tel" name="phone" placeholder="Phone / WhatsApp" class="hg-input col-span-1" />
         <input type="text" name="industry" placeholder="Industry (e.g. SaaS)" class="hg-input col-span-1 cred-proper" />
         <input type="text" name="country" placeholder="Country" class="hg-input col-span-1 cred-proper" />
-        <select name="lifecycle_stage" class="hg-select col-span-1">
+        <select aria-label="Stage" name="lifecycle_stage" class="hg-select col-span-1">
           <option value="lead">New lead</option>
           <option value="prospect">Talking</option>
           <option value="customer">Paying customer</option>
@@ -171,7 +171,7 @@
       </div>
 
       <form hx-post="/web/crm/customers/{{ c.id }}/update" hx-target="#app-main" class="flex items-center gap-2 shrink-0">
-        <select name="lifecycle_stage" class="hg-select w-32 text-[12.5px]">
+        <select aria-label="Customer stage" name="lifecycle_stage" class="hg-select w-40 text-[12.5px]">
           {% for st in ['lead', 'prospect', 'customer', 'vip', 'churned'] %}
           <option value="{{ st }}" {% if c.lifecycle_stage == st %}selected{% endif %}>{{ {'lead':'New lead','prospect':'Talking','customer':'Paying customer','vip':'VIP','churned':'Lost / inactive'}[st] }}</option>
           {% endfor %}
@@ -227,7 +227,7 @@
           </div>
         </div>
         <form hx-post="/web/crm/opportunities/{{ opp.id }}/status" hx-target="#app-main" class="flex items-center gap-2 shrink-0">
-          <select name="status" class="hg-select w-32 text-[12.5px]">
+          <select aria-label="Deal status" name="status" class="hg-select w-32 text-[12.5px]">
             {% for s in ['new', 'contacted', 'qualified', 'proposal', 'won', 'lost'] %}
             <option value="{{ s }}" {% if opp.status == s %}selected{% endif %}>{{ s|deal_stage }}</option>
             {% endfor %}
@@ -251,7 +251,7 @@
     </div>
     {% if opportunities %}
     <form hx-post="/web/crm/payments" hx-target="#app-main" class="space-y-3">
-      <select name="opportunity_id" required class="hg-select">
+      <select aria-label="Deal" name="opportunity_id" required class="hg-select">
         {% for opp in opportunities %}
         <option value="{{ opp.id }}">{{ opp.title }}</option>
         {% endfor %}

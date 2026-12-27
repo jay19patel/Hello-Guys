@@ -14,6 +14,8 @@ class ToolContext:
     run_id: str
     timezone: str = "Asia/Kolkata"
     delegation_depth: int = 0
+    # The person's own conversation; delegated sub-runs keep pointing at it.
+    root_thread_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)

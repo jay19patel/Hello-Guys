@@ -663,7 +663,7 @@ async def test_ai_meeting_page_enriches_conversations_and_hides_tool_rows(
     page = await client.get(f"/ai/chat?thread_id={visible_id}")
     assert page.status_code == 200
     html = page.text
-    assert "Meeting Participants (7)" in html
+    assert "Meeting Participants (8)" in html
     assert "Conversations (1)" in html
     assert "Studio pack status batao" in html
     assert "Aapka Creative Studio Pack ready hai." in html

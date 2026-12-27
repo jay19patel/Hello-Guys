@@ -9,6 +9,7 @@ from app.core.permissions import AuthenticatedPrincipal, UserRole
 from app.core.unit_of_work import SQLAlchemyUnitOfWork
 from app.modules.hello_guy_ai.engine.agent_registry import (
     DEFAULT_AGENT_BLUEPRINTS,
+    LEGACY_PROMPT_SNIPPETS,
     OBSOLETE_AGENT_IDS,
     OBSOLETE_TOOL_NAMES,
 )
@@ -81,12 +82,20 @@ class ChatService(BaseService):
                 if missing or current != saved:
                     existing.allowed_tools_json = [*current, *missing]
                     changed = True
-                if "crm_assistant" in existing.system_prompt or (
-                    bp.agent_id == "sales_assistant"
-                    and "create_customer" not in existing.system_prompt
-                ) or any(
-                    stale in existing.system_prompt
-                    for stale in ("studio_producer", "studio_pipeline_status")
+                if (
+                    "crm_assistant" in existing.system_prompt
+                    or (
+                        bp.agent_id == "sales_assistant"
+                        and "create_customer" not in existing.system_prompt
+                    )
+                    or any(
+                        stale in existing.system_prompt
+                        for stale in (
+                            "studio_producer",
+                            "studio_pipeline_status",
+                            *LEGACY_PROMPT_SNIPPETS,
+                        )
+                    )
                 ):
                     existing.role = bp.role
                     existing.description = bp.description
@@ -251,6 +260,7 @@ class ChatService(BaseService):
             run=sub_run,
             thread=sub_thread,
             delegation_depth=parent_ctx.delegation_depth + 1,
+            root_thread_id=parent_ctx.root_thread_id or parent_ctx.thread_id,
         )
         if done_run.status != "succeeded":
             return (

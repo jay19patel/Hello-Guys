@@ -183,25 +183,25 @@
       <form hx-post="/web/channels/accounts/{{ account.id }}/edit" hx-target="#app-main" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         <div>
           <label class="cred-meta block mb-1">Display Name *</label>
-          <input type="text" name="name" value="{{ account.name }}" required class="hg-input" />
+          <input aria-label="Display Name" type="text" name="name" value="{{ account.name }}" required class="hg-input" />
         </div>
         <div>
           <label class="cred-meta block mb-1">
             {% if account.platform == 'whatsapp' %}Phone Number ID *{% elif account.platform == 'instagram' %}Instagram Business Account ID *{% elif account.platform in ('facebook', 'messenger') %}Facebook Page ID *{% else %}Bot ID / Slug *{% endif %}
           </label>
-          <input type="text" name="external_account_id" value="{{ account.external_account_id }}" required class="hg-input font-mono" />
+          <input aria-label="{% if account.platform == 'whatsapp' %}Phone Number ID *{% elif account.platform == 'instagram' %}Instagram Business Account ID *{% elif account.platform in ('facebook', 'messenger') %}Facebook Page ID *{% else %}Bot ID / Slug *{% endif %}" type="text" name="external_account_id" value="{{ account.external_account_id }}" required class="hg-input font-mono" />
         </div>
         <div class="sm:col-span-2">
           <label class="cred-meta block mb-1">New Access / Bot Token</label>
-          <input type="password" name="access_token" placeholder="Leave blank to keep existing encrypted token" class="hg-input" />
+          <input aria-label="New Access / Bot Token" type="password" name="access_token" placeholder="Leave blank to keep existing encrypted token" class="hg-input" />
         </div>
         <div>
           <label class="cred-meta block mb-1">Custom Verify Token</label>
-          <input type="text" name="verify_token" value="{{ account.verify_token }}" placeholder="Optional account verify token" class="hg-input" />
+          <input aria-label="Custom Verify Token" type="text" name="verify_token" value="{{ account.verify_token }}" placeholder="Optional account verify token" class="hg-input" />
         </div>
         <div>
           <label class="cred-meta block mb-1">Webhook Secret (optional)</label>
-          <input type="password" name="webhook_secret" placeholder="Leave blank to keep current" class="hg-input" />
+          <input aria-label="Webhook Secret (optional)" type="password" name="webhook_secret" placeholder="Leave blank to keep current" class="hg-input" />
         </div>
         <div class="sm:col-span-2 flex items-center justify-between gap-3 pt-2 border-t border-line flex-wrap">
           <label class="inline-flex items-center gap-2 text-[13px] font-medium cursor-pointer">
@@ -369,15 +369,15 @@
         </div>
         <div class="sm:col-span-2">
           <label class="cred-meta block mb-1">Private DM Message *</label>
-          <textarea name="reply_text" rows="3" required placeholder="Hey! Here is the link we promised..." class="hg-textarea">{{ default_rule.reply_text if default_rule else '' }}</textarea>
+          <textarea aria-label="Private DM Message" name="reply_text" rows="3" required placeholder="Hey! Here is the link we promised..." class="hg-textarea">{{ default_rule.reply_text if default_rule else '' }}</textarea>
         </div>
         <div>
           <label class="cred-meta block mb-1">Trigger Keywords (optional)</label>
-          <input type="text" name="keywords" value="{{ default_rule.keywords_json|join(', ') if default_rule else '' }}" placeholder="price, link, details (blank = any)" class="hg-input" />
+          <input aria-label="Trigger Keywords (optional)" type="text" name="keywords" value="{{ default_rule.keywords_json|join(', ') if default_rule else '' }}" placeholder="price, link, details (blank = any)" class="hg-input" />
         </div>
         <div>
           <label class="cred-meta block mb-1">Public Comment Reply (optional)</label>
-          <input type="text" name="public_reply" value="{{ default_rule.public_reply if default_rule else '' }}" placeholder="Check your DM!" class="hg-input" />
+          <input aria-label="Public Comment Reply (optional)" type="text" name="public_reply" value="{{ default_rule.public_reply if default_rule else '' }}" placeholder="Check your DM!" class="hg-input" />
         </div>
         {% if session.is_staff %}
         <div class="sm:col-span-2 flex justify-end pt-1">

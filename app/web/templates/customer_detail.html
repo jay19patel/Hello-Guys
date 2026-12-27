@@ -76,7 +76,7 @@
         <input type="hidden" name="customer_id" value="{{ c.id }}" />
         <input type="hidden" name="customer_name" value="{{ c.name }}" />
         <input type="text" name="title" required placeholder="New deal: what are you selling? *" class="hg-input sm:col-span-5" />
-        <select name="service_id" class="hg-select sm:col-span-3">
+        <select aria-label="Service" name="service_id" class="hg-select sm:col-span-3">
           <option value="">Service (optional)</option>
           {% for s in services %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
         </select>

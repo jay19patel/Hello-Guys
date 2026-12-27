@@ -1,7 +1,9 @@
 """Integration tests for FastAPI Jinja2 SSR + HTMX dashboard UI and cookie auth."""
 
 import httpx
-from tests.helpers import web_login
+from app.core.unit_of_work import SQLAlchemyUnitOfWork
+from app.modules.workspace_ops.models.audit_job import JobRunLog
+from tests.helpers import app_of, web_login
 
 
 async def test_unauthenticated_redirects_and_static_assets(client: httpx.AsyncClient) -> None:
@@ -136,3 +138,14 @@ async def test_ssr_login_bootstrap_all_pages_and_htmx_mutations(
     out = await client.post("/logout", follow_redirects=False)
     assert out.status_code == 303
     assert out.headers["location"] == "/login"
+
+
+async def test_jobs_page_renders_logged_jobs(client: httpx.AsyncClient) -> None:
+    await web_login(client, "jobsadmin")
+    async with SQLAlchemyUnitOfWork(app_of(client).state.session_factory) as uow:
+        uow.session.add(JobRunLog(job_name="sweep_due_followups", status="success"))
+        await uow.commit()
+
+    page = await client.get("/settings/jobs")
+    assert page.status_code == 200
+    assert "sweep_due_followups" in page.text

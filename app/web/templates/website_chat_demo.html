@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="min-w-0">
+  <div class="cred-meta">Chats · website demo</div>
+  <h1 class="cred-hero-title">Try the website chat</h1>
+  <p class="cred-caption mt-1 max-w-2xl">Chat here like a visitor on your website. Replies come from the same website bot and the same knowledge, and every demo chat shows up in the Inbox as “Demo · …”.</p>
+</div>
+
+<div class="card p-4 flex flex-wrap items-center gap-2 text-[13px]">
+  <span class="cred-chip {{ 'cred-chip--success' if bot.ai_enabled else 'cred-chip--danger' }}">AI {{ 'on' if bot.ai_enabled else 'off' }}</span>
+  <span class="cred-chip {{ 'cred-chip--success' if bot.ai_replies else 'cred-chip--warn' }}">Website AI replies {{ 'on' if bot.ai_replies else 'off' }}</span>
+  <span class="cred-chip cred-chip--neutral">Model: {{ bot.model or 'none set' }}</span>
+  <a href="/website/faqs" hx-boost="true" class="cred-chip cred-chip--neutral hover:underline">Knowledge: {{ bot.knowledge_docs }} documents</a>
+  {% if not bot.ai_enabled %}
+  <span class="text-muted">The bot will not answer: messages go to the team Inbox.{% if session.is_admin %} <a href="/settings/ai" hx-boost="true" class="underline text-ink">Turn AI on</a>{% endif %}</span>
+  {% elif not bot.model %}
+  <span class="text-muted">No chat model is set, so replies will fail.{% if session.is_admin %} <a href="/settings/ai" hx-boost="true" class="underline text-ink">Add one</a>{% endif %}</span>
+  {% elif not bot.knowledge_docs %}
+  <span class="text-muted">The bot knows nothing about your business yet. Add Solutions and FAQs under Website.</span>
+  {% endif %}
+</div>
+
+<div x-data='websiteChatDemo({{ demo|tojson }})' class="grid gap-[18px] lg:grid-cols-[minmax(0,1fr)_400px] items-start">
+  <section class="card overflow-hidden flex flex-col min-w-0" aria-label="Website chat as a visitor">
+    <header class="px-5 py-4 flex items-center gap-3" style="border-bottom: 1px solid var(--border-dark);">
+      <span class="cred-row-icon"><i class="fa-regular fa-comments" aria-hidden="true"></i></span>
+      <div class="min-w-0 flex-1">
+        <div class="text-[14px] font-semibold text-ink truncate">{{ brand }}</div>
+        <div class="cred-caption truncate">You are <span class="text-ink font-medium" x-text="visitor"></span></div>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm shrink-0" @click="newVisitor()" :disabled="busy">
+        <i class="fa-solid fa-rotate-right text-[11px]" aria-hidden="true"></i> New visitor
+      </button>
+    </header>
+
+    <div x-ref="log" class="h-[440px] overflow-y-auto px-5 py-4 flex flex-col gap-3" aria-live="polite">
+      <template x-if="!messages.length">
+        <div class="m-auto text-center max-w-sm py-6">
+          <div class="ai-orb" aria-hidden="true"></div>
+          <p class="text-[14px] font-semibold text-ink">Ask what a real visitor would ask</p>
+          <p class="cred-caption mt-1">Pick a sample question below or type your own. English and Hinglish both work.</p>
+        </div>
+      </template>
+      <template x-for="m in messages" :key="m.key">
+        <div class="flex flex-col gap-1 max-w-[85%]"
+          :class="m.role === 'user' ? 'self-end items-end' : m.role === 'system' ? 'self-center items-center max-w-full' : 'self-start items-start'">
+          <div x-show="m.role !== 'system'" class="bubble cred-enter whitespace-pre-line"
+            :class="m.role === 'user' ? 'bubble-user' : 'bubble-assistant'" x-text="m.content"></div>
+          <div x-show="m.role === 'system'" class="cred-chip cred-chip--neutral whitespace-normal h-auto py-1.5 text-center" x-text="m.content"></div>
+          <span x-show="m.meta" class="text-[11px] text-muted" x-text="m.meta"></span>
+        </div>
+      </template>
+      <div x-show="busy" x-cloak class="self-start bubble bubble-assistant text-muted flex items-center gap-2">
+        <span class="inline-block w-3.5 h-3.5 rounded-full border-2 border-current border-r-transparent animate-spin" aria-hidden="true"></span>
+        <span>Bot is typing… local models can take up to a minute</span>
+      </div>
+    </div>
+
+    <div class="px-4 pt-3 flex gap-2 overflow-x-auto no-scrollbar" x-show="!busy">
+      <template x-for="q in questions" :key="q">
+        <button type="button" class="btn btn-ghost btn-sm shrink-0 font-medium" @click="ask(q)" x-text="q"></button>
+      </template>
+    </div>
+
+    <form @submit.prevent="send()" class="p-4 flex gap-2">
+      <input x-model="draft" type="text" aria-label="Message" maxlength="4000" autocomplete="off"
+        placeholder="Type a message as the visitor…" class="hg-input flex-1 min-w-0" :disabled="busy" />
+      <button type="submit" class="btn btn-primary shrink-0" :disabled="busy || !draft.trim()">
+        <i class="fa-solid fa-paper-plane text-[12px]" aria-hidden="true"></i><span class="hidden sm:inline">Send</span>
+      </button>
+    </form>
+    <div class="px-4 pb-4 -mt-1 flex items-center justify-between gap-2 text-[12.5px]" x-show="threadId" x-cloak>
+      <button type="button" class="text-muted hover:text-ink underline" @click="handoff()" x-show="!humanMode" :disabled="busy">Talk to a person instead</button>
+      <span class="text-muted" x-show="humanMode">Waiting for the team. Reply from the Inbox to see it here.</span>
+      <a :href="inboxUrl()" hx-boost="true" class="text-[color:var(--text-hero)] font-semibold hover:underline shrink-0">Open in Inbox →</a>
+    </div>
+  </section>
+
+  <aside class="card p-5 flex flex-col gap-3 min-w-0" aria-label="Behind the scenes">
+    <div>
+      <div class="cred-meta">Behind the scenes</div>
+      <h2 class="cred-card-title text-ink">What the bot did</h2>
+    </div>
+    <p class="cred-caption" x-show="!turns.length">After each message you will see how the reply was made: time taken, tokens, the knowledge searches and other tools the bot used, and why it did not reply if it did not.</p>
+    <template x-for="t in turns" :key="t.key">
+      <div class="card-raised p-3.5 flex flex-col gap-2 cred-enter min-w-0">
+        <div class="text-[13px] font-semibold text-ink line-clamp-2" x-text="'“' + t.question + '”'"></div>
+        <div class="flex flex-wrap gap-1.5">
+          <span class="cred-chip" :class="t.mode === 'ai' ? (t.reply ? 'cred-chip--success' : 'cred-chip--danger') : 'cred-chip--warn'"
+            x-text="t.mode === 'ai' ? (t.reply ? 'Bot replied' : 'Bot failed') : 'Sent to team'"></span>
+          <span class="cred-chip cred-chip--neutral" x-text="t.debug.seconds + 's'"></span>
+          <span class="cred-chip cred-chip--neutral" x-show="t.debug.tokens" x-text="t.debug.tokens + ' tokens'"></span>
+        </div>
+        <p class="text-[12.5px] text-muted" x-show="t.reason" x-text="reasonText(t.reason)"></p>
+        <p class="text-[12.5px]" style="color: var(--danger-ink);" x-show="t.debug.error" x-text="t.debug.error"></p>
+        <p class="text-[12.5px] text-muted" x-show="t.mode === 'ai' && !t.debug.steps.length">Answered without calling any tool (no knowledge search).</p>
+        <template x-for="(s, i) in t.debug.steps" :key="i">
+          <details class="text-[12.5px] min-w-0">
+            <summary class="cursor-pointer text-ink"><span class="font-mono font-semibold" x-text="s.tool"></span> <span class="text-muted" x-text="shortArgs(s.args)"></span></summary>
+            <pre class="mt-1.5 p-2.5 rounded-[10px] bg-subtle text-[11.5px] text-muted whitespace-pre-wrap break-words max-h-48 overflow-y-auto" x-text="s.result || '(no result)'"></pre>
+          </details>
+        </template>
+      </div>
+    </template>
+  </aside>
+</div>
+{% endblock %}

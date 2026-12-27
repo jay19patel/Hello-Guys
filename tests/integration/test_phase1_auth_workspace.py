@@ -1,6 +1,10 @@
 """Integration tests for Phase 1: auth_identity & workspace_ops."""
 
+from datetime import timedelta
+
 import httpx
+import pytest
+from app.modules.auth_identity.services import auth_service
 from tests.helpers import auth_headers, web_login
 
 
@@ -8,7 +12,9 @@ async def _bootstrap_admin_headers(client: httpx.AsyncClient) -> dict[str, str]:
     return await auth_headers(client, "admin")
 
 
-async def test_auth_bootstrap_refresh_and_rbac(client: httpx.AsyncClient) -> None:
+async def test_auth_bootstrap_refresh_and_rbac(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     headers = await _bootstrap_admin_headers(client)
 
     me = await client.get("/api/v1/auth/me", headers=headers)
@@ -36,9 +42,19 @@ async def test_auth_bootstrap_refresh_and_rbac(client: httpx.AsyncClient) -> Non
     assert rotated.status_code == 200
     assert rotated.json()["refresh_token"] != refresh_1
 
-    # Reusing already rotated refresh_1 must fail with 401.
+    # A parallel request with the just-rotated refresh_1 (another tab) still gets in.
+    parallel = await client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_1})
+    assert parallel.status_code == 200
+
+    # Reusing refresh_1 after the grace window is theft: 401 and every session dies.
+    monkeypatch.setattr(auth_service, "REFRESH_REUSE_GRACE", timedelta(0))
     reused = await client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_1})
     assert reused.status_code == 401
+    for pair in (rotated, parallel):
+        dead = await client.post(
+            "/api/v1/auth/refresh", json={"refresh_token": pair.json()["refresh_token"]}
+        )
+        assert dead.status_code == 401
 
 
 async def test_workspace_followups_briefs_notifications_and_portal(

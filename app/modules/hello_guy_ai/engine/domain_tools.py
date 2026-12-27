@@ -1,18 +1,25 @@
-"""Service-backed AgentTools connecting AI agents to CRM, Google Workspace, Ops, and each other."""
+"""Agent tool registry: Google Workspace, knowledge, memory and delegation tools live here;
+CRM, projects, inbox and CMS/ops tools are registered from their own modules."""
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.cache import CachePort
+from app.modules.channels.services.channel_service import ChannelService
+from app.modules.crm.services.billing_analytics_service import BillingService
 from app.modules.crm.services.customer_service import CustomerService
 from app.modules.crm.services.meeting_service import MeetingService
 from app.modules.crm.services.opportunity_service import OpportunityService
 from app.modules.google_workspace.services.calendar_service import GoogleCalendarService
 from app.modules.google_workspace.services.drive_service import GoogleDriveService
+from app.modules.google_workspace.services.gmail_service import GmailService
 from app.modules.google_workspace.services.sheets_service import GoogleSheetsService
+from app.modules.hello_guy_ai.engine.lookups import find_customer, find_deal
 from app.modules.hello_guy_ai.engine.tool_protocol import (
     ToolContext,
     ToolRegistry,
@@ -25,7 +32,7 @@ from app.modules.hello_guy_ai.repositories.ai_repository import (
 )
 from app.modules.pms.services.pms_service import ProjectService
 from app.modules.workspace_ops.services.followup_service import FollowUpService
-from app.shared.schemas import PageParams
+from app.modules.workspace_ops.services.notification_service import NotificationService
 
 ToolHandler = Callable[[ToolContext, dict[str, Any]], Awaitable[ToolResult]]
 AgentDelegateFn = Callable[[str, str, ToolContext], Awaitable[str]]
@@ -57,7 +64,13 @@ def build_default_tool_registry(
     calendar: GoogleCalendarService,
     sheets: GoogleSheetsService,
     drive: GoogleDriveService,
-    pms: ProjectService | None = None,
+    pms: ProjectService,
+    billing: BillingService,
+    channels: ChannelService,
+    gmail: GmailService,
+    notifier: NotificationService,
+    cache: CachePort,
+    session: AsyncSession,
     knowledge_repo: KnowledgeRepository,
     memory_repo: AgentMemoryRepository,
     delegate_fn: AgentDelegateFn | None = None,
@@ -65,186 +78,45 @@ def build_default_tool_registry(
     """Assemble and register all domain tools wired cleanly to concrete services (DIP)."""
     registry = ToolRegistry()
 
-    # ------------------------------------------------------------------
-    # 1. CRM Tools (crm_assistant)
-    # ------------------------------------------------------------------
-    async def _create_customer(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-        customer, created = await customers.get_or_create_customer(
-            name=args["name"],
-            email=args.get("email", ""),
-            phone=args.get("phone", ""),
-            company=args.get("company", ""),
-            notes=args.get("notes", ""),
-            website=args.get("website", ""),
-            source=f"ai:{ctx.agent_id}",
-            owner_id=ctx.user_id,
-        )
-        return ToolResult(
-            ok=True,
-            data={
-                "created": created,
-                "id": customer.id,
-                "name": customer.name,
-                "email": customer.email,
-                "phone": customer.phone,
-                "company": customer.company,
-            },
-        )
-
-    async def _list_customers(_ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-        page = await customers.list_customers(
-            query=args.get("query", ""),
-            params=PageParams(page=1, page_size=min(int(args.get("limit", 10)), 25)),
-        )
-        return ToolResult(
-            ok=True,
-            data=[
-                {
-                    "id": c.id,
-                    "name": c.name,
-                    "email": c.email,
-                    "phone": c.phone,
-                    "company": c.company,
-                }
-                for c in page.items
-            ],
-        )
-
-    async def _get_customer(_ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-        c = await customers.get_customer(int(args["customer_id"]))
-        facts = await customers.get_talking_points(c.id)
-        return ToolResult(
-            ok=True,
-            data={
-                "id": c.id,
-                "name": c.name,
-                "email": c.email,
-                "phone": c.phone,
-                "company": c.company,
-                "notes": c.notes,
-                "facts": [{"kind": f.kind, "text": f.text} for f in facts],
-            },
-        )
-
-    async def _remember_customer_fact(_ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-        fact = await customers.remember_fact(
-            customer_id=int(args["customer_id"]),
-            kind=args.get("kind", "note"),
-            text=args["text"],
-            importance=int(args.get("importance", 2)),
-            key=args.get("key", ""),
-            added_by_ai=True,
-        )
-        return ToolResult(ok=True, data={"fact_id": fact.id, "customer_id": fact.customer_id})
-
-    async def _create_opportunity(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-        opp = await opportunities.create_lead_and_opportunity(
-            customer_name=args["customer_name"],
-            title=args["title"],
-            email=args.get("email", ""),
-            phone=args.get("phone", ""),
-            company=args.get("company", ""),
-            details=args.get("details", ""),
-            estimated_value=Decimal(str(args.get("estimated_value", "0"))),
-            currency=args.get("currency", "INR"),
-            assigned_to_id=ctx.user_id,
-            source=f"ai:{ctx.agent_id}",
-            thread_id=ctx.thread_id,
-        )
-        return ToolResult(
-            ok=True,
-            data={
-                "id": opp.id,
-                "reference": opp.reference,
-                "customer_id": opp.customer_id,
-                "status": opp.status,
-            },
-        )
-
-    async def _list_opportunities(_ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-        page = await opportunities.list_opportunities(
-            status=args.get("status"),
-            customer_id=args.get("customer_id"),
-            params=PageParams(page=1, page_size=min(int(args.get("limit", 10)), 25)),
-        )
-        return ToolResult(
-            ok=True,
-            data=[
-                {
-                    "id": o.id,
-                    "reference": o.reference,
-                    "title": o.title,
-                    "status": o.status,
-                    "customer_id": o.customer_id,
-                    "estimated_value": str(o.estimated_value),
-                }
-                for o in page.items
-            ],
-        )
-
-    async def _create_followup(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-        raw_due = str(args.get("due_at_iso") or "").strip()
-        due_at: datetime | None = None
-        if raw_due:
-            try:
-                parsed = datetime.fromisoformat(raw_due.replace("Z", "+00:00"))
-                if parsed.tzinfo is None:
-                    parsed = parsed.replace(tzinfo=ZoneInfo(ctx.timezone))
-                due_at = parsed.astimezone(UTC)
-            except ValueError:
-                return ToolResult(
-                    ok=False,
-                    data=None,
-                    error=f"Invalid due_at_iso '{raw_due}'. Pass ISO-8601 datetime.",
-                )
-        fu = await followups.create_follow_up(
-            title=args["title"],
-            note=args.get("note", ""),
-            kind=args.get("kind", "follow_up"),
-            priority=args.get("priority", "normal"),
-            due_at=due_at,
-            assigned_to_id=ctx.user_id,
-            created_by_id=ctx.user_id,
-            source=f"ai:{ctx.agent_id}",
-            related_url="/my-day/follow-ups",
-        )
-        return ToolResult(
-            ok=True,
-            data={
-                "id": fu.id,
-                "title": fu.title,
-                "kind": fu.kind,
-                "priority": fu.priority,
-                "status": fu.status,
-                "due_at": fu.due_at.isoformat() if fu.due_at else None,
-                "url": "/my-day/follow-ups",
-            },
-        )
+    def _at(raw: str, tz: str) -> datetime:
+        """A time without an offset is the person's local time, not UTC."""
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=ZoneInfo(tz))
 
     # ------------------------------------------------------------------
-    # 2. Google Workspace Tools (Calendar, Meet, Sheets, Drive)
+    # Google Workspace Tools (Calendar, Meet, Sheets, Drive)
     # ------------------------------------------------------------------
     async def _schedule_google_meeting(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-        start_at = datetime.fromisoformat(args["start_at_iso"])
-        duration = int(args.get("duration_minutes", 30))
+        tz = args.get("timezone") or ctx.timezone
+        start_at = _at(args["start_at_iso"], tz)
+        duration = int(args.get("duration_minutes") or 30)
         end_at = (
-            datetime.fromisoformat(args["end_at_iso"])
+            _at(args["end_at_iso"], tz)
             if args.get("end_at_iso")
             else start_at + timedelta(minutes=duration)
         )
         attendees = list(args.get("attendees") or [])
         with_meet = bool(args.get("with_google_meet", True))
-        customer_id = args.get("customer_id")
+        deal_ref = args.get("deal") or args.get("opportunity_id")
+        deal = await find_deal(session, deal_ref) if deal_ref else None
+        customer_ref = args.get("customer") or args.get("customer_id")
+        customer_id = (
+            deal.customer_id
+            if deal
+            else (await find_customer(session, customer_ref)).id
+            if customer_ref
+            else None
+        )
 
         if customer_id is not None:
             m = await meetings.schedule_meeting(
                 title=args["title"],
                 description=args.get("description", ""),
-                customer_id=int(customer_id),
-                opportunity_id=args.get("opportunity_id"),
+                customer_id=customer_id,
+                opportunity_id=deal.id if deal else None,
                 start_at=start_at,
                 end_at=end_at,
-                timezone_name=args.get("timezone", ctx.timezone),
+                timezone_name=tz,
                 attendees=attendees,
                 organizer_id=ctx.user_id,
                 sync_to_google=True,
@@ -254,6 +126,7 @@ def build_default_tool_registry(
                 ok=True,
                 data={
                     "crm_meeting_id": m.id,
+                    "start_at": m.start_at.isoformat(),
                     "google_event_id": m.google_event_id,
                     "google_event_url": m.google_event_url,
                     "meet_url": m.meet_url,
@@ -266,7 +139,7 @@ def build_default_tool_registry(
             description=args.get("description", ""),
             start_at=start_at,
             end_at=end_at,
-            timezone_name=args.get("timezone", ctx.timezone),
+            timezone_name=tz,
             attendees=attendees,
             with_google_meet=with_meet,
         )
@@ -370,29 +243,6 @@ def build_default_tool_registry(
             },
         )
 
-    async def _create_project(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-        if pms is None:
-            return ToolResult(ok=False, data=None, error="PMS service not wired.")
-        proj = await pms.create_project(
-            name=args["name"],
-            description=args.get("description", ""),
-            customer_id=args.get("customer_id"),
-            owner_id=ctx.user_id,
-        )
-        return ToolResult(ok=True, data={"id": proj.id, "name": proj.name, "status": proj.status})
-
-    async def _list_projects(ctx: ToolContext, _args: dict[str, Any]) -> ToolResult:
-        if pms is None:
-            return ToolResult(ok=False, data=None, error="PMS service not wired.")
-        from app.core.permissions import AuthenticatedPrincipal, UserRole
-
-        actor = AuthenticatedPrincipal(user_id=ctx.user_id or 0, username="ai", role=UserRole.ADMIN)
-        page = await pms.list_projects(actor=actor, params=PageParams(page=1, page_size=20))
-        return ToolResult(
-            ok=True,
-            data=[{"id": p.id, "name": p.name, "status": p.status} for p in page.items],
-        )
-
     async def _delegate_to_agent(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         if delegate_fn is None:
             return ToolResult(ok=False, data=None, error="Agent delegation is not enabled.")
@@ -405,120 +255,20 @@ def build_default_tool_registry(
 
     tools: list[FunctionalAgentTool] = [
         FunctionalAgentTool(
-            name="create_customer",
-            description=(
-                "Create or deduplicate a CRM customer with basic info "
-                "(name, email, phone, company, notes)."
-            ),
-            parameters_schema={
-                "type": "object",
-                "properties": {
-                    "name": {"type": "string"},
-                    "email": {"type": "string"},
-                    "phone": {"type": "string"},
-                    "company": {"type": "string"},
-                    "website": {"type": "string"},
-                    "notes": {"type": "string"},
-                },
-                "required": ["name"],
-            },
-            handler=_create_customer,
-        ),
-        FunctionalAgentTool(
-            name="list_customers",
-            description="Search/list CRM customers by name, company, email, or phone.",
-            parameters_schema={
-                "type": "object",
-                "properties": {"query": {"type": "string"}, "limit": {"type": "integer"}},
-            },
-            handler=_list_customers,
-        ),
-        FunctionalAgentTool(
-            name="get_customer",
-            description="Fetch CRM customer details and remembered talking-point facts.",
-            parameters_schema={
-                "type": "object",
-                "properties": {"customer_id": {"type": "integer"}},
-                "required": ["customer_id"],
-            },
-            handler=_get_customer,
-        ),
-        FunctionalAgentTool(
-            name="remember_customer_fact",
-            description="Save an important note/preference/risk fact on a CRM customer.",
-            parameters_schema={
-                "type": "object",
-                "properties": {
-                    "customer_id": {"type": "integer"},
-                    "kind": {"type": "string"},
-                    "text": {"type": "string"},
-                    "importance": {"type": "integer"},
-                    "key": {"type": "string"},
-                },
-                "required": ["customer_id", "text"],
-            },
-            handler=_remember_customer_fact,
-        ),
-        FunctionalAgentTool(
-            name="create_opportunity",
-            description="Create a CRM sales opportunity/lead (auto-creates or links customer).",
-            parameters_schema={
-                "type": "object",
-                "properties": {
-                    "customer_name": {"type": "string"},
-                    "title": {"type": "string"},
-                    "email": {"type": "string"},
-                    "phone": {"type": "string"},
-                    "company": {"type": "string"},
-                    "details": {"type": "string"},
-                    "estimated_value": {"type": "number"},
-                    "currency": {"type": "string"},
-                },
-                "required": ["customer_name", "title"],
-            },
-            handler=_create_opportunity,
-        ),
-        FunctionalAgentTool(
-            name="list_opportunities",
-            description="List CRM opportunities filtered optionally by status or customer_id.",
-            parameters_schema={
-                "type": "object",
-                "properties": {
-                    "status": {"type": "string"},
-                    "customer_id": {"type": "integer"},
-                    "limit": {"type": "integer"},
-                },
-            },
-            handler=_list_opportunities,
-        ),
-        FunctionalAgentTool(
-            name="create_followup",
-            description="Schedule a workspace follow-up reminder or todo.",
-            parameters_schema={
-                "type": "object",
-                "properties": {
-                    "title": {"type": "string"},
-                    "note": {"type": "string"},
-                    "kind": {"type": "string"},
-                    "priority": {"type": "string"},
-                    "due_at_iso": {"type": "string"},
-                },
-                "required": ["title"],
-            },
-            handler=_create_followup,
-        ),
-        FunctionalAgentTool(
             name="schedule_google_meeting",
             description=(
                 "Create a Google Calendar event WITH a Google Meet link "
-                "(and save in CRM if customer_id is passed)."
+                "(and save it on the CRM customer/deal when one is passed)."
             ),
             parameters_schema={
                 "type": "object",
                 "properties": {
                     "title": {"type": "string"},
                     "description": {"type": "string"},
-                    "start_at_iso": {"type": "string", "description": "ISO 8601 start timestamp"},
+                    "start_at_iso": {
+                        "type": "string",
+                        "description": "ISO 8601 start, local time unless an offset is given",
+                    },
                     "end_at_iso": {
                         "type": "string",
                         "description": "Optional ISO 8601 end timestamp",
@@ -526,8 +276,8 @@ def build_default_tool_registry(
                     "duration_minutes": {"type": "integer", "default": 30},
                     "timezone": {"type": "string"},
                     "attendees": {"type": "array", "items": {"type": "string"}},
-                    "customer_id": {"type": "integer"},
-                    "opportunity_id": {"type": "integer"},
+                    "customer": {"type": "string", "description": "Customer id or name"},
+                    "deal": {"type": "string", "description": "Deal id, reference or title"},
                     "with_google_meet": {"type": "boolean", "default": True},
                 },
                 "required": ["title", "start_at_iso"],
@@ -629,30 +379,10 @@ def build_default_tool_registry(
             handler=_get_current_datetime,
         ),
         FunctionalAgentTool(
-            name="create_project",
-            description="Create a delivery project in PMS.",
-            parameters_schema={
-                "type": "object",
-                "properties": {
-                    "name": {"type": "string"},
-                    "description": {"type": "string"},
-                    "customer_id": {"type": "integer"},
-                },
-                "required": ["name"],
-            },
-            handler=_create_project,
-        ),
-        FunctionalAgentTool(
-            name="list_projects",
-            description="List PMS projects.",
-            parameters_schema={"type": "object", "properties": {}},
-            handler=_list_projects,
-        ),
-        FunctionalAgentTool(
             name="delegate_to_agent",
             description=(
                 "Route or collaborate with a specialist agent ('sales_assistant', "
-                "'workspace_assistant', 'project_planner', "
+                "'inbox_assistant', 'workspace_assistant', 'project_planner', "
                 "'solution_estimator', 'site_analyst', 'ops_analyst', 'website_assistant')."
             ),
             parameters_schema={
@@ -670,15 +400,27 @@ def build_default_tool_registry(
     for tool in tools:
         registry.register(tool)
 
+    from app.modules.hello_guy_ai.engine.crm_tools import register_crm_tools
     from app.modules.hello_guy_ai.engine.extended_tools import register_extended_tools
+    from app.modules.hello_guy_ai.engine.inbox_tools import register_inbox_tools
+    from app.modules.hello_guy_ai.engine.pms_tools import register_pms_tools
 
-    session = getattr(knowledge_repo, "session", None) or getattr(knowledge_repo, "_session", None)
-    if session is not None:
-        register_extended_tools(
-            registry,
-            session=session,
-            customers=customers,
-            opportunities=opportunities,
-            pms=pms,
-        )
+    register_crm_tools(
+        registry,
+        session=session,
+        customers=customers,
+        opportunities=opportunities,
+        billing=billing,
+        followups=followups,
+    )
+    register_pms_tools(registry, session=session, pms=pms)
+    register_inbox_tools(
+        registry,
+        session=session,
+        channels=channels,
+        gmail=gmail,
+        notifier=notifier,
+        cache=cache,
+    )
+    register_extended_tools(registry, session=session)
     return registry

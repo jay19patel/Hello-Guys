@@ -26,6 +26,9 @@ from app.modules.auth_identity.repositories.user_repository import (
 )
 from app.shared.schemas import Page, PageParams
 
+# Parallel requests (restored tabs, browser prefetch) can all carry a token rotated a moment ago.
+REFRESH_REUSE_GRACE = timedelta(seconds=30)
+
 
 def _ensure_utc(dt: datetime) -> datetime:
     """Normalize naive SQLite datetimes cleanly to UTC."""
@@ -159,20 +162,25 @@ class AuthService(BaseService):
         if stored is None:
             raise InvalidCredentialsError("Invalid refresh token.")
 
-        if stored.revoked_at is not None:
-            # Refresh token reuse detected: revoke user's active session chain.
+        # Logout and revoke-all also expire tokens, so only rotated tokens reach the reuse check.
+        if _ensure_utc(stored.expires_at) <= datetime.now(UTC):
+            raise InvalidCredentialsError("Refresh token has expired.")
+
+        if (
+            stored.revoked_at is not None
+            and datetime.now(UTC) - _ensure_utc(stored.revoked_at) > REFRESH_REUSE_GRACE
+        ):
+            # Reuse long after rotation looks like theft: revoke user's active session chain.
             await self._tokens.revoke_all_for_user(stored.user_id)
             await self._uow.commit()
             raise InvalidCredentialsError("Refresh token was already revoked.")
-
-        if _ensure_utc(stored.expires_at) <= datetime.now(UTC):
-            raise InvalidCredentialsError("Refresh token has expired.")
 
         user = await self._users.get_by_id(stored.user_id)
         if user is None or not user.is_active:
             raise InactiveUserError("User account is unavailable.")
 
-        stored.revoked_at = datetime.now(UTC)
+        # Keep the first rotation time so repeated reuse cannot stretch the grace window.
+        stored.revoked_at = stored.revoked_at or datetime.now(UTC)
         pair = await self._issue_token_pair(user)
         await self._uow.commit()
         return pair
@@ -181,8 +189,10 @@ class AuthService(BaseService):
         """Revoke a refresh token explicitly."""
         digest = self._jwt.hash_refresh_token(raw_refresh_token)
         stored = await self._tokens.get_by_hash(digest)
-        if stored is not None and stored.revoked_at is None:
-            stored.revoked_at = datetime.now(UTC)
+        if stored is not None:
+            now = datetime.now(UTC)
+            stored.revoked_at = stored.revoked_at or now
+            stored.expires_at = now  # expired, so the rotation grace never revives it
             await self._uow.commit()
 
     async def list_team_users(self, params: PageParams) -> Page[User]:

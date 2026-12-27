@@ -1,9 +1,9 @@
 """Unified inbox aggregation & website live-chat handoff service."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.permissions import AuthenticatedPrincipal, UserRole
@@ -14,11 +14,37 @@ from app.modules.channels.models.channel_models import (
     ChannelContact,
     ChannelMessage,
 )
+from app.modules.channels.repositories.channel_repository import ChannelMessageRepository
+from app.modules.channels.services.overview_service import build_awaiting_queue
+from app.modules.cms.repositories.cms_repository import SiteSettingsRepository
+from app.modules.cms.services.knowledge_sync import CmsKnowledgeSyncService
 from app.modules.conversations.exceptions import ConversationNotFoundError, HandoffStateError
-from app.modules.hello_guy_ai.models.ai_models import Message, Thread
+from app.modules.crm.models.crm_models import Customer, Opportunity
+from app.modules.hello_guy_ai.models.ai_models import Document, KnowledgeBase, Message, Thread
+from app.modules.hello_guy_ai.repositories.ai_repository import LLMModelRepository
+from app.modules.hello_guy_ai.services.ai_mode import is_ai_enabled
 from app.shared.mixins import utc_now
 
 PUBLIC_WIDGET_SOURCE = "public_widget"
+DEMO_THREAD_PREFIX = "Demo · "  # staff "Try Website Chat" threads, never real visitors
+
+
+def _aware(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
+
+
+def filter_contacts(
+    people: list[dict[str, Any]], *, q: str = "", source: str = "", waiting: bool = False
+) -> list[dict[str, Any]]:
+    """Search name / phone / username / channel account, one source, or only those waiting."""
+    needle = q.strip().lower().lstrip("@")
+    return [
+        p
+        for p in people
+        if (not source or p["source"] == source)
+        and (not waiting or p["waiting"])
+        and (not needle or any(needle in str(p[k]).lower() for k in ("name", "detail", "account")))
+    ]
 
 
 class ConversationsService:
@@ -34,6 +60,128 @@ class ConversationsService:
         self._uow = uow
         self._session = session
         self._realtime = realtime
+
+    async def list_contacts(self, *, show_all: bool = False) -> list[dict[str, Any]]:
+        """Everyone who really reached out, latest activity first.
+
+        A chat contact counts once they have messaged us themselves (not only commented on a
+        post, not blocked); a website visitor counts once their chat became a lead. Staff demo
+        chats never count. `show_all` brings commenters and blocked contacts back.
+        """
+        # shortcut: builds the whole list in Python; add SQL paging past ~5,000 contacts.
+        direct = ChannelMessage.message_type != "comment"
+        last_text = (
+            select(ChannelMessage.text)
+            .where(ChannelMessage.contact_id == ChannelContact.id, direct)
+            .order_by(ChannelMessage.created_at.desc(), ChannelMessage.id.desc())
+            .limit(1)
+            .correlate(ChannelContact)
+            .scalar_subquery()
+        )
+        rows = (
+            await self._session.execute(
+                select(
+                    ChannelContact,
+                    ChannelAccount,
+                    func.count(ChannelMessage.id),
+                    func.count(case(((ChannelMessage.direction == "incoming") & direct, 1))),
+                    func.min(ChannelMessage.created_at),
+                    func.max(ChannelMessage.created_at),
+                    last_text,
+                )
+                .join(ChannelAccount, ChannelAccount.id == ChannelContact.account_id)
+                .outerjoin(ChannelMessage, ChannelMessage.contact_id == ChannelContact.id)
+                .group_by(ChannelContact.id, ChannelAccount.id)
+            )
+        ).all()
+        # Same "waiting for a reply" rule and wait time as the Chats dashboard.
+        waiting = {
+            int(w["contact_id"]): w
+            for w in build_awaiting_queue(
+                await ChannelMessageRepository(self._session).list_recent_non_comment_rows(),
+                {r[0].id: r[0] for r in rows},
+                {r[1].id: r[1] for r in rows},
+                utc_now(),
+            )
+        }
+        people: list[dict[str, Any]] = []
+        for contact, account, total, from_them, first_at, last_at, last_msg in rows:
+            if not show_all and (contact.is_blocked or not from_them):
+                continue
+            wait = waiting.get(contact.id)
+            people.append(
+                {
+                    "kind": "contact",
+                    "id": contact.id,
+                    "name": contact.name
+                    or contact.username
+                    or contact.phone
+                    or contact.external_user_id,
+                    "detail": f"@{contact.username}"
+                    if contact.username
+                    else contact.phone or contact.external_user_id,
+                    "source": "facebook" if account.platform == "messenger" else account.platform,
+                    "account": account.name,
+                    "messages": int(total),
+                    "from_them": int(from_them),
+                    "first_at": first_at or contact.created_at,
+                    "last_at": last_at or contact.updated_at,
+                    "last_message": last_msg or "",
+                    "waiting": wait["wait_label"] if wait else "",
+                    "urgent": bool(wait and wait["urgency"] == "urgent"),
+                    "blocked": contact.is_blocked,
+                    "only_commented": not from_them,
+                    "chat_url": f"/chats/inbox?kind=contact&selected_id={contact.id}",
+                    "customer": None,
+                }
+            )
+
+        user_msgs = (
+            select(func.count(Message.id))
+            .where(Message.thread_id == Thread.id, Message.role == "user")
+            .correlate(Thread)
+            .scalar_subquery()
+        )
+        leads = (
+            await self._session.execute(
+                select(Opportunity, Customer, Thread, user_msgs)
+                .join(Thread, Thread.id == Opportunity.thread_id)
+                .join(Customer, Customer.id == Opportunity.customer_id)
+                .where(
+                    Thread.source == PUBLIC_WIDGET_SOURCE,
+                    Thread.title.not_like(f"{DEMO_THREAD_PREFIX}%"),
+                )
+                .order_by(Thread.updated_at.desc())
+            )
+        ).all()
+        seen: set[int] = set()
+        for opp, customer, thread, count in leads:
+            if customer.id in seen:  # one row per person, their latest website chat
+                continue
+            seen.add(customer.id)
+            people.append(
+                {
+                    "kind": "website",
+                    "id": thread.id,
+                    "name": customer.name,
+                    "detail": customer.email or customer.phone,
+                    "source": "website",
+                    "account": "Website chat",
+                    "messages": int(count or 0),
+                    "from_them": int(count or 0),
+                    "first_at": thread.created_at,
+                    "last_at": thread.updated_at,
+                    "last_message": opp.title,
+                    "waiting": "Asked for a person" if thread.needs_human else "",
+                    "urgent": False,
+                    "blocked": False,
+                    "only_commented": False,
+                    "chat_url": f"/chats/inbox?kind=chat&selected_id={thread.id}",
+                    "customer": customer,
+                }
+            )
+        people.sort(key=lambda p: _aware(p["last_at"]), reverse=True)
+        return people
 
     async def list_unified_inbox(self, *, limit: int = 50) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
@@ -136,6 +284,37 @@ class ConversationsService:
         )
         rows = list((await self._session.execute(stmt)).scalars().all())
         return [m for m in rows if (m.content or "").strip()]
+
+    async def website_bot_status(self) -> dict[str, Any]:
+        """What decides a visitor's reply: AI switch, site setting, chat model, public knowledge."""
+        site = await SiteSettingsRepository(self._session).get_singleton()
+        model = await LLMModelRepository(self._session).get_default_chat_model()
+        docs = await self._session.scalar(
+            select(func.count(Document.id))
+            .join(KnowledgeBase, Document.knowledge_base_id == KnowledgeBase.id)
+            .where(KnowledgeBase.slug == CmsKnowledgeSyncService.KB_SLUG)
+        )
+        return {
+            "ai_enabled": await is_ai_enabled(self._session),
+            "ai_replies": site.chat_ai_replies,
+            "model": model.name if model else "",
+            "knowledge_docs": int(docs or 0),
+        }
+
+    async def run_trace(self, run_id: str) -> list[dict[str, str]]:
+        """Tools one bot run called, each with its arguments and a short result (staff demo)."""
+        stmt = select(Message).where(Message.run_id == run_id).order_by(Message.id)
+        rows = list((await self._session.execute(stmt)).scalars().all())
+        results = {m.tool_call_id: m.content for m in rows if m.role == "tool"}
+        return [
+            {
+                "tool": str(call.get("function", {}).get("name", "")),
+                "args": str(call.get("function", {}).get("arguments", "")),
+                "result": results.get(str(call.get("id", "")), "")[:800],
+            }
+            for m in rows
+            for call in m.tool_calls_json or []
+        ]
 
     async def queue_visitor_message(self, thread: Thread, content: str) -> Message:
         """Store a visitor message the AI will not answer and tell the team (Django signal)."""

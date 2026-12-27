@@ -128,11 +128,15 @@
   async function loadBellData() {
     const nBox = document.getElementById("bell-body-notifications");
     const fBox = document.getElementById("bell-body-followups");
+    const note = (text) => `<div class="px-4 py-6 text-center text-[13px] text-muted">${text}</div>`;
+    [nBox, fBox].forEach((box) => { if (box && !box.innerHTML.trim()) box.innerHTML = note("Loading…"); });
     try {
       const [nRes, fRes] = await Promise.all([
         fetch("/api/v1/notifications?page_size=8", { credentials: "same-origin" }),
         fetch("/api/v1/follow-ups?status_filter=pending&page_size=8", { credentials: "same-origin" }),
       ]);
+      // A 401 body has no items; without this the drawer would claim "all caught up".
+      if (!nRes.ok || !fRes.ok) throw new Error(`HTTP ${nRes.status}/${fRes.status}`);
       const nData = await nRes.json();
       const fData = await fRes.json();
 
@@ -169,7 +173,9 @@
               .join("")
           : '<div class="px-4 py-6 text-center text-[13px] text-muted">No pending follow-ups.</div>';
       }
-    } catch (_) {}
+    } catch (_) {
+      [nBox, fBox].forEach((box) => { if (box) box.innerHTML = note("Could not load. Refresh the page and try again."); });
+    }
   }
   window.loadBellDrawer = loadBellData;
 
@@ -203,13 +209,13 @@
     const stack = document.getElementById("toast-stack");
     if (!stack) return;
     const el = document.createElement("div");
-    el.className = "rounded-xl border border-line bg-surface px-4 py-3 shadow-card text-[13px]";
+    el.className = "cred-enter rounded-xl border border-line bg-surface px-4 py-3 shadow-card text-[13px] transition-opacity duration-200";
     const colorClass = tone === "bad" ? "text-bad" : tone === "ok" ? "text-ok" : "text-accent";
     el.innerHTML = `<div class="font-semibold ${colorClass}">${escapeHtml(title)}</div>${
       detail ? `<div class="text-[11.5px] text-muted mt-0.5">${escapeHtml(detail)}</div>` : ""
     }`;
     stack.appendChild(el);
-    setTimeout(() => el.remove(), 4200);
+    setTimeout(() => { el.style.opacity = "0"; setTimeout(() => el.remove(), 200); }, 4200);
   };
 
   function escapeHtml(s) {
@@ -310,6 +316,8 @@
       // AlpineJS v3 auto-initializes inserted DOM nodes via MutationObserver; avoid calling initTree twice.
       applyDisplay();
       initCharts();
+      restoreSettingsTab();
+      window.refreshHubAiStatus();
       window.HGLiveMeeting?.wireHeaderControls();
       window.toggleMobileNav(false);
       if (targetSel === "#app-main" || targetSel === "#page-root") window.scrollTo({ top: 0, behavior: "instant" });
@@ -347,6 +355,7 @@
     const url = btn.getAttribute("hx-delete") || btn.getAttribute("hx-post") || btn.getAttribute("hx-get");
     if (!url) return;
     e.preventDefault();
+    const done = markBusy(btn);
     executeHx(
       url,
       {
@@ -356,7 +365,7 @@
         pushUrl: btn.getAttribute("hx-push-url"),
       },
       false,
-    );
+    ).finally(done);
   });
 
   document.addEventListener("submit", (e) => {
@@ -378,6 +387,7 @@
       body = formData;
     }
 
+    const done = markBusy(form); // after FormData, so the clicked button's value is still sent
     executeHx(
       url,
       {
@@ -388,7 +398,7 @@
         pushUrl: form.getAttribute("hx-push-url") === "false" ? null : method === "GET" ? url : form.getAttribute("hx-push-url"),
       },
       false,
-    );
+    ).finally(done);
   });
 
   window.addEventListener("popstate", () => {
@@ -396,10 +406,12 @@
   });
 
   // Cmd+K Search Modal
+  let searchReturnFocus = null;
   window.openSearchModal = function () {
     const modal = document.getElementById("search-modal");
     const input = document.getElementById("search-modal-input");
     if (!modal) return;
+    searchReturnFocus = document.activeElement;
     modal.classList.remove("hidden");
     modal.classList.add("flex");
     if (input) {
@@ -409,9 +421,11 @@
   };
   window.closeSearchModal = function () {
     const modal = document.getElementById("search-modal");
-    if (!modal) return;
+    if (!modal || modal.classList.contains("hidden")) return;
     modal.classList.add("hidden");
     modal.classList.remove("flex");
+    searchReturnFocus?.focus?.();
+    searchReturnFocus = null;
   };
 
   let searchTimer = null;
@@ -428,6 +442,7 @@
     searchTimer = setTimeout(async () => {
       try {
         const res = await fetch(`/api/v1/search?q=${encodeURIComponent(q)}&limit=5`, { credentials: "same-origin" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const hits = await res.json();
         if (!Array.isArray(hits) || hits.length === 0) {
           out.innerHTML = '<div class="p-4 text-[13px] text-muted">No matching records found.</div>';
@@ -441,7 +456,9 @@
             </a>`,
           )
           .join("");
-      } catch (_) {}
+      } catch (_) {
+        out.innerHTML = '<div class="p-4 text-[13px] text-muted">Search failed. Refresh the page and try again.</div>';
+      }
     }, 160);
   });
 
@@ -458,12 +475,13 @@
 
   // Live Notification SSE
   function startNotificationsSse() {
-    if (!document.getElementById("bell-popover")) return;
+    if (!document.getElementById("notif-badge-count")) return;
     try {
       const es = new EventSource("/api/v1/notifications/stream", { withCredentials: true });
-      es.onmessage = (ev) => {
+      // The server sends named events, so onmessage would never fire.
+      es.addEventListener("notification.created", (ev) => {
         try {
-          const data = JSON.parse(ev.data || "{}");
+          const data = JSON.parse(ev.data || "{}").payload || {};
           if (data.title) window.showToast("New Notification", data.title, "ok");
           const badge = document.getElementById("notif-badge-count");
           if (badge) {
@@ -472,7 +490,7 @@
             badge.style.display = "inline-flex";
           }
         } catch (_) {}
-      };
+      });
     } catch (_) {}
   }
 
@@ -1078,6 +1096,122 @@
     };
   };
 
+  // /chats/website-demo: staff chat as a website visitor through the real website bot.
+  window.websiteChatDemo = function (cfg) {
+    const REASONS = {
+      ai_off: "AI is off for the workspace, so the message went to the team Inbox.",
+      human_mode: "A team member has this chat, so the bot stays quiet.",
+      ai_replies_off: "AI replies are turned off for the website chat.",
+    };
+    return {
+      visitors: cfg.visitors || [],
+      questions: cfg.questions || [],
+      visitor: "",
+      threadId: "",
+      messages: [],
+      turns: [],
+      draft: "",
+      busy: false,
+      humanMode: false,
+      seen: [], // team replies already shown (team replies have no run_id; bot replies do)
+      poll: null,
+      init() {
+        this.newVisitor();
+      },
+      destroy() {
+        clearInterval(this.poll);
+      },
+      newVisitor() {
+        clearInterval(this.poll);
+        this.poll = null;
+        const others = this.visitors.filter((v) => v !== this.visitor);
+        this.visitor = others[Math.floor(Math.random() * others.length)] || "Website Visitor";
+        Object.assign(this, { threadId: "", messages: [], turns: [], draft: "", humanMode: false, seen: [] });
+      },
+      inboxUrl() {
+        return `/chats/inbox?kind=chat&selected_id=${encodeURIComponent(this.threadId)}`;
+      },
+      reasonText(code) {
+        return REASONS[code] || "";
+      },
+      shortArgs(args) {
+        const s = String(args || "");
+        return s.length > 70 ? `${s.slice(0, 70)}…` : s;
+      },
+      push(role, content, meta = "") {
+        this.messages.push({ key: this.messages.length + 1, role, content, meta });
+        this.$nextTick(() => { this.$refs.log.scrollTop = this.$refs.log.scrollHeight; });
+      },
+      async api(method, url, body) {
+        const resp = await fetch(url, {
+          method,
+          credentials: "same-origin",
+          headers: body ? { "Content-Type": "application/json" } : {},
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.status === 401) throw new Error("Your session expired. Refresh the page.");
+        if (!resp.ok) throw new Error(data.error?.message || `Request failed (${resp.status})`);
+        return data;
+      },
+      ask(text) {
+        this.draft = text;
+        this.send();
+      },
+      async send() {
+        const text = this.draft.trim();
+        if (!text || this.busy) return;
+        this.draft = "";
+        this.busy = true;
+        this.push("user", text);
+        try {
+          if (!this.threadId) {
+            this.threadId = (await this.api("POST", "/api/v1/ai/demo/threads", { title: this.visitor })).id;
+          }
+          const res = await this.api("POST", `/api/v1/ai/demo/threads/${this.threadId}/messages`, { content: text });
+          this.turns.unshift({ key: Date.now(), question: text, ...res });
+          if (res.reply) {
+            this.push("assistant", res.reply.content, `Bot · ${res.debug.seconds}s`);
+          } else if (res.mode === "human_queue") {
+            if (!this.humanMode) this.push("system", "Sent to the team. A person will reply here.");
+            this.humanMode = true;
+            this.startPolling();
+          } else {
+            this.push("system", res.debug.error ? `The bot failed: ${res.debug.error}` : "The bot did not reply.");
+          }
+        } catch (err) {
+          this.push("system", err.message || String(err));
+        } finally {
+          this.busy = false;
+        }
+      },
+      async handoff() {
+        if (!this.threadId || this.busy) return;
+        try {
+          await this.api("POST", `/api/v1/ai/public/threads/${this.threadId}/handoff`);
+          this.humanMode = true;
+          this.push("system", "You asked for a person. Reply from the Inbox and it appears here.");
+          this.startPolling();
+        } catch (err) {
+          this.push("system", err.message || String(err));
+        }
+      },
+      startPolling() {
+        if (!this.poll) this.poll = setInterval(() => this.pollReplies(), 4000);
+      },
+      async pollReplies() {
+        if (!this.threadId || this.busy) return;
+        try {
+          const list = await this.api("GET", `/api/v1/ai/public/threads/${this.threadId}/messages`);
+          list.filter((m) => m.role === "assistant" && !m.run_id && !this.seen.includes(m.id)).forEach((m) => {
+            this.seen.push(m.id);
+            this.push("assistant", m.content, `Team${m.name ? ` · ${m.name}` : ""}`);
+          });
+        } catch (_) { /* keep polling; a blip should not end the demo */ }
+      },
+    };
+  };
+
   let activeChatAudioGlobal = null;
   function stopAllChatAudio() {
     if (activeChatAudioGlobal) {
@@ -1493,23 +1627,12 @@
     restoreSettingsTab();
     window.refreshHubAiStatus();
   });
-  document.addEventListener("htmx:afterSwap", () => {
-    restoreSettingsTab();
-    window.refreshHubAiStatus();
-  });
-
-  // Busy state for every htmx form/button: blocks double submits and shows a spinner.
-  // htmx has already read the form values (incl. the clicked button) when this fires.
-  document.addEventListener("htmx:beforeRequest", (e) => {
-    const elt = e.detail.elt;
+  // Busy state for an hx form/button while its request runs: blocks double submits, shows a spinner.
+  function markBusy(elt) {
     const btns = elt.tagName === "FORM"
       ? [...elt.querySelectorAll('button[type="submit"], button:not([type])')]
       : [elt.closest("button")].filter(Boolean);
     btns.forEach((b) => { b.disabled = true; b.classList.add("is-loading"); b.setAttribute("aria-busy", "true"); });
-    elt._hgBusy = btns;
-  });
-  document.addEventListener("htmx:afterRequest", (e) => {
-    (e.detail.elt._hgBusy || []).forEach((b) => { b.disabled = false; b.classList.remove("is-loading"); b.removeAttribute("aria-busy"); });
-    e.detail.elt._hgBusy = null;
-  });
+    return () => btns.forEach((b) => { b.disabled = false; b.classList.remove("is-loading"); b.removeAttribute("aria-busy"); });
+  }
 })();
