@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block content %}
+{% set labels = {'whatsapp': 'WhatsApp', 'instagram': 'Instagram', 'facebook': 'Messenger', 'telegram': 'Telegram', 'website': 'Website'} %}
+{% set icons = {'whatsapp': 'fa-brands fa-whatsapp', 'instagram': 'fa-brands fa-instagram', 'facebook': 'fa-brands fa-facebook-messenger', 'telegram': 'fa-brands fa-telegram', 'website': 'fa-solid fa-globe'} %}
+{% macro link(src=source, st=status, pg=1) -%}
+/chats/contacts?{{ {'q': q, 'source': src, 'status': st, 'show_all': 'true' if show_all else '', 'page': pg}|urlencode }}
+{%- endmacro %}
+<div class="min-w-0">
+  <div class="cred-meta mb-1.5">Chats</div>
+  <h1 class="cred-hero-title">Contacts</h1>
+  <p class="cred-body-copy text-muted mt-2 max-w-3xl">Everyone who really wrote to you: WhatsApp, Instagram, Messenger and Telegram chats, plus website visitors who left their details. Demo chats{% if not show_all %}, people who only commented on a post, and blocked contacts{% endif %} are left out.</p>
+</div>
+
+<section class="card p-5 flex flex-col gap-3.5">
+  <form hx-get="/chats/contacts" hx-target="#app-main" hx-push-url="true" class="flex flex-wrap items-center gap-2.5">
+    <input type="hidden" name="source" value="{{ source }}" />
+    <div class="relative flex-1 min-w-[200px] max-w-sm">
+      <i class="fa-solid fa-magnifying-glass text-muted text-[12px] absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true"></i>
+      <input type="search" name="q" value="{{ q }}" aria-label="Search contacts" placeholder="Name, phone or @username…" class="hg-input pl-10" />
+    </div>
+    <select aria-label="Filter by reply status" name="status" class="hg-select w-auto min-w-[170px]" onchange="this.form.requestSubmit()">
+      <option value="" {% if not status %}selected{% endif %}>Everyone</option>
+      <option value="waiting" {% if status == 'waiting' %}selected{% endif %}>Waiting for our reply ({{ waiting_total }})</option>
+    </select>
+    <label class="flex items-center gap-2 text-[13px] text-muted cursor-pointer select-none">
+      <input type="checkbox" name="show_all" value="true" {% if show_all %}checked{% endif %} onchange="this.form.requestSubmit()" />
+      Also show commenters and blocked
+    </label>
+    <button type="submit" class="btn btn-primary btn-sm">Search</button>
+    {% if q or source or status or show_all %}
+    <a href="/chats/contacts" hx-boost="true" class="btn btn-ghost btn-sm">Clear</a>
+    {% endif %}
+  </form>
+
+  <nav class="flex gap-2 overflow-x-auto no-scrollbar" aria-label="Filter by channel">
+    <a href="{{ link(src='') }}" hx-boost="true" class="btn btn-sm shrink-0 {% if not source %}btn-primary{% else %}btn-ghost{% endif %}" {% if not source %}aria-current="page"{% endif %}>All · {{ everyone }}</a>
+    {% for src in sources if by_source[src] or src == source %}
+    <a href="{{ link(src=src) }}" hx-boost="true" class="btn btn-sm shrink-0 {% if source == src %}btn-primary{% else %}btn-ghost{% endif %}" {% if source == src %}aria-current="page"{% endif %}>
+      <i class="{{ icons[src] }} text-[12px]" aria-hidden="true"></i> {{ labels[src] }} · {{ by_source[src] }}
+    </a>
+    {% endfor %}
+  </nav>
+</section>
+
+<section class="card overflow-hidden">
+  <div class="px-6 py-4 border-b border-line flex items-center justify-between gap-3 flex-wrap">
+    <div>
+      <div class="cred-meta">people</div>
+      <h2 class="cred-card-title text-[color:var(--text-hero)]">{{ shown_total }} contact{{ '' if shown_total == 1 else 's' }}</h2>
+    </div>
+    {% if pages > 1 %}<span class="cred-caption">Showing {{ first_row }}–{{ first_row + rows|length - 1 }} of {{ shown_total }}</span>{% endif %}
+  </div>
+
+  {% if rows %}
+  <div class="overflow-x-auto">
+    <table class="w-full text-left">
+      <thead>
+        <tr class="table-head">
+          <th>Contact</th>
+          <th>Channel</th>
+          <th>In CRM</th>
+          <th>Status</th>
+          <th>Last message</th>
+          <th class="text-right">Msgs</th>
+          <th class="text-right">First contact</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-line text-[13px]">
+        {% for p in rows %}
+        <tr class="hover:bg-subtle/50 transition-colors align-top">
+          <td class="px-4 py-3 min-w-[170px]">
+            <a href="{{ p.chat_url }}" hx-boost="true" class="font-semibold text-ink hover:underline block truncate max-w-[220px]">{{ p.name }}</a>
+            <span class="cred-caption font-mono block truncate max-w-[220px]">{{ p.detail or '—' }}</span>
+            {% if p.blocked %}<span class="cred-chip cred-chip--danger mt-1">Blocked</span>
+            {% elif p.only_commented %}<span class="cred-chip cred-chip--neutral mt-1">Only commented</span>{% endif %}
+          </td>
+          <td class="px-4 py-3 whitespace-nowrap">
+            <span class="flex items-center gap-1.5 text-ink"><i class="{{ icons[p.source] }} text-[14px]" aria-hidden="true"></i> {{ labels[p.source] }}</span>
+            <span class="cred-caption">{{ p.account }}</span>
+          </td>
+          <td class="px-4 py-3 whitespace-nowrap">
+            {% if p.customer %}
+            <a href="/sales/customers/{{ p.customer.id }}" hx-boost="true" class="text-ink font-medium hover:underline block truncate max-w-[160px]">{{ p.customer.name }}</a>
+            <span class="cred-chip {% if p.customer.lifecycle_stage in ('customer', 'vip') %}cred-chip--success{% else %}cred-chip--neutral{% endif %} mt-1">{{ p.customer.lifecycle_stage or 'lead' }}</span>
+            {% elif p.kind == 'contact' and session.is_staff %}
+            <form hx-post="/web/inbox/lead" hx-target="#app-main" class="m-0">
+              <input type="hidden" name="contact_id" value="{{ p.id }}" />
+              <button type="submit" class="btn btn-ghost btn-sm"><i class="fa-solid fa-user-plus text-[11px]" aria-hidden="true"></i> Add to CRM</button>
+            </form>
+            {% else %}
+            <span class="cred-caption">Not in CRM</span>
+            {% endif %}
+          </td>
+          <td class="px-4 py-3 whitespace-nowrap">
+            {% if p.kind == 'website' %}
+            <span class="cred-chip {% if p.waiting %}cred-chip--warn{% else %}cred-chip--accent{% endif %}">{{ p.waiting or 'Left details' }}</span>
+            {% elif p.waiting %}
+            <span class="cred-chip {% if p.urgent %}cred-chip--danger{% else %}cred-chip--warn{% endif %}">Waiting {{ p.waiting }}</span>
+            {% else %}
+            <span class="cred-chip cred-chip--success">Replied</span>
+            {% endif %}
+          </td>
+          <td class="px-4 py-3 min-w-[200px] max-w-[320px]">
+            <p class="text-ink truncate">{{ p.last_message or '[attachment]' }}</p>
+            <span class="cred-caption tabular-nums">{{ p.last_at|dt }}</span>
+          </td>
+          <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">
+            <span class="font-medium text-ink">{{ p.messages }}</span>
+            <span class="cred-caption block">{{ p.from_them }} from them</span>
+          </td>
+          <td class="px-4 py-3 text-right cred-caption tabular-nums whitespace-nowrap">{{ p.first_at|dt('%d %b %Y') }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if pages > 1 %}
+  <div class="px-6 py-4 border-t border-line flex items-center justify-between gap-3 flex-wrap">
+    <span class="cred-caption">Page {{ page }} of {{ pages }}</span>
+    <div class="flex items-center gap-1.5 flex-wrap">
+      {% if page > 1 %}<a href="{{ link(pg=page - 1) }}" hx-boost="true" class="btn btn-ghost btn-sm">← Prev</a>{% endif %}
+      {% for pnum in range([1, page - 2]|max, [pages, page + 2]|min + 1) %}
+      <a href="{{ link(pg=pnum) }}" hx-boost="true" class="btn btn-sm {% if pnum == page %}btn-primary{% else %}btn-ghost{% endif %}">{{ pnum }}</a>
+      {% endfor %}
+      {% if page < pages %}<a href="{{ link(pg=page + 1) }}" hx-boost="true" class="btn btn-ghost btn-sm">Next →</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+  {% else %}
+  <div class="py-12 text-center text-[13px] text-muted">
+    {% if q or source or status %}No contacts match these filters. <a href="/chats/contacts" hx-boost="true" class="underline text-ink">Show everyone</a>
+    {% else %}Nobody has written to you yet. When someone messages you on a connected channel, or leaves their details in the website chat, they appear here.{% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

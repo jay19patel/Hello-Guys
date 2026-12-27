@@ -86,6 +86,11 @@ MODULES: tuple[NavModule, ...] = (
         (
             NavItem("channels_overview", "Dashboard", DASH, "/chats/dash"),
             NavItem("inbox", "Inbox", "fa-solid fa-inbox", "/chats/inbox"),
+            NavItem("chat_contacts", "Contacts", "fa-solid fa-address-book", "/chats/contacts"),
+            NavItem(
+                "website_demo", "Try Website Chat", "fa-solid fa-comment-dots",
+                "/chats/website-demo", need="staff",
+            ),
             NavItem(
                 "channels_approvals", "AI Approvals", "fa-solid fa-user-check",
                 "/chats/approvals", need="ai",

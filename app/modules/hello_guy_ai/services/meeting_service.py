@@ -35,6 +35,11 @@ AGENT_PROFILES: dict[str, dict[str, str]] = {
         "voice": "en-GB-RyanNeural",
         "accent": "#4f46e5",
     },
+    "inbox_assistant": {
+        "role": "Replies, chats, emails and wishes",
+        "voice": "en-IN-NeerjaNeural",
+        "accent": "#db2777",
+    },
     "workspace_assistant": {
         "role": "Google Sheets, Calendar & Meet",
         "voice": "en-IN-PrabhatNeural",
@@ -65,8 +70,8 @@ AGENT_PROFILES: dict[str, dict[str, str]] = {
 DEFAULT_EXCLUDED_IDS = frozenset({"website_assistant", "hello_guy"})
 
 _BRIEFING_RE = re.compile(
-    r"\b(all\s+agents?|everyone|full\s+briefing|daily\s+briefing|standup|"
-    r"sab\s+log|sabhi|all\s+report|team\s+report)\b",
+    r"\b(all\s+agents?|full\s+briefing|daily\s+briefing|standup|all\s+reports?|"
+    r"team\s+report|(everyone|sab\s+log|sabhi)\b.*\b(report|update|status|briefing))\b",
     re.IGNORECASE,
 )
 _FOLLOWUP_RE = re.compile(
@@ -81,8 +86,20 @@ _KEYWORD_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
         "sales_assistant",
         re.compile(
             r"\b(lead\w*|opportunit\w*|crm|client\w*|customer\w*|deal\w*|sales|"
-            r"inquir\w*|follow[- ]?up\w*|meeting\w*|talking\s+points|email\w*|mail\w*)\b|"
+            r"inquir\w*|follow[- ]?up\w*|meeting\w*|talking\s+points|pipeline|payment\w*|"
+            r"invoice\w*|email\w*|mail\w*)\b|"
             r"(लीड|कस्टमर|ग्राहक|क्लाइंट|सेल|डील|फॉलोअप|मीटिंग)",
+            re.I,
+        ),
+    ),
+    (
+        "inbox_assistant",
+        re.compile(
+            r"\b(repl(y|ies|ied)|unanswered|respond\w*|jawab|messages?|msg|dm|inbox|"
+            r"whats\s*app|insta(gram)?|messenger|telegram|broadcast|"
+            r"(send|write|draft)\s+(an?\s+)?e-?mails?|e-?mail\s+(to|him|her|them|all)|"
+            r"wish(es)?|greet\w*|new\s+year|diwali|festival|bhej\w*)\b|"
+            r"(रिप्लाई|जवाब|मैसेज|संदेश|शुभकामना|बधाई|भेज)",
             re.I,
         ),
     ),
@@ -150,9 +167,7 @@ def resolve_effective_stt(
         "base_url": (cfg.stt_base_url if cfg else "")
         or os.environ.get("STT_BASE_URL")
         or app_cfg.stt_base_url,
-        "model": (cfg.stt_model if cfg else "")
-        or os.environ.get("STT_MODEL")
-        or app_cfg.stt_model,
+        "model": (cfg.stt_model if cfg else "") or os.environ.get("STT_MODEL") or app_cfg.stt_model,
         "api_key": raw_key or os.environ.get("STT_API_KEY") or app_cfg.stt_api_key,
     }
 
@@ -169,11 +184,15 @@ def resolve_effective_tts(
         except Exception:
             raw_key = ""
     provider = (
-        (cfg.tts_provider if cfg else "")
-        or os.environ.get("TTS_PROVIDER")
-        or app_cfg.tts_provider
-        or "edge"
-    ).strip().lower()
+        (
+            (cfg.tts_provider if cfg else "")
+            or os.environ.get("TTS_PROVIDER")
+            or app_cfg.tts_provider
+            or "edge"
+        )
+        .strip()
+        .lower()
+    )
     if provider not in ("edge", "openai", "chatterbox"):
         provider = "edge"
     base_url = (
@@ -189,16 +208,12 @@ def resolve_effective_tts(
     return {
         "provider": provider,
         "base_url": base_url,
-        "model": (cfg.tts_model if cfg else "")
-        or os.environ.get("TTS_MODEL")
-        or app_cfg.tts_model,
+        "model": (cfg.tts_model if cfg else "") or os.environ.get("TTS_MODEL") or app_cfg.tts_model,
         "api_key": raw_key or os.environ.get("TTS_API_KEY") or app_cfg.tts_api_key,
     }
 
 
-def split_speech_chunks(
-    text: str, *, first_max: int = 120, chunk_max: int = 220
-) -> list[str]:
+def split_speech_chunks(text: str, *, first_max: int = 120, chunk_max: int = 220) -> list[str]:
     """Split cleaned reply text into natural spoken chunks with a snappy first chunk."""
     normalized = re.sub(r"\s+", " ", text or "").strip()
     if not normalized:
@@ -261,10 +276,15 @@ def _keyword_route(
     for agent_id, pattern in _KEYWORD_RULES:
         if agent_id in available_ids and pattern.search(message):
             matched.append(agent_id)
-    if len(matched) > 1 and "general_assistant" in matched:
-        matched = [aid for aid in matched if aid != "general_assistant"]
-    if matched:
-        return (matched[:2], "Matched specialist by topic keywords")
+    # "client"/"customer" show up in every topic, so another specialist wins over sales.
+    for broad in ("general_assistant", "sales_assistant"):
+        if len(matched) > 1 and broad in matched:
+            matched = [aid for aid in matched if aid != broad]
+    if len(matched) == 1:
+        return (matched, "Matched specialist by topic keywords")
+    # Still several: one agent must own the request, or two would act on it twice.
+    if matched and not fallback_to_default:
+        return ([], "")
 
     if not fallback_to_default:
         return ([], "")
@@ -385,7 +405,14 @@ class MeetingService:
                 )
             return ([by_id[mode]], f"Directed to {by_id[mode]['name']}")
 
-        if last_agent_id and last_agent_id in by_id and _FOLLOWUP_RE.search(message):
+        # A short "yes / send it / haan bhej do", not "send happy new year to all clients".
+        is_short_reply = len(message.split()) <= 6
+        if (
+            last_agent_id
+            and last_agent_id in by_id
+            and is_short_reply
+            and _FOLLOWUP_RE.search(message)
+        ):
             return ([by_id[last_agent_id]], f"Continuing with {by_id[last_agent_id]['name']}")
 
         target_ids, reason = _keyword_route(message, available_ids, fallback_to_default=False)

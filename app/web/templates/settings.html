@@ -140,7 +140,7 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="caps block mb-1">Provider Preset</label>
-            <select name="provider" onchange="applyProviderPreset(this.value)" class="hg-select">
+            <select aria-label="Provider Preset" name="provider" onchange="applyProviderPreset(this.value)" class="hg-select">
               <option value="openai">OpenAI (gpt-4o-mini)</option>
               <option value="groq">Groq (llama-3.3-70b)</option>
               <option value="gemini">Google Gemini (gemini-2.5-flash)</option>
@@ -154,7 +154,7 @@
           </div>
           <div>
             <label class="caps block mb-1">Model Kind</label>
-            <select name="kind" class="hg-select">
+            <select aria-label="Model Kind" name="kind" class="hg-select">
               <option value="chat">Chat (Agents)</option>
               <option value="embedding">Embedding (RAG)</option>
             </select>
@@ -163,20 +163,20 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="caps block mb-1">Profile Name</label>
-            <input type="text" name="name" value="openai" required class="hg-input cred-proper" />
+            <input aria-label="Profile Name" type="text" name="name" value="openai" required class="hg-input cred-proper" />
           </div>
           <div>
             <label class="caps block mb-1">Model ID</label>
-            <input type="text" name="model_id" value="gpt-4o-mini" required class="hg-input cred-proper" />
+            <input aria-label="Model ID" type="text" name="model_id" value="gpt-4o-mini" required class="hg-input cred-proper" />
           </div>
         </div>
         <div>
           <label class="caps block mb-1">Base URL (Optional)</label>
-          <input type="text" name="api_base" placeholder="https://api.openai.com/v1" class="hg-input cred-proper" />
+          <input aria-label="Base URL (Optional)" type="text" name="api_base" placeholder="https://api.openai.com/v1" class="hg-input cred-proper" />
         </div>
         <div>
           <label class="caps block mb-1">API Key (Encrypted via Fernet)</label>
-          <input type="password" name="api_key" placeholder="sk-… or gsk_…" class="hg-input" />
+          <input aria-label="API Key (Encrypted via Fernet)" type="password" name="api_key" placeholder="sk-… or gsk_…" class="hg-input" />
         </div>
         <label class="inline-flex items-center gap-2 text-[12.5px] text-[color:var(--text-dark-2)] cursor-pointer min-h-[40px]">
           <input type="checkbox" name="is_default_chat" value="1" checked />
@@ -235,11 +235,11 @@
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
                   <label class="caps block mb-1">Profile Name</label>
-                  <input type="text" name="name" value="{{ m.name }}" required class="hg-input text-[12.5px] cred-proper" />
+                  <input aria-label="Profile Name" type="text" name="name" value="{{ m.name }}" required class="hg-input text-[12.5px] cred-proper" />
                 </div>
                 <div>
                   <label class="caps block mb-1">Provider</label>
-                  <select name="provider" class="hg-select text-[12.5px]">
+                  <select aria-label="Provider" name="provider" class="hg-select text-[12.5px]">
                     {% for pv, lbl in [('openai','OpenAI'),('groq','Groq'),('gemini','Gemini'),('mistral','Mistral'),('anthropic','Anthropic'),('deepseek','DeepSeek'),('openrouter','OpenRouter'),('ollama','Ollama'),('custom','Custom')] %}
                     <option value="{{ pv }}" {% if m_provider == pv %}selected{% endif %}>{{ lbl }}</option>
                     {% endfor %}
@@ -247,7 +247,7 @@
                 </div>
                 <div>
                   <label class="caps block mb-1">Kind</label>
-                  <select name="kind" class="hg-select text-[12.5px]">
+                  <select aria-label="Kind" name="kind" class="hg-select text-[12.5px]">
                     <option value="chat" {% if m.kind == 'chat' %}selected{% endif %}>chat</option>
                     <option value="image" {% if m.kind == 'image' %}selected{% endif %}>image</option>
                     <option value="embedding" {% if m.kind == 'embedding' %}selected{% endif %}>embedding</option>
@@ -257,16 +257,16 @@
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label class="caps block mb-1">Model ID</label>
-                  <input type="text" name="llm_model_id" value="{{ m.model_id }}" required class="hg-input text-[12.5px] cred-proper" />
+                  <input aria-label="Model ID" type="text" name="llm_model_id" value="{{ m.model_id }}" required class="hg-input text-[12.5px] cred-proper" />
                 </div>
                 <div>
                   <label class="caps block mb-1">Base URL</label>
-                  <input type="text" name="api_base" value="{{ m.api_base }}" placeholder="Provider default" class="hg-input text-[12.5px] cred-proper" />
+                  <input aria-label="Base URL" type="text" name="api_base" value="{{ m.api_base }}" placeholder="Provider default" class="hg-input text-[12.5px] cred-proper" />
                 </div>
               </div>
               <div>
                 <label class="caps block mb-1">Replace API Key (Optional)</label>
-                <input type="password" name="api_key" placeholder="{{ 'Saved · leave blank to keep existing key' if m.api_key_encrypted else 'Enter API key' }}" class="hg-input text-[12.5px]" />
+                <input aria-label="Replace API Key (Optional)" type="password" name="api_key" placeholder="{{ 'Saved · leave blank to keep existing key' if m.api_key_encrypted else 'Enter API key' }}" class="hg-input text-[12.5px]" />
               </div>
               <div class="flex flex-wrap items-center gap-4 text-[12px] text-muted">
                 <label class="inline-flex items-center gap-1.5 cursor-pointer">
@@ -315,14 +315,14 @@
         </div>
         <div class="md:col-span-3">
           <label class="caps block mb-1 text-[11px]">Voice</label>
-          <select name="voice" class="hg-select text-[12.5px]">
+          <select aria-label="Voice" name="voice" class="hg-select text-[12.5px]">
             <option value="">Language default</option>
             {% for code, lbl in voice_choices %}<option value="{{ code }}" {% if ag.voice == code %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
           </select>
         </div>
         <div class="md:col-span-3">
           <label class="caps block mb-1 text-[11px]">Model</label>
-          <select name="llm_model_id" class="hg-select text-[12.5px]">
+          <select aria-label="Model" name="llm_model_id" class="hg-select text-[12.5px]">
             <option value="">Workspace Default</option>
             {% for m in models %}<option value="{{ m.id }}" {% if ag.llm_model_id == m.id %}selected{% endif %}>{{ m.name }}</option>{% endfor %}
           </select>
@@ -368,7 +368,7 @@
       <form id="tts-config-form" hx-post="/web/settings/voices" hx-target="#app-main" class="space-y-2.5">
         <div>
           <label class="caps block mb-1">TTS Provider</label>
-          <select name="tts_provider" class="hg-select text-[12.5px]">
+          <select aria-label="TTS Provider" name="tts_provider" class="hg-select text-[12.5px]">
             <option value="edge" {% if effective_tts.provider == 'edge' %}selected{% endif %}>Edge TTS (Built-In · Free)</option>
             <option value="openai" {% if effective_tts.provider == 'openai' %}selected{% endif %}>OpenAI / Custom Speech API</option>
             <option value="chatterbox" {% if effective_tts.provider == 'chatterbox' %}selected{% endif %}>Chatterbox Voice Clone / Bridge</option>
@@ -377,16 +377,16 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div>
             <label class="caps block mb-1">TTS Base URL</label>
-            <input type="text" name="tts_base_url" value="{{ ai_cfg.tts_base_url }}" placeholder="{{ effective_tts.base_url or 'Optional (for OpenAI / Chatterbox)' }}" class="hg-input text-[12px] cred-proper" />
+            <input aria-label="TTS Base URL" type="text" name="tts_base_url" value="{{ ai_cfg.tts_base_url }}" placeholder="{{ effective_tts.base_url or 'Optional (for OpenAI / Chatterbox)' }}" class="hg-input text-[12px] cred-proper" />
           </div>
           <div>
             <label class="caps block mb-1">TTS Model</label>
-            <input type="text" name="tts_model" value="{{ ai_cfg.tts_model }}" placeholder="{{ effective_tts.model or 'tts-1' }}" class="hg-input text-[12px] cred-proper" />
+            <input aria-label="TTS Model" type="text" name="tts_model" value="{{ ai_cfg.tts_model }}" placeholder="{{ effective_tts.model or 'tts-1' }}" class="hg-input text-[12px] cred-proper" />
           </div>
         </div>
         <div>
           <label class="caps block mb-1">TTS API Key (Optional)</label>
-          <input type="password" name="tts_api_key" placeholder="{{ 'Saved · leave blank to keep' if ai_cfg.tts_api_key_encrypted else 'Optional key for OpenAI/Custom TTS' }}" class="hg-input text-[12px]" />
+          <input aria-label="TTS API Key (Optional)" type="password" name="tts_api_key" placeholder="{{ 'Saved · leave blank to keep' if ai_cfg.tts_api_key_encrypted else 'Optional key for OpenAI/Custom TTS' }}" class="hg-input text-[12px]" />
           {% if ai_cfg.tts_api_key_encrypted %}
           <label class="inline-flex items-center gap-2 text-[11.5px] text-muted mt-1"><input type="checkbox" name="clear_tts_api_key" value="1" /> Remove saved TTS key</label>
           {% endif %}
@@ -395,21 +395,21 @@
           <div class="cred-caption">Default Edge Fallback / Language Voices</div>
           <div>
             <label class="caps block mb-1">English</label>
-            <select name="tts_voice_en" class="hg-select text-[12.5px]">
+            <select aria-label="English" name="tts_voice_en" class="hg-select text-[12.5px]">
               <option value="">Default ({{ effective_voices.en }})</option>
               {% for code, lbl in voice_choices %}<option value="{{ code }}" {% if ai_cfg.tts_voice_en == code %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
             </select>
           </div>
           <div>
             <label class="caps block mb-1">Hindi</label>
-            <select name="tts_voice_hi" class="hg-select text-[12.5px]">
+            <select aria-label="Hindi" name="tts_voice_hi" class="hg-select text-[12.5px]">
               <option value="">Default ({{ effective_voices.hi }})</option>
               {% for code, lbl in voice_choices %}<option value="{{ code }}" {% if ai_cfg.tts_voice_hi == code %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
             </select>
           </div>
           <div>
             <label class="caps block mb-1">Gujarati</label>
-            <select name="tts_voice_gu" class="hg-select text-[12.5px]">
+            <select aria-label="Gujarati" name="tts_voice_gu" class="hg-select text-[12.5px]">
               <option value="">Default ({{ effective_voices.gu }})</option>
               {% for code, lbl in voice_choices %}<option value="{{ code }}" {% if ai_cfg.tts_voice_gu == code %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
             </select>
@@ -439,15 +439,15 @@
       <form id="stt-config-form" hx-post="/web/settings/stt" hx-target="#app-main" class="space-y-3">
         <div>
           <label class="caps block mb-1">Base URL</label>
-          <input type="text" name="stt_base_url" value="{{ ai_cfg.stt_base_url }}" placeholder="{{ effective_stt.base_url or 'Leave blank for built-in/browser speech' }}" class="hg-input cred-proper" />
+          <input aria-label="Base URL" type="text" name="stt_base_url" value="{{ ai_cfg.stt_base_url }}" placeholder="{{ effective_stt.base_url or 'Leave blank for built-in/browser speech' }}" class="hg-input cred-proper" />
         </div>
         <div>
           <label class="caps block mb-1">Model</label>
-          <input type="text" name="stt_model" value="{{ ai_cfg.stt_model }}" placeholder="{{ effective_stt.model }}" class="hg-input cred-proper" />
+          <input aria-label="Model" type="text" name="stt_model" value="{{ ai_cfg.stt_model }}" placeholder="{{ effective_stt.model }}" class="hg-input cred-proper" />
         </div>
         <div>
           <label class="caps block mb-1">API Key</label>
-          <input type="password" name="stt_api_key" placeholder="{{ 'Saved · leave blank to keep' if ai_cfg.stt_api_key_encrypted else 'Optional (required for Groq/OpenAI)' }}" class="hg-input" />
+          <input aria-label="API Key" type="password" name="stt_api_key" placeholder="{{ 'Saved · leave blank to keep' if ai_cfg.stt_api_key_encrypted else 'Optional (required for Groq/OpenAI)' }}" class="hg-input" />
         </div>
         {% if ai_cfg.stt_api_key_encrypted %}
         <label class="inline-flex items-center gap-2 text-[12px] text-muted"><input type="checkbox" name="clear_stt_api_key" value="1" /> Remove saved key</label>

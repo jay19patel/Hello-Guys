@@ -121,6 +121,65 @@ FAQS: list[dict[str, str]] = [
             "LLM API key settings, and mutations while keeping read-only views safe for Viewers."
         ),
     },
+    # Dummy visitor questions so the website chat demo has something real to answer from.
+    {
+        "question": "How much does a WhatsApp or website AI chatbot cost?",
+        "answer": (
+            "A WhatsApp or website AI chatbot trained on your services and FAQs starts at "
+            "INR 25,000 one-time setup plus INR 4,000 per month for hosting and support. "
+            "Bigger builds with CRM, bookings or payments are quoted after a free call."
+        ),
+    },
+    {
+        "question": "How long does a project usually take?",
+        "answer": (
+            "A chatbot or landing page takes 1 to 2 weeks. A custom CRM, dashboard or SaaS MVP "
+            "takes 4 to 8 weeks. You get a working demo every week."
+        ),
+    },
+    {
+        "question": "How do we start working together?",
+        "answer": (
+            "Book a free 30-minute call, share what you need, and we send a fixed quote with "
+            "milestones within 2 working days. Work starts after a 40% advance."
+        ),
+    },
+    {
+        "question": "What are your payment terms?",
+        "answer": (
+            "40% advance to start, 40% when the demo is approved and 20% at launch. "
+            "We accept UPI, bank transfer and cards; international clients can pay in USD."
+        ),
+    },
+    {
+        "question": "Do you work with clients outside India?",
+        "answer": (
+            "Yes. We are based in Gujarat, India and work with clients in India, the UAE, "
+            "the UK and the US. Calls happen on Google Meet in your time zone."
+        ),
+    },
+    {
+        "question": "Can I book a call with your team?",
+        "answer": (
+            "Yes. Share your name, phone or email and a good time in this chat, and the team "
+            "confirms a Google Meet slot. Calls are free and take about 30 minutes."
+        ),
+    },
+    {
+        "question": "Do you give support after launch?",
+        "answer": (
+            "Every project includes 30 days of free fixes. After that, monthly support plans "
+            "start at INR 4,000 and cover hosting, small changes and priority replies."
+        ),
+    },
+    {
+        "question": "Kya aap Hindi ya Hinglish mein chatbot bana sakte ho?",
+        "answer": (
+            "Haan. Bots English, Hindi, Hinglish aur Gujarati samajhte hain aur usi language "
+            "mein reply karte hain. Clinics, coaching classes aur shops ke liye booking bots "
+            "bhi banate hain."
+        ),
+    },
 ]
 
 BLOG_POSTS: list[dict[str, object]] = [

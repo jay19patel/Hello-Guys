@@ -30,7 +30,7 @@ Every department at **NJ Tech Studio (`njtechstudio.in`)** operates on one share
 2. **Sales, Proposals & Google Meet (`/sales`, `/google`)** — Customer directory, talking-point facts, opportunity pipeline stages, Google Calendar + Meet scheduling, and Google Sheets/Docs sync.
 3. **Client Delivery & PMS (`/projects`)** — Delivery timeline (Gantt), Kanban tasks, milestones, health tracking (`on_track` / `at_risk`), and logged vs expected hours.
 4. **Daily Execution & Hinglish Follow-Ups (`/my-day/follow-ups`, `/settings/jobs`)** — Natural-language English & Hinglish reminders (e.g. `"Kal shaam 5pm Priya ko proposal bhejna hai"`), due sweeps, operational briefs, and `arq` background job telemetry.
-5. **Real-Time AI Voice Team (`/ai/chat`, `/ai/dash`)** — 7 specialist AI agents collaborate live in voice/text with automatic English, Hindi, Hinglish, and Gujarati speech handling and paginated execution analytics.
+5. **Real-Time AI Voice Team (`/ai/chat`, `/ai/dash`)** — 8 specialist AI agents collaborate live in voice/text with automatic English, Hindi, Hinglish, and Gujarati speech handling and paginated execution analytics.
 
 ---
 
@@ -41,6 +41,7 @@ flowchart LR
     User["Voice (LiveKit WebRTC) / Web Chat"] --> Router["Smart AI Meeting Router (Keyword + LLM)"]
     Router --> General["general_assistant (Host)"]
     Router --> Sales["sales_assistant (CRM & Deals)"]
+    Router --> Inbox["inbox_assistant (Replies & Broadcasts)"]
     Router --> PM["project_planner (PMS & Milestones)"]
     Router --> Est["solution_estimator (BRD & Quotes)"]
     Router --> WS["workspace_assistant (Google Calendar/Meet/Sheets)"]
@@ -48,17 +49,18 @@ flowchart LR
     Router --> Ops["ops_analyst (Ops & Briefs)"]
 ```
 
-### 7 Streamlined Meeting Specialists (+ Public Site Bot)
+### 8 Streamlined Meeting Specialists (+ Public Site Bot)
 
 | Agent ID | Role | Key Domain Tools |
 | :--- | :--- | :--- |
 | `general_assistant` | Host & Smart Router | Direct bilingual replies, cross-agent delegation |
-| `sales_assistant` | Sales & CRM Lead | `create_customer`, `create_opportunity`, `get_talking_points`, `create_followup`, `schedule_google_meeting` |
-| `project_planner` | Project Manager | `project_health`, `list_projects`, `get_project`, `create_task`, `update_task`, `add_milestones` |
+| `sales_assistant` | Sales & CRM Lead | `create_customer`, `update_customer`, `get_customer` (360), `create_opportunity`, `update_opportunity(_status)`, `add_crm_note`, `deals_needing_attention`, `crm_summary`, payments, `create_followup` |
+| `inbox_assistant` | Replies, chats, emails & wishes | `list_awaiting_replies`, `get_contact_conversation`, `send_message`, `send_broadcast`, `confirm_pending_send` (sends only after the user says yes in a new message) |
+| `project_planner` | Project Manager | `list_projects`, `get_project`, `project_health`, `create_project`, `update_project`, `set_project_member`, `list_tasks`, `create_task`, `update_task`, `log_time`, `add_milestones`, `update_milestone` |
 | `solution_estimator` | Solution Architect & Estimator | `get_opportunity`, `list_crm_services`, `save_estimate`, `create_requirements_doc` |
 | `workspace_assistant` | Google Workspace Coordinator | `schedule_google_meeting`, `create_google_sheet`, `append_google_sheet_rows`, `create_google_doc` |
 | `site_analyst` | Website & Traffic Analyst | `site_content_summary`, `top_blog_posts`, `search_blog_posts`, `search_projects`, `search_faqs` |
-| `ops_analyst` | Ops Analyst | `project_health`, `list_follow_ups`, `save_brief` |
+| `ops_analyst` | Ops Analyst | `project_health`, `list_tasks`, `crm_summary`, `list_awaiting_replies`, `list_follow_ups`, `save_brief` |
 | `website_assistant` | Public Site & Channel Bot | `search_knowledge`, `create_opportunity` (isolated to public chat/channels) |
 
 ### Bilingual Hindi / Hinglish / Gujarati / English Voice Pipeline
@@ -76,7 +78,7 @@ flowchart LR
 | ![Hub Portal](docs/screenshots/01-hub-portal.png) | ![Core Overview](docs/screenshots/02-core-dashboard.png) |
 
 ### AI Meeting Room & Filtered Execution Telemetry (`/ai/chat`, `/ai/dash`)
-- **3-Column AI Room:** Enriched `Conversations` (first-prompt titles, previews, counts, delete) | Live Transcript | Full-height **Meeting Participants** showing real-time **`Thinking`**, **`Writing`**, **`Speaking`**, and **`Listening`** states across all 7 agents.
+- **3-Column AI Room:** Enriched `Conversations` (first-prompt titles, previews, counts, delete) | Live Transcript | Full-height **Meeting Participants** showing real-time **`Thinking`**, **`Writing`**, **`Speaking`**, and **`Listening`** states across all 8 agents.
 - **Paginated AI Analytics:** Per-agent utilization cards and searchable, filterable **Recent Agent Executions** (`agent_id`, `status`, `q`, `page_size`).
 
 ![AI Meeting Room](docs/screenshots/05-ai-meeting.png)

@@ -127,11 +127,11 @@
   <form hx-post="/web/cms/settings" hx-target="#app-main" class="space-y-3">
     <div>
       <label class="caps block mb-1">Brand Name</label>
-      <input type="text" name="brand_name" value="{{ site.brand_name or 'Hello Guys' }}" class="hg-input cred-proper" />
+      <input aria-label="Brand Name" type="text" name="brand_name" value="{{ site.brand_name or 'Hello Guys' }}" class="hg-input cred-proper" />
     </div>
     <div>
       <label class="caps block mb-1">Tagline</label>
-      <input type="text" name="tagline" value="{{ site.tagline or '' }}" class="hg-input cred-proper" />
+      <input aria-label="Tagline" type="text" name="tagline" value="{{ site.tagline or '' }}" class="hg-input cred-proper" />
     </div>
     <button type="submit" class="btn {{ 'btn-ghost' if ai_enabled else 'btn-primary' }} w-full justify-center">Save Settings</button>
   </form>

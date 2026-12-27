@@ -251,6 +251,7 @@
       <div>
         <div class="cred-meta">directory</div>
         <h2 class="cred-card-title text-[color:var(--text-hero)]">Channel Contacts ({{ overview.directory|length }})</h2>
+        <a href="/chats/contacts" hx-boost="true" class="text-[12.5px] font-semibold text-[color:var(--text-hero)] hover:underline">Full contact list (real people only) →</a>
       </div>
       <div class="flex items-center gap-2 flex-wrap">
         <input type="search" id="channelsContactSearch" oninput="filterChannelContacts()" placeholder="Search contacts..." class="hg-input w-44" />
@@ -339,7 +340,7 @@
       <form hx-post="/web/channels/accounts" hx-target="#app-main" class="space-y-3">
         <div>
           <label class="cred-meta block mb-1">Platform</label>
-          <select name="platform" x-model="plat" class="hg-select">
+          <select aria-label="Platform" name="platform" x-model="plat" class="hg-select">
             <option value="whatsapp">WhatsApp Cloud API</option>
             <option value="instagram">Instagram Messaging &amp; Reels</option>
             <option value="facebook">Facebook Messenger</option>
@@ -500,12 +501,12 @@
   <form hx-get="/chats/webhooks" hx-target="#app-main" class="card p-4 flex flex-wrap items-center gap-2.5">
     <input type="hidden" name="page" value="1" />
     <input type="search" name="wh_q" value="{{ wf.q }}" placeholder="Search sender, account ID, error or payload..." class="hg-input flex-1 min-w-[220px]" />
-    <select name="wh_provider" class="hg-select w-auto min-w-[130px]" onchange="this.form.requestSubmit()">
+    <select aria-label="Filter by provider" name="wh_provider" class="hg-select w-auto min-w-[130px]" onchange="this.form.requestSubmit()">
       <option value="" {% if not wf.provider %}selected{% endif %}>All Providers</option>
       <option value="meta" {% if wf.provider == 'meta' %}selected{% endif %}>Meta (WA / IG / FB)</option>
       <option value="telegram" {% if wf.provider == 'telegram' %}selected{% endif %}>Telegram</option>
     </select>
-    <select name="wh_status" class="hg-select w-auto min-w-[130px]" onchange="this.form.requestSubmit()">
+    <select aria-label="Filter by status" name="wh_status" class="hg-select w-auto min-w-[130px]" onchange="this.form.requestSubmit()">
       <option value="" {% if not wf.status %}selected{% endif %}>All Statuses</option>
       <option value="processed" {% if wf.status == 'processed' %}selected{% endif %}>Processed</option>
       <option value="failed" {% if wf.status == 'failed' %}selected{% endif %}>Failed</option>

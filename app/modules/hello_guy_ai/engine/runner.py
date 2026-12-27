@@ -6,7 +6,7 @@ from typing import Any
 
 import structlog
 
-from app.core.cache import CachePort
+from app.core.cache import CachePort, safe_bump_namespace_version
 from app.core.exceptions import ValidationError
 from app.core.realtime import RealtimeEvent, RealtimeHub
 from app.core.security import CipherService
@@ -29,6 +29,9 @@ from app.modules.hello_guy_ai.repositories.ai_repository import (
     RunRepository,
 )
 
+# All a website visitor's bot may use: public company knowledge and the clock.
+VISITOR_TOOLS = frozenset({"search_knowledge", "get_current_datetime"})
+
 
 class AgentRunner:
     """Runs multi-turn tool-calling agent loops and persists every message turn cleanly."""
@@ -48,7 +51,7 @@ class AgentRunner:
         cipher: CipherService,
         cache: CachePort,
         realtime: RealtimeHub,
-        max_steps: int = 8,
+        max_steps: int = 12,
     ) -> None:
         self._uow = uow
         self._ai_configs = ai_configs
@@ -71,6 +74,7 @@ class AgentRunner:
         thread: Thread,
         delegation_depth: int = 0,
         voice_call: bool = False,
+        root_thread_id: str = "",
     ) -> Run:
         """Execute an agent Run through tool calls until completion, pause, or stop."""
         try:
@@ -78,9 +82,7 @@ class AgentRunner:
             target_agent_id = run.agent_id or thread.agent_id
             agent = await self._agents.get_by_agent_id(target_agent_id)
             if agent is None or not agent.is_active:
-                raise AgentNotFoundError(
-                    f"Agent '{target_agent_id}' was not found or is inactive."
-                )
+                raise AgentNotFoundError(f"Agent '{target_agent_id}' was not found or is inactive.")
             model_cfg = await self._resolve_model(agent)
             run.status = "running"
             await self._uow.commit()
@@ -91,7 +93,13 @@ class AgentRunner:
             )
             history = await self._messages.list_for_thread(thread.id, limit=40)
             llm_messages = self._format_messages(system_prompt=system_prompt, history=list(history))
-            tool_specs = self._tools.openai_specs(list(agent.allowed_tools_json))
+            # No signed-in user means a website visitor (or work delegated from one): read-only
+            # public knowledge, whatever the agent's own list says. An empty list means "all".
+            visitor = thread.user_id is None
+            tool_names = list(agent.allowed_tools_json)
+            if visitor:
+                tool_names = [name for name in tool_names if name in VISITOR_TOOLS]
+            tool_specs = self._tools.openai_specs(tool_names) if tool_names or not visitor else []
 
             for _step in range(self._max_steps):
                 if await self._is_stopped(run.id):
@@ -154,11 +162,14 @@ class AgentRunner:
                     run_id=run.id,
                     timezone=thread.timezone,
                     delegation_depth=delegation_depth,
+                    root_thread_id=root_thread_id or thread.id,
                 )
-                allowed = set(agent.allowed_tools_json)
+                allowed = set(tool_names)
+                any_ok = False
                 for tc in response.tool_calls:
                     # Enforce the agent's whitelist: the LLM may name tools it was never offered.
-                    tool = self._tools.get(tc.name) if not allowed or tc.name in allowed else None
+                    offered = tc.name in allowed or (not allowed and not visitor)
+                    tool = self._tools.get(tc.name) if offered else None
                     if tool is None:
                         result_payload = {"ok": False, "error": f"Unknown tool '{tc.name}'."}
                     else:
@@ -181,6 +192,7 @@ class AgentRunner:
                             {"tool": tc.name, "args": tc.arguments},
                         )
                         res = await tool.execute(ctx, tc.arguments)
+                        any_ok = any_ok or res.ok
                         result_payload = (
                             {"ok": True, "data": res.data}
                             if res.ok
@@ -212,9 +224,28 @@ class AgentRunner:
                     )
 
                 await self._uow.commit()
+                if any_ok:
+                    # CRM and project pages are cached; AI writes must show up there at once.
+                    await safe_bump_namespace_version(self._cache, "crm", "portal")
 
+            # Out of steps: one last call without tools so the person still gets an answer.
+            response = await self._llm.complete(model=model_cfg, messages=llm_messages, tools=None)
+            run.prompt_tokens += response.prompt_tokens
+            run.completion_tokens += response.completion_tokens
+            await self._messages.add(
+                Message(
+                    thread_id=thread.id,
+                    run_id=run.id,
+                    role="assistant",
+                    content=response.content,
+                    name=agent.agent_id,
+                )
+            )
             run.status = "succeeded"
             await self._uow.commit()
+            await self._emit(
+                run.id, "run.succeeded", {"run_id": run.id, "content": response.content}
+            )
             return run
         except asyncio.CancelledError:
             await self._fail_run_safely(
@@ -312,6 +343,12 @@ class AgentRunner:
                 "Hindi using Devanagari script (keep product/tech terms like "
                 "CRM, Lead, Projects in English). Never claim an action succeeded unless its tool "
                 "returned ok=true."
+            )
+        elif user_id is None:
+            parts.append(
+                "You are chatting with a visitor on the company website. Reply in the language "
+                "of their last message, in 2 to 4 short sentences. Never mention tools, agents, "
+                "IDs, the CRM, the CMS or any internal system."
             )
         else:
             parts.append(

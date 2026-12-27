@@ -136,7 +136,7 @@
         <option value="{{ ag.agent_id }}" {% if filter_agent_id == ag.agent_id %}selected{% endif %}>{{ ag.name }}</option>
         {% endfor %}
       </select>
-      <select name="status" onchange="this.form.requestSubmit()" class="hg-select w-36">
+      <select aria-label="Filter by status" name="status" onchange="this.form.requestSubmit()" class="hg-select w-36">
         <option value="">All Statuses</option>
         {% for st in ['succeeded', 'running', 'queued', 'paused', 'failed', 'stopped'] %}
         <option value="{{ st }}" {% if filter_status == st %}selected{% endif %}>{{ st|title }}</option>

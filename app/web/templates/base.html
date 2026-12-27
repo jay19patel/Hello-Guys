@@ -355,10 +355,10 @@
   <div id="search-modal"
     class="fixed inset-0 z-[70] bg-bg/80 backdrop-blur-sm hidden items-start justify-center pt-[12vh] px-4"
     onclick="if(event.target===this) closeSearchModal()">
-    <div class="w-full max-w-xl card overflow-hidden">
+    <div class="w-full max-w-xl card overflow-hidden" role="dialog" aria-modal="true" aria-label="Search workspace">
       <div class="px-5 py-4 flex items-center gap-3">
         <i class="fa-solid fa-magnifying-glass text-muted text-sm"></i>
-        <input id="search-modal-input" type="search"
+        <input id="search-modal-input" type="search" aria-label="Search workspace"
           placeholder="search customers, deals, follow-ups, projects, cms, briefs…"
           class="w-full bg-transparent text-[14px] text-ink placeholder:text-muted focus:outline-none" />
         <button type="button" onclick="closeSearchModal()"
@@ -371,13 +371,13 @@
   </div>
 
   <div id="hg-sb-tooltip" role="tooltip" aria-hidden="true"></div>
-  <div id="toast-stack" class="fixed right-4 bottom-4 z-[80] flex flex-col gap-2 max-w-sm"></div>
+  <div id="toast-stack" role="status" class="fixed right-4 bottom-4 z-[80] flex flex-col gap-2 max-w-sm"></div>
   {% if ai_enabled %}
   <script src="/static/live-meeting.js?v=20261216h"></script>
   {% else %}
   <script>try { sessionStorage.removeItem('hg_live_meeting_v1'); } catch (_) { }</script>
   {% endif %}
-  <script src="/static/app.js?v=20261223"></script>
+  <script src="/static/app.js?v=20261226"></script>
   {% if session and session.is_staff %}<script src="/static/recorder.js?v=20261223"></script>{% endif %}
 </body>
 

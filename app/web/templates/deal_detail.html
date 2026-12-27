@@ -18,7 +18,7 @@
   </div>
   {% if session.is_staff %}
   <form hx-post="/web/crm/opportunities/{{ opp.id }}/status?next={{ here|urlencode }}" hx-target="#app-main" class="flex items-center gap-2 shrink-0">
-    <select name="status" class="hg-select w-40">
+    <select aria-label="Deal status" name="status" class="hg-select w-40">
       {% for s in steps + ['lost'] %}<option value="{{ s }}" {% if opp.status == s %}selected{% endif %}>{{ s|deal_stage }}</option>{% endfor %}
     </select>
     <button type="submit" class="btn btn-primary btn-sm">Update stage</button>
@@ -91,7 +91,7 @@
         <form hx-post="/web/pms/projects" hx-target="#app-main" class="space-y-2">
           <input type="hidden" name="customer_id" value="{{ c.id }}" />
           <input type="hidden" name="opportunity_id" value="{{ opp.id }}" />
-          <input type="text" name="name" required value="{{ opp.title }}" class="hg-input" />
+          <input aria-label="Project name" type="text" name="name" required value="{{ opp.title }}" class="hg-input" />
           <label class="block text-[12px] text-muted">Deadline<input type="date" name="due_date" class="hg-input mt-1" /></label>
           <input type="hidden" name="budget" value="{{ opp.won_value or opp.estimated_value or 0 }}" />
           <button type="submit" class="btn {% if opp.status == 'won' %}btn-primary{% else %}btn-ghost{% endif %} btn-sm w-full justify-center">Create project</button>

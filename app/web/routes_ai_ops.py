@@ -1,5 +1,6 @@
 """SSR & HTMX routes for Multi-Agent Studio, Unified Inbox, Ops, Channels, and Settings."""
 
+from collections import Counter
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Form, HTTPException, Request, Response, status
@@ -11,7 +12,9 @@ from app.core.permissions import UserRole
 from app.modules.auth_identity.api.schemas import UserCreate, UserUpdate
 from app.modules.auth_identity.dependencies import AuthServiceDep
 from app.modules.channels.dependencies import ChannelServiceDep
+from app.modules.cms.dependencies import CmsStudioDep
 from app.modules.conversations.router import ConversationsDep
+from app.modules.conversations.services import filter_contacts
 from app.modules.crm.dependencies import CustomerProfileDep, OpportunityServiceDep
 from app.modules.google_workspace.dependencies import BusinessGoogleOAuthDep
 from app.modules.hello_guy_ai.dependencies import AIConsoleDep, ChatServiceDep
@@ -27,6 +30,7 @@ from app.shared.schemas import PageParams
 from app.web.deps import (
     WebAdminDep,
     WebSessionDep,
+    WebStaffDep,
     external_base_url,
     page_slug,
     redirect_see_other,
@@ -258,6 +262,93 @@ async def web_delete_agent_thread(
         return redirect_see_other("/", request=request)
     await chat.delete_thread(thread_id=thread_id, actor=session.principal)
     return redirect_see_other("/ai/chat", request=request)
+
+
+# Dummy visitors and questions for the website chat demo.
+DEMO_VISITORS = (
+    "Priya from Pune",
+    "Rahul from Ahmedabad",
+    "Sara from Dubai",
+    "Arjun from Bengaluru",
+    "Meera from Mumbai",
+    "Dev from Surat",
+)
+DEMO_QUESTIONS = (
+    "What services do you offer?",
+    "How much does a WhatsApp AI chatbot cost?",
+    "How long does a project usually take?",
+    "Do you work with clients outside India?",
+    "Can I book a call with your team?",
+    "Mujhe apne clinic ke liye booking bot chahiye, kaise start karein?",
+)
+
+
+@router.get("/chats/website-demo")
+async def website_demo_page(
+    request: Request, session: WebStaffDep, conv: ConversationsDep, studio: CmsStudioDep
+) -> Response:
+    site = await studio.get_site_settings()
+    return render_page(
+        request,
+        "website_chat_demo.html",
+        session=session,
+        active_module="channels",
+        active_nav="website_demo",
+        page_title="Try Website Chat",
+        bot=await conv.website_bot_status(),
+        brand=site.brand_name or "Website chat",
+        demo={"visitors": DEMO_VISITORS, "questions": DEMO_QUESTIONS},
+    )
+
+
+CONTACT_SOURCES = ("whatsapp", "instagram", "facebook", "telegram", "website")
+CONTACTS_PER_PAGE = 50
+
+
+@router.get("/chats/contacts")
+async def chat_contacts_page(
+    request: Request,
+    session: WebSessionDep,
+    conv: ConversationsDep,
+    profiles: CustomerProfileDep,
+    q: str = "",
+    source: str = "",
+    status: str = "",
+    show_all: bool = False,
+    page: int = 1,
+) -> Response:
+    """Everyone who really reached out on any channel, with their CRM record if there is one."""
+    source = source if source in CONTACT_SOURCES else ""
+    status = "waiting" if status == "waiting" else ""
+    people = await conv.list_contacts(show_all=show_all)
+    shown = filter_contacts(people, q=q, source=source, waiting=bool(status))
+    pages = max(1, -(-len(shown) // CONTACTS_PER_PAGE))
+    page = min(max(1, page), pages)
+    rows = shown[(page - 1) * CONTACTS_PER_PAGE : page * CONTACTS_PER_PAGE]
+    for row in rows:
+        if row["kind"] == "contact":  # website leads already carry their customer
+            row["customer"] = await profiles.customer_for_contact(int(row["id"]))
+    return render_page(
+        request,
+        "chat_contacts.html",
+        session=session,
+        active_module="channels",
+        active_nav="chat_contacts",
+        page_title="Contacts",
+        rows=rows,
+        shown_total=len(shown),
+        everyone=len(people),
+        by_source=Counter(p["source"] for p in people),
+        waiting_total=sum(1 for p in people if p["waiting"]),
+        sources=CONTACT_SOURCES,
+        q=q,
+        source=source,
+        status=status,
+        show_all=show_all,
+        page=page,
+        pages=pages,
+        first_row=(page - 1) * CONTACTS_PER_PAGE + 1,
+    )
 
 
 @router.get("/chats/inbox")
