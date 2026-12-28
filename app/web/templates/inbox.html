@@ -2,9 +2,9 @@
 {% block content %}
 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
   <div class="min-w-0">
-    <div class="cred-meta mb-1.5">Website, WhatsApp, Instagram &amp; more</div>
+    <div class="cred-meta mb-1.5">Website, WhatsApp, Instagram, Email, Google Chat &amp; more</div>
     <h1 class="cred-hero-title">Inbox</h1>
-    <p class="cred-body-copy text-muted mt-2">{{ 'Handle website widget visitors, WhatsApp/Instagram contacts, and AI-to-human handoffs.' if ai_enabled else 'Handle website widget visitors and WhatsApp/Instagram contacts manually.' }}</p>
+    <p class="cred-body-copy text-muted mt-2">{{ 'Handle website widget visitors, WhatsApp, Instagram, Email, Google Chat, and AI-to-human handoffs.' if ai_enabled else 'Handle website widget visitors, WhatsApp, Instagram, Email, and Google Chat manually.' }}</p>
   </div>
 </div>
 
@@ -62,7 +62,7 @@
           <span class="cred-chip cred-chip--neutral">{{ (selected.source or 'website')|lower }}</span>
         </div>
         <div class="cred-caption truncate mt-0.5">
-          {% if sel_is_contact and selected.account_name %}{{ selected.account_name }} · Social Channel{% else %}Website Live Chat{% endif %}
+          {% if sel_is_contact and selected.account_name %}{{ selected.account_name }} · {{ 'Email Channel' if selected.source == 'email' else ('Google Chat' if selected.source == 'google_chat' else 'Social Channel') }}{% else %}Website Live Chat{% endif %}
         </div>
       </div>
       <div class="flex items-center gap-2 shrink-0">

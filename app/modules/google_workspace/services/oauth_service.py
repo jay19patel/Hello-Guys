@@ -43,6 +43,10 @@ GOOGLE_OAUTH_SCOPES: tuple[str, ...] = (
     # reconnect once to grant these.
     "https://www.googleapis.com/auth/gmail.readonly",
     "https://www.googleapis.com/auth/gmail.send",
+    # Google Chat (chat.google.com): sync spaces & send/receive messages via Google login.
+    "https://www.googleapis.com/auth/chat.spaces.readonly",
+    "https://www.googleapis.com/auth/chat.messages.readonly",
+    "https://www.googleapis.com/auth/chat.messages.create",
 )
 
 
@@ -66,6 +70,8 @@ GOOGLE_PERMISSIONS: tuple[tuple[str, str, str], ...] = (
     ("https://www.googleapis.com/auth/spreadsheets", "Sheets", "fa-table"),
     ("https://www.googleapis.com/auth/gmail.readonly", "Read Gmail", "fa-envelope-open"),
     ("https://www.googleapis.com/auth/gmail.send", "Send Gmail", "fa-paper-plane"),
+    ("https://www.googleapis.com/auth/chat.spaces.readonly", "Google Chat Spaces", "fa-comments"),
+    ("https://www.googleapis.com/auth/chat.messages.create", "Send Google Chat", "fa-comment-dots"),
 )
 
 

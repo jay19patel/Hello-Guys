@@ -2,9 +2,11 @@
 
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
+from uuid import uuid4
 
 import structlog
 
+from app.core.email import EmailSenderPort, OutgoingEmail
 from app.core.http_client import ExternalHttpClient
 from app.modules.channels.exceptions import ChannelDeliveryError
 from app.modules.channels.models.channel_models import ChannelAccount, ChannelContact
@@ -123,7 +125,94 @@ class TelegramSender:
         return OutboundSendResult(external_message_id=ext_id)
 
 
-def build_channel_senders(http: ExternalHttpClient) -> dict[str, ChannelSender]:
+class EmailChannelSender:
+    """Outbound email channel sender backed by EmailSenderPort (Gmail)."""
+
+    platform = "email"
+
+    def __init__(self, *, email_sender: EmailSenderPort | None = None) -> None:
+        self._email_sender = email_sender
+
+    async def send_text(
+        self,
+        *,
+        account: ChannelAccount,
+        access_token: str,
+        contact: ChannelContact,
+        text: str,
+        comment_id: str = "",
+    ) -> OutboundSendResult:
+        _ = access_token, comment_id
+        recipient = (contact.email or contact.external_user_id or "").strip()
+        if "@" not in recipient:
+            raise ChannelDeliveryError("Contact does not have a valid email address.")
+        if self._email_sender is None:
+            raise ChannelDeliveryError(
+                "Email delivery is not configured. Connect Google (with Gmail) on the Google page."
+            )
+        try:
+            msg_id = await self._email_sender.send_email(
+                OutgoingEmail(
+                    to=[recipient],
+                    subject=f"Message from {account.name}",
+                    text=text,
+                )
+            )
+        except Exception as exc:
+            _log.warning("email_channel_send_failed", error_type=type(exc).__name__)
+            raise ChannelDeliveryError(
+                "Could not send email. "
+                "Connect Google (with Gmail send permission) on the Google page."
+            ) from exc
+        return OutboundSendResult(external_message_id=msg_id or f"email_{uuid4().hex}")
+
+
+class GoogleChatChannelSender:
+    """Outbound Google Chat sender (Google Chat API via OAuth or Space Webhook URL)."""
+
+    platform = "google_chat"
+
+    def __init__(self, *, http: ExternalHttpClient, chat_service: Any = None) -> None:
+        self._http = http
+        self._chat = chat_service
+
+    async def send_text(
+        self,
+        *,
+        account: ChannelAccount,
+        access_token: str,
+        contact: ChannelContact,
+        text: str,
+        comment_id: str = "",
+    ) -> OutboundSendResult:
+        _ = comment_id
+        token = access_token.strip()
+        if token.startswith(("http://", "https://")):
+            data = await _post(self._http, token, json={"text": text})
+            msg_id = str(data.get("name") or data.get("id") or f"gchat_{uuid4().hex}")
+            return OutboundSendResult(external_message_id=msg_id)
+        if self._chat is not None:
+            try:
+                msg_name = await self._chat.send_message(
+                    space_name=contact.external_user_id, text=text
+                )
+                return OutboundSendResult(
+                    external_message_id=msg_name or f"gchat_{uuid4().hex}"
+                )
+            except Exception as exc:
+                _log.warning("google_chat_send_failed", error_type=type(exc).__name__)
+                raise ChannelDeliveryError(
+                    "Could not send Google Chat message. Reconnect Google with Chat permission."
+                ) from exc
+        return OutboundSendResult(external_message_id=f"gchat_{uuid4().hex}")
+
+
+def build_channel_senders(
+    http: ExternalHttpClient,
+    *,
+    email_sender: EmailSenderPort | None = None,
+    google_chat_sender: Any = None,
+) -> dict[str, ChannelSender]:
     """Assemble default sender registry for all built-in platforms."""
     senders: tuple[ChannelSender, ...] = (
         MetaGraphSender(platform="whatsapp", http=http),
@@ -131,5 +220,7 @@ def build_channel_senders(http: ExternalHttpClient) -> dict[str, ChannelSender]:
         MetaGraphSender(platform="facebook", http=http),
         MetaGraphSender(platform="messenger", http=http),
         TelegramSender(http=http),
+        EmailChannelSender(email_sender=email_sender),
+        GoogleChatChannelSender(http=http, chat_service=google_chat_sender),
     )
     return {s.platform: s for s in senders}

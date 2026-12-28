@@ -252,10 +252,166 @@ class TelegramWebhookAdapter:
         ]
 
 
+class _SharedSecretWebhookMixin:
+    """Shared secret-header verification for custom JSON channel webhooks (Email / Google Meet)."""
+
+    def verify_challenge(
+        self, query_params: Mapping[str, str], expected_verify_token: str
+    ) -> str | None:
+        challenge = query_params.get("hub.challenge") or query_params.get("challenge")
+        token = query_params.get("hub.verify_token") or query_params.get("verify_token")
+        if (
+            expected_verify_token
+            and token
+            and hmac.compare_digest(token.encode(), expected_verify_token.encode())
+        ):
+            return challenge or "ok"
+        return None
+
+    def verify_signature(self, headers: Mapping[str, str], raw_body: bytes, secret: str) -> bool:
+        _ = raw_body
+        if not secret:
+            return True
+        token = (
+            headers.get("x-webhook-secret")
+            or headers.get("X-Webhook-Secret")
+            or headers.get("authorization", "").removeprefix("Bearer ").strip()
+        )
+        return bool(token and hmac.compare_digest(token.encode(), secret.encode()))
+
+
+class EmailWebhookAdapter(_SharedSecretWebhookMixin):
+    """Handles inbound Email / Gmail bridge webhooks into the Email channel."""
+
+    provider_slug = "email"
+
+    def extract_idempotency_key(self, raw_body: bytes, payload: dict[str, Any]) -> str:
+        msg_id = payload.get("message_id") or payload.get("id")
+        if msg_id:
+            return f"email:{msg_id}"
+        return f"email:{hashlib.sha256(raw_body).hexdigest()[:32]}"
+
+    def normalize(
+        self, payload: dict[str, Any], *, account_ref: str = ""
+    ) -> list[NormalizedWebhookEvent]:
+        sender_email = str(
+            payload.get("from_email")
+            or payload.get("sender_email")
+            or payload.get("from")
+            or payload.get("email")
+            or ""
+        ).strip()
+        if not sender_email:
+            return []
+        subject = str(payload.get("subject") or "").strip()
+        body = str(
+            payload.get("text") or payload.get("body") or payload.get("snippet") or ""
+        ).strip()
+        text = f"[{subject}] {body}".strip() if subject and body else (body or subject)
+        receiver = str(
+            payload.get("to") or payload.get("account_id") or account_ref or "default"
+        ).strip()
+        return [
+            NormalizedWebhookEvent(
+                provider="email",
+                event_kind="channel.message",
+                platform="email",
+                external_account_id=receiver,
+                external_user_id=sender_email.lower(),
+                external_event_id=str(
+                    payload.get("message_id")
+                    or payload.get("id")
+                    or hashlib.sha256(text.encode()).hexdigest()[:24]
+                ),
+                text=text,
+                sender_name=str(payload.get("sender_name") or payload.get("name") or "").strip(),
+                message_type="text",
+                raw_payload=payload,
+            )
+        ]
+
+
+class GoogleChatWebhookAdapter(_SharedSecretWebhookMixin):
+    """Handles inbound Google Chat (chat.google.com) webhooks & Workspace events."""
+
+    provider_slug = "google_chat"
+
+    def extract_idempotency_key(self, raw_body: bytes, payload: dict[str, Any]) -> str:
+        msg_obj = payload.get("message") or {}
+        msg_id = msg_obj.get("name") or payload.get("message_id") or payload.get("id")
+        if msg_id:
+            return f"gchat:{msg_id}"
+        return f"gchat:{hashlib.sha256(raw_body).hexdigest()[:32]}"
+
+    def normalize(
+        self, payload: dict[str, Any], *, account_ref: str = ""
+    ) -> list[NormalizedWebhookEvent]:
+        msg_obj = payload.get("message") if isinstance(payload.get("message"), dict) else {}
+        space_obj = payload.get("space") if isinstance(payload.get("space"), dict) else {}
+        sender_obj = (
+            msg_obj.get("sender")
+            or payload.get("user")
+            or (payload.get("sender") if isinstance(payload.get("sender"), dict) else {})
+            or {}
+        )
+        space_id = str(
+            space_obj.get("name")
+            or payload.get("space_id")
+            or payload.get("space_name")
+            or account_ref
+            or "default"
+        ).strip()
+        user_id = str(
+            space_obj.get("name")
+            or sender_obj.get("name")
+            or sender_obj.get("email")
+            or payload.get("sender_id")
+            or payload.get("from")
+            or ""
+        ).strip()
+        if not user_id:
+            return []
+        text = str(
+            msg_obj.get("text") or payload.get("text") or payload.get("message") or ""
+        ).strip()
+        if not text:
+            return []
+        sender_name = str(
+            space_obj.get("displayName")
+            or sender_obj.get("displayName")
+            or payload.get("sender_name")
+            or payload.get("name")
+            or ""
+        ).strip()
+        ext_acct = str(payload.get("account_id") or account_ref or "default").strip()
+        ext_event = str(
+            msg_obj.get("name")
+            or payload.get("message_id")
+            or payload.get("id")
+            or hashlib.sha256(f"{space_id}:{user_id}:{text}".encode()).hexdigest()[:24]
+        )
+        return [
+            NormalizedWebhookEvent(
+                provider="google_chat",
+                event_kind="channel.message",
+                platform="google_chat",
+                external_account_id=ext_acct,
+                external_user_id=user_id,
+                external_event_id=ext_event,
+                text=text,
+                sender_name=sender_name,
+                message_type="text",
+                raw_payload=payload,
+            )
+        ]
+
+
 def default_webhook_adapters() -> dict[str, WebhookProviderAdapter]:
     """Instantiate built-in webhook vendor adapters."""
     adapters: tuple[WebhookProviderAdapter, ...] = (
         MetaWebhookAdapter(),
         TelegramWebhookAdapter(),
+        EmailWebhookAdapter(),
+        GoogleChatWebhookAdapter(),
     )
     return {a.provider_slug: a for a in adapters}

@@ -296,8 +296,40 @@ class MetaChannelInspector:
     async def verify_connection(
         self, account: ChannelAccount, access_token: str, graph_version: str
     ) -> TokenVerifyResult:
-        """Run live verification against Meta Graph or Telegram and update token health."""
+        """Run live verification against Meta Graph, Telegram, Email, or Google Meet."""
         token = access_token.strip()
+        if account.platform == "email":
+            account.token_checked_at = utc_now()
+            if "@" in account.external_account_id:
+                account.token_is_valid = True
+                account.token_error = ""
+                return TokenVerifyResult(
+                    level="ok",
+                    message=(
+                        f"Email channel ready for {account.external_account_id}. "
+                        "Outbound replies use your connected Google (Gmail) account."
+                    ),
+                )
+            msg = "External account ID must be a valid email address."
+            account.token_is_valid = False
+            account.token_error = msg
+            return TokenVerifyResult(level="error", message=msg)
+
+        if account.platform == "google_chat":
+            account.token_checked_at = utc_now()
+            if account.external_account_id.strip():
+                account.token_is_valid = True
+                account.token_error = ""
+                return TokenVerifyResult(
+                    level="ok",
+                    message=(
+                        f"Google Chat channel active for '{account.external_account_id}'."
+                    ),
+                )
+            account.token_is_valid = False
+            account.token_error = "Google email or Space ID is required."  # noqa: S105
+            return TokenVerifyResult(level="error", message=account.token_error)
+
         if not token:
             return TokenVerifyResult(
                 level="error",
