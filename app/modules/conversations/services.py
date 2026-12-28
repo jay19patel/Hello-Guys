@@ -1,5 +1,6 @@
 """Unified inbox aggregation & website live-chat handoff service."""
 
+import re
 from datetime import UTC, datetime
 from typing import Any
 
@@ -27,6 +28,30 @@ from app.shared.mixins import utc_now
 
 PUBLIC_WIDGET_SOURCE = "public_widget"
 DEMO_THREAD_PREFIX = "Demo · "  # staff "Try Website Chat" threads, never real visitors
+
+_VISITOR_EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
+_VISITOR_PHONE_RE = re.compile(r"(?:\+?\d[\d\s\-()]{8,18}\d)")
+_VISITOR_IG_RE = re.compile(r"(?:^|[\s,(])@([a-zA-Z0-9._]{2,30})\b")
+
+
+def extract_visitor_contact(text: str) -> dict[str, str]:
+    """Extract email, WhatsApp/phone, and Instagram handle from a visitor message."""
+    raw = str(text or "")
+    email_match = _VISITOR_EMAIL_RE.search(raw)
+    email = email_match.group(0).strip().lower() if email_match else ""
+    without_email = _VISITOR_EMAIL_RE.sub(" ", raw)
+
+    phone = ""
+    for m in _VISITOR_PHONE_RE.finditer(without_email):
+        digits = re.sub(r"\D", "", m.group(0))
+        if 10 <= len(digits) <= 15:
+            candidate = m.group(0).strip()
+            phone = candidate if candidate.startswith("+") else digits
+            break
+
+    ig_match = _VISITOR_IG_RE.search(without_email)
+    instagram_username = ig_match.group(1).strip().lstrip("@") if ig_match else ""
+    return {"email": email, "phone": phone, "instagram_username": instagram_username}
 
 
 def _aware(value: datetime) -> datetime:
@@ -182,6 +207,51 @@ class ConversationsService:
             )
         people.sort(key=lambda p: _aware(p["last_at"]), reverse=True)
         return people
+
+    async def capture_visitor_contact(
+        self, thread: Thread, content: str, *, opportunities: Any
+    ) -> None:
+        """Auto-save or update a CRM lead when a website visitor shares WA, IG, or Email."""
+        if thread.title.startswith(DEMO_THREAD_PREFIX):
+            return
+        extracted = extract_visitor_contact(content)
+        email = extracted["email"]
+        phone = extracted["phone"]
+        ig = extracted["instagram_username"]
+        if not (email or phone or ig):
+            return
+
+        existing_opp = (
+            await self._session.execute(
+                select(Opportunity)
+                .where(Opportunity.thread_id == thread.id)
+                .order_by(Opportunity.id.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if existing_opp is not None:
+            cust = await self._session.get(Customer, existing_opp.customer_id)
+            if cust is not None:
+                if email and not cust.email:
+                    cust.email = email[:254]
+                if phone and not cust.phone:
+                    cust.phone = phone[:40]
+                if ig and not cust.instagram_username:
+                    cust.instagram_username = ig[:80]
+                await self._uow.commit()
+            return
+
+        visitor_name = (thread.title or "Website Visitor").strip()[:160]
+        await opportunities.create_lead_and_opportunity(
+            customer_name=visitor_name,
+            title=f"Website Chat · {visitor_name}",
+            email=email,
+            phone=phone,
+            instagram_username=ig,
+            source="website_chat",
+            thread_id=thread.id,
+            allow_backfill=False,
+        )
 
     async def list_unified_inbox(self, *, limit: int = 50) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []

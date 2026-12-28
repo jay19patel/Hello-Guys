@@ -21,6 +21,8 @@
         <span class="w-14 h-14 rounded-2xl flex items-center justify-center text-[24px] shrink-0" style="background: var(--surface-ghost-light); color: var(--text-dark); border: 1px solid var(--border-light);">
           {% if account.platform == 'whatsapp' %}<i class="fa-brands fa-whatsapp"></i>
           {% elif account.platform == 'instagram' %}<i class="fa-brands fa-instagram"></i>
+          {% elif account.platform == 'email' %}<i class="fa-solid fa-envelope"></i>
+          {% elif account.platform == 'google_chat' %}<i class="fa-solid fa-comments"></i>
           {% elif account.platform in ('facebook', 'messenger') %}<i class="fa-brands fa-facebook-messenger"></i>
           {% elif account.platform == 'telegram' %}<i class="fa-brands fa-telegram"></i>
           {% else %}<i class="fa-solid fa-plug"></i>{% endif %}
@@ -52,7 +54,7 @@
               {% if profile.name %}{{ profile.name }} · {% endif %}{{ account.name }} · IG ID <span class="font-mono">{{ account.external_account_id }}</span>
             {% else %}
               {{ account.platform_label }} ·
-              {% if account.platform == 'whatsapp' %}Phone Number ID{% elif account.platform == 'instagram' %}Instagram Account ID{% elif account.platform in ('facebook', 'messenger') %}Page ID{% else %}Bot ID{% endif %}:
+              {% if account.platform == 'whatsapp' %}Phone Number ID{% elif account.platform == 'instagram' %}Instagram Account ID{% elif account.platform == 'email' %}Email Address{% elif account.platform == 'google_chat' %}Google Email / Space ID{% elif account.platform in ('facebook', 'messenger') %}Page ID{% else %}Bot ID{% endif %}:
               <span class="font-mono">{{ account.external_account_id }}</span>
             {% endif %}
           </p>

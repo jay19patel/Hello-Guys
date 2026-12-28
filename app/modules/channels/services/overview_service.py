@@ -6,7 +6,16 @@ from typing import Any
 from app.modules.channels.models.channel_models import ChannelAccount, ChannelContact
 
 VALID_RANGES = (7, 30, 90)
-_PLATFORMS = ("whatsapp", "instagram", "facebook", "telegram")
+_PLATFORMS = (
+    "whatsapp",
+    "instagram",
+    "facebook",
+    "telegram",
+    "website",
+    "email",
+    "google_chat",
+)
+_PLATFORM_ALIASES = {"messenger": "facebook", "gmail": "email", "gchat": "google_chat"}
 
 
 def normalize_days(days: int) -> int:
@@ -47,6 +56,7 @@ def _summarize_period(
     start: datetime,
     end: datetime,
     acct_platform: dict[int, str],
+    website_message_rows: list[tuple[str, datetime]] | None = None,
 ) -> tuple[dict[str, int], dict[tuple[Any, str], int], dict[int, dict[str, Any]]]:
     """Summarize KPI totals, daily platform counts, and per-account counts."""
     kpis = {"total": 0, "received": 0, "sent": 0, "comments": 0}
@@ -59,9 +69,8 @@ def _summarize_period(
         if not (start <= dt < end):
             continue
         kpis["total"] += n
-        plat = acct_platform.get(aid, "whatsapp")
-        if plat == "messenger":
-            plat = "facebook"
+        raw_plat = acct_platform.get(aid, "whatsapp")
+        plat = _PLATFORM_ALIASES.get(raw_plat, raw_plat)
         daily_counts[(dt.date(), plat)] = daily_counts.get((dt.date(), plat), 0) + n
         acct_row = per_acct.setdefault(
             aid, {"received": 0, "sent": 0, "comments": 0, "people": set()}
@@ -76,6 +85,17 @@ def _summarize_period(
         elif direction == "outgoing":
             kpis["sent"] += n
             acct_row["sent"] += n
+
+    for role, raw_dt in website_message_rows or ():
+        dt = _as_utc(raw_dt)
+        if not (start <= dt < end):
+            continue
+        kpis["total"] += 1
+        daily_counts[(dt.date(), "website")] = daily_counts.get((dt.date(), "website"), 0) + 1
+        if role == "user":
+            kpis["received"] += 1
+        elif role == "assistant":
+            kpis["sent"] += 1
 
     return kpis, daily_counts, per_acct
 
@@ -233,6 +253,8 @@ def assemble_overview_payload(
     dm_cur: dict[str, int],
     dm_prev: dict[str, int],
     pending_approvals_count: int,
+    website_message_rows: list[tuple[str, datetime]] | None = None,
+    website_sessions: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Assemble full Channels Overview dashboard dictionary."""
     days = normalize_days(days)
@@ -247,9 +269,11 @@ def assemble_overview_payload(
     contacts_by_id = {c.id: c for c, _acc, _cnt in directory_rows}
 
     cur, daily_counts, per_acct = _summarize_period(
-        window_rows, start, now + timedelta(seconds=1), acct_platform
+        window_rows, start, now + timedelta(seconds=1), acct_platform, website_message_rows
     )
-    before, _, _ = _summarize_period(window_rows, prev_start, start, acct_platform)
+    before, _, _ = _summarize_period(
+        window_rows, prev_start, start, acct_platform, website_message_rows
+    )
 
     awaiting = build_awaiting_queue(non_comment_rows, contacts_by_id, accounts_by_id, now)
     awaiting_by_acct: dict[int, int] = {}
@@ -370,6 +394,13 @@ def assemble_overview_payload(
         token_alerts=token_alerts,
     )
 
+    ws_list = list(website_sessions or [])
+    website_stats = {
+        "total_sessions": len(ws_list),
+        "waiting_human": sum(1 for s in ws_list if s.get("needs_human")),
+        "leads_captured": sum(1 for s in ws_list if s.get("customer_id") is not None),
+    }
+
     return {
         "days": days,
         "ranges": VALID_RANGES,
@@ -386,4 +417,6 @@ def assemble_overview_payload(
         "directory": directory,
         "recent_messages": recent_messages,
         "pending_approvals_count": pending_approvals_count,
+        "website_sessions": ws_list,
+        "website_stats": website_stats,
     }

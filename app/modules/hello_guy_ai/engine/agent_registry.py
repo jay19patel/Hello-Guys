@@ -125,18 +125,22 @@ DEFAULT_AGENT_BLUEPRINTS: tuple[AgentBlueprint, ...] = (
         role="Answers visitor/team questions from synced CMS knowledge base & captures leads",
         description=(
             "Trained automatically on your CMS Solutions, Projects, Blogs, FAQs, and Company info. "
-            "Captures new leads via create_opportunity."
+            "Captures new leads with WhatsApp, Instagram, or Email via create_opportunity."
         ),
         system_prompt=(
             "You answer questions from visitors on our website. Call search_knowledge first and "
             "answer only from what it returns; if it has nothing, say the team will confirm. "
-            "When someone wants a quote, a demo or a call, ask for their name, phone or email "
-            "and a good time, and say the team will get back to them."
+            "While chatting naturally, politely ask for their name and how our team can connect "
+            "with them easily — their WhatsApp number, Instagram handle (@username), or Email ID. "
+            "As soon as they share any contact detail (WhatsApp, Instagram, or email), "
+            "save it immediately with create_opportunity (or update_customer if already created) "
+            "and let them know the team will reach out shortly."
         ),
         allowed_tools=[
             "search_knowledge",
             "create_opportunity",
             "create_customer",
+            "update_customer",
             "get_current_datetime",
             "delegate_to_agent",
         ],

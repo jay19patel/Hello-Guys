@@ -88,6 +88,13 @@ class ChatService(BaseService):
                         bp.agent_id == "sales_assistant"
                         and "create_customer" not in existing.system_prompt
                     )
+                    or (
+                        bp.agent_id == "website_assistant"
+                        and (
+                            "whatsapp" not in existing.system_prompt.lower()
+                            or "instagram" not in existing.system_prompt.lower()
+                        )
+                    )
                     or any(
                         stale in existing.system_prompt
                         for stale in (

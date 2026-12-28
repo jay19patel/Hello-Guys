@@ -919,11 +919,21 @@
       if (payload && Array.isArray(payload.labels)) {
         const s = payload.series || {};
         const ds = [
+          { label: "Website", data: s.website || [], backgroundColor: "#F59E0B", borderRadius: 4 },
           { label: "WhatsApp", data: s.whatsapp || [], backgroundColor: "#1F9D6B", borderRadius: 4 },
           { label: "Instagram", data: s.instagram || [], backgroundColor: "#A855F7", borderRadius: 4 },
+          { label: "Email", data: s.email || [], backgroundColor: "#6366F1", borderRadius: 4 },
+          { label: "Google Chat", data: s.google_chat || [], backgroundColor: "#10B981", borderRadius: 4 },
           { label: "Facebook", data: s.facebook || [], backgroundColor: "#3B82F6", borderRadius: 4 },
           { label: "Telegram", data: s.telegram || [], backgroundColor: "#38BDF8", borderRadius: 4 },
-        ].filter((d) => d.data.some((v) => v > 0) || d.label === "WhatsApp" || d.label === "Instagram");
+        ].filter((d) =>
+          d.data.some((v) => v > 0) ||
+          d.label === "Website" ||
+          d.label === "WhatsApp" ||
+          d.label === "Instagram" ||
+          d.label === "Email" ||
+          d.label === "Google Chat"
+        );
         dailyEl._hgChart = new window.Chart(dailyEl.getContext("2d"), {
           type: "bar",
           data: { labels: payload.labels, datasets: ds },

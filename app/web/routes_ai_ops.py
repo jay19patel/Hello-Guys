@@ -6,7 +6,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Form, HTTPException, Request, Response, status
 from pydantic import ValidationError as PydanticValidationError
 
-from app.core.dependencies import CacheDep, CipherDep, UnitOfWorkDep
+from app.core.dependencies import CacheDep, CipherDep, HttpClientDep, UnitOfWorkDep
 from app.core.exceptions import ValidationError
 from app.core.permissions import UserRole
 from app.modules.auth_identity.api.schemas import UserCreate, UserUpdate
@@ -16,7 +16,7 @@ from app.modules.cms.dependencies import CmsStudioDep
 from app.modules.conversations.router import ConversationsDep
 from app.modules.conversations.services import filter_contacts
 from app.modules.crm.dependencies import CustomerProfileDep, OpportunityServiceDep
-from app.modules.google_workspace.dependencies import BusinessGoogleOAuthDep
+from app.modules.google_workspace.dependencies import BusinessGoogleOAuthDep, GoogleOAuthDep
 from app.modules.hello_guy_ai.dependencies import AIConsoleDep, ChatServiceDep
 from app.modules.hello_guy_ai.services.ai_mode import build_hub_ai_status
 from app.modules.hello_guy_ai.services.meeting_service import (
@@ -301,7 +301,15 @@ async def website_demo_page(
     )
 
 
-CONTACT_SOURCES = ("whatsapp", "instagram", "facebook", "telegram", "website")
+CONTACT_SOURCES = (
+    "whatsapp",
+    "instagram",
+    "facebook",
+    "telegram",
+    "website",
+    "email",
+    "google_chat",
+)
 CONTACTS_PER_PAGE = 50
 
 
@@ -782,6 +790,37 @@ async def web_update_channel_config(
         app_secret=app_secret.strip() or None,
         graph_api_version=graph_api_version.strip() or None,
     )
+    return redirect_see_other("/chats/accounts", request=request)
+
+
+@router.post("/web/channels/google-sync")
+async def web_sync_google_channels(
+    request: Request,
+    _session: WebAdminDep,
+    channels: ChannelServiceDep,
+    google: GoogleOAuthDep,
+    biz_google: BusinessGoogleOAuthDep,
+    http: HttpClientDep,
+) -> Response:
+    """Sync Gmail & Google Chat channels directly from the connected Google Login account."""
+    from app.modules.google_workspace.services.chat_service import GoogleChatService
+
+    oauth_to_use = google
+    acct = await google.get_status()
+    if not acct.refresh_token_encrypted:
+        biz_acct = await biz_google.get_status()
+        if biz_acct.refresh_token_encrypted:
+            oauth_to_use = biz_google
+            acct = biz_acct
+
+    if not acct.email or not acct.refresh_token_encrypted:
+        return redirect_see_other(
+            "/chats/accounts?toast=Connect+Google+first+on+the+Profile+or+Google+page",
+            request=request,
+        )
+
+    gchat = GoogleChatService(oauth=oauth_to_use, http=http)
+    await channels.sync_from_google(google_email=acct.email, google_chat=gchat)
     return redirect_see_other("/chats/accounts", request=request)
 
 

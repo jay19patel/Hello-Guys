@@ -172,7 +172,7 @@ def register_crm_tools(
                 website=str(args.get("website") or ""),
                 notes=str(args.get("notes") or ""),
                 source=f"ai:{ctx.agent_id}",
-                owner_id=ctx.user_id,
+                owner_id=ctx.user_id or None,
             )
         return ToolResult(
             ok=True,
@@ -406,11 +406,15 @@ def register_crm_tools(
         title = str(args.get("title") or "").strip()
         if not title:
             raise ValueError("Deal title is required.")
-        email, phone = str(args.get("email") or ""), str(args.get("phone") or "")
+        email = str(args.get("email") or "").strip()
+        phone = str(args.get("phone") or args.get("whatsapp") or "").strip()
+        instagram_username = str(args.get("instagram_username") or "").strip().lstrip("@")
         picked: Customer | None = None
         if _given(args, "customer"):
             picked = await find_customer(session, args["customer"])
-        elif str(args.get("customer_name") or "").strip() and not (email.strip() or phone.strip()):
+        elif str(args.get("customer_name") or "").strip() and not (
+            email or phone or instagram_username
+        ):
             picked = await _same_name(str(args["customer_name"]))
         name = picked.name if picked else str(args.get("customer_name") or "").strip()
         if not name:
@@ -444,13 +448,14 @@ def register_crm_tools(
             title=title,
             email=email,
             phone=phone,
+            instagram_username=instagram_username,
             company=str(args.get("company") or ""),
             details=str(args.get("details") or ""),
             estimated_value=_money(args.get("estimated_value") or 0, "deal value"),
             currency=str(args.get("currency") or settings.base_currency).upper()[:8],
             service_id=await _service_id(args.get("service")),
             next_follow_up=parse_date(args.get("next_follow_up")),
-            assigned_to_id=ctx.user_id,
+            assigned_to_id=ctx.user_id or None,
             source=f"ai:{ctx.agent_id}",
             thread_id=ctx.thread_id,
         )
@@ -922,7 +927,8 @@ def register_crm_tools(
         (
             "create_opportunity",
             "Create a lead/deal. Pass `customer` for an existing customer, or customer_name "
-            "(+ email/phone) to add one. Returns the existing deal if it is already open.",
+            "(+ email, phone/whatsapp, or instagram_username) to add one. Returns the existing "
+            "deal if it is already open.",
             _obj(
                 {
                     "customer": customer,
@@ -930,6 +936,8 @@ def register_crm_tools(
                     "title": {"type": "string"},
                     "email": {"type": "string"},
                     "phone": {"type": "string"},
+                    "whatsapp": {"type": "string"},
+                    "instagram_username": {"type": "string"},
                     "company": {"type": "string"},
                     "details": {"type": "string"},
                     "estimated_value": {"type": "number"},

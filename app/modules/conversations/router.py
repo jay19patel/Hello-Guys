@@ -12,6 +12,7 @@ from app.core.rate_limit import RateLimiter
 from app.modules.auth_identity.dependencies import CurrentPrincipalDep, StaffPrincipalDep
 from app.modules.cms.repositories.cms_repository import SiteSettingsRepository
 from app.modules.conversations.services import DEMO_THREAD_PREFIX, ConversationsService
+from app.modules.crm.dependencies import OpportunityServiceDep
 from app.modules.hello_guy_ai.api.schemas import MessageRead, ThreadRead
 from app.modules.hello_guy_ai.dependencies import ChatServiceDep
 from app.modules.hello_guy_ai.models.ai_models import Run, Thread
@@ -127,10 +128,11 @@ async def public_send_message(
     uow: UnitOfWorkDep,
     conv: ConversationsDep,
     chat: ChatServiceDep,
+    opps: OpportunityServiceDep,
 ) -> dict[str, Any]:
     await _public_chat_limiter.enforce(request, cache)
     thread = await conv.get_website_thread(thread_id)  # 404 for unknown / non-widget threads
-    body, _run = await _visitor_turn(thread, payload.content, uow, conv, chat)
+    body, _run = await _visitor_turn(thread, payload.content, uow, conv, chat, opps=opps)
     body.pop("reason", None)  # the widget contract stays {ok, mode, reply}; reason is for staff
     return body
 
@@ -152,9 +154,17 @@ async def _new_visitor_thread(title: str, uow: UnitOfWorkDep, chat: ChatServiceD
 
 
 async def _visitor_turn(
-    thread: Thread, content: str, uow: UnitOfWorkDep, conv: ConversationsDep, chat: ChatServiceDep
+    thread: Thread,
+    content: str,
+    uow: UnitOfWorkDep,
+    conv: ConversationsDep,
+    chat: ChatServiceDep,
+    *,
+    opps: OpportunityServiceDep | None = None,
 ) -> tuple[dict[str, Any], Run | None]:
     """One visitor message, answered by the website bot or queued for the team."""
+    if opps is not None:
+        await conv.capture_visitor_contact(thread, content, opportunities=opps)
     settings = await SiteSettingsRepository(uow.session).get_singleton()
     ai_on = await is_ai_enabled(uow.session)
     if not ai_on or thread.human_mode or not settings.chat_ai_replies:

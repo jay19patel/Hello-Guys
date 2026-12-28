@@ -52,14 +52,15 @@ from app.shared.mixins import utc_now
 _log = structlog.get_logger(__name__)
 # Delivery receipts only move forward (Django _WA_STATUS_RANK).
 _STATUS_RANK = {"sent": 1, "delivered": 2, "read": 3, "failed": 3}
-# Platform text limits: Instagram/Messenger 1000 chars, WhatsApp and Telegram 4096.
-_MAX_TEXT = {"whatsapp": 4096, "telegram": 4096}
+# Platform text limits: IG/FB 1000 chars, WhatsApp/Telegram/Google Chat 4096, Email 20000.
+_MAX_TEXT = {"whatsapp": 4096, "telegram": 4096, "email": 20000, "google_chat": 4096}
 _STALE_TOKEN_AGE = timedelta(hours=12)
 
 
 def _normalize_platform(platform: str) -> str:
     clean = platform.lower().strip()
-    return "facebook" if clean == "messenger" else clean
+    aliases = {"messenger": "facebook", "gmail": "email", "gchat": "google_chat"}
+    return aliases.get(clean, clean)
 
 
 def _parse_keywords(raw: list[str] | str) -> list[str]:
@@ -155,6 +156,102 @@ class ChannelService(BaseService):
         await self._uow.commit()
         return acct
 
+    async def _ensure_google_channel_account(
+        self, *, platform: str, name: str, external_account_id: str
+    ) -> tuple[ChannelAccount, bool]:
+        acct = await self._accounts.get_by_external(platform, external_account_id)
+        if acct is not None:
+            acct.token_is_valid = True
+            acct.token_error = ""
+            acct.token_checked_at = utc_now()
+            return acct, False
+        acct = ChannelAccount(
+            platform=platform,
+            name=name,
+            external_account_id=external_account_id,
+            is_active=True,
+            token_is_valid=True,
+            token_checked_at=utc_now(),
+        )
+        await self._accounts.add(acct)
+        await self._uow.session.flush()
+        return acct, True
+
+    async def sync_from_google(
+        self,
+        *,
+        google_email: str,
+        google_chat: Any = None,
+    ) -> dict[str, Any]:
+        """Auto-create/sync Gmail (email) and Google Chat channels from the user's Google Login."""
+        clean_email = google_email.strip().lower()
+        if not clean_email:
+            raise ValidationError("No Google account is connected yet.")
+
+        email_acct, email_created = await self._ensure_google_channel_account(
+            platform="email",
+            name=f"Gmail ({clean_email})",
+            external_account_id=clean_email,
+        )
+        chat_acct, chat_created = await self._ensure_google_channel_account(
+            platform="google_chat",
+            name=f"Google Chat ({clean_email})",
+            external_account_id=clean_email,
+        )
+
+        synced_messages = 0
+        if google_chat is not None:
+            from app.modules.google_workspace.services.chat_service import (
+                CHAT_MESSAGES_READ_SCOPE,
+                CHAT_SPACES_READ_SCOPE,
+            )
+
+            if await google_chat.has_scope(CHAT_SPACES_READ_SCOPE):
+                spaces = await google_chat.list_spaces(page_size=20)
+                can_read_msgs = await google_chat.has_scope(CHAT_MESSAGES_READ_SCOPE)
+                for sp in spaces:
+                    space_name = str(sp.get("name") or "").strip()
+                    if not space_name:
+                        continue
+                    display = str(sp.get("displayName") or space_name).strip()
+                    contact = await self._contacts.get_or_create(
+                        account_id=chat_acct.id,
+                        external_user_id=space_name,
+                        name=display,
+                    )
+                    if not can_read_msgs:
+                        continue
+                    for m in await google_chat.list_messages(space_name, page_size=15):
+                        msg_name = str(m.get("name") or "").strip()
+                        text = str(m.get("text") or m.get("argumentText") or "").strip()
+                        if not msg_name or not text:
+                            continue
+                        sender_email = str((m.get("sender") or {}).get("name") or "")
+                        direction = "outgoing" if sender_email.endswith(clean_email) else "incoming"
+                        _, created = await self._messages.create_once(
+                            ChannelMessage(
+                                account_id=chat_acct.id,
+                                contact_id=contact.id,
+                                external_message_id=msg_name,
+                                direction=direction,
+                                message_type="text",
+                                text=text,
+                                status="delivered" if direction == "incoming" else "sent",
+                                raw_payload_json=m,
+                            )
+                        )
+                        if created:
+                            synced_messages += 1
+                            contact.updated_at = utc_now()
+
+        await self._uow.commit()
+        return {
+            "email_account_id": email_acct.id,
+            "chat_account_id": chat_acct.id,
+            "created_accounts": int(email_created) + int(chat_created),
+            "synced_messages": synced_messages,
+        }
+
     async def handle_normalized_event(self, event: NormalizedWebhookEvent) -> None:
         """Persist incoming channel message, delivery status, or evaluate Auto-DM comment rule."""
         account = await self._accounts.get_by_external(event.platform, event.external_account_id)
@@ -194,6 +291,8 @@ class ChannelService(BaseService):
             external_user_id=event.external_user_id,
             name=event.sender_name,
         )
+        if account.platform == "email" and "@" in event.external_user_id and not contact.email:
+            contact.email = event.external_user_id.strip()[:254]
         if contact.is_blocked:
             return
         msg, created = await self._messages.create_once(
@@ -488,6 +587,94 @@ class ChannelService(BaseService):
         """Return per-account contact and message counts for /channels?tab=accounts."""
         return await self._accounts.get_all_account_counts()
 
+    async def _load_website_overview_data(
+        self, prev_start: datetime
+    ) -> tuple[list[tuple[str, datetime]], list[dict[str, Any]]]:
+        """Load public website chat message timestamps and recent session summaries."""
+        from sqlalchemy import func, select
+
+        from app.modules.crm.models.crm_models import Customer, Opportunity
+        from app.modules.hello_guy_ai.models.ai_models import Message, Thread
+
+        session = self._uow.session
+        demo_prefix = "Demo · %"
+        msg_stmt = (
+            select(Message.role, Message.created_at)
+            .join(Thread, Thread.id == Message.thread_id)
+            .where(
+                Thread.source == "public_widget",
+                Thread.title.not_like(demo_prefix),
+                Message.role.in_(("user", "assistant")),
+                Message.created_at >= prev_start,
+            )
+        )
+        ws_msg_rows = [
+            (str(role), created_at) for role, created_at in (await session.execute(msg_stmt)).all()
+        ]
+
+        msg_count_sq = (
+            select(func.count(Message.id))
+            .where(Message.thread_id == Thread.id, Message.role.in_(("user", "assistant")))
+            .correlate(Thread)
+            .scalar_subquery()
+        )
+        last_msg_sq = (
+            select(Message.content)
+            .where(
+                Message.thread_id == Thread.id,
+                Message.role.in_(("user", "assistant")),
+                Message.content != "",
+            )
+            .order_by(Message.created_at.desc(), Message.id.desc())
+            .limit(1)
+            .correlate(Thread)
+            .scalar_subquery()
+        )
+        thread_rows = (
+            await session.execute(
+                select(Thread, msg_count_sq, last_msg_sq)
+                .where(Thread.source == "public_widget", Thread.title.not_like(demo_prefix))
+                .order_by(Thread.updated_at.desc())
+                .limit(50)
+            )
+        ).all()
+
+        thread_ids = [t.id for t, _cnt, _last in thread_rows]
+        leads_by_thread: dict[str, tuple[Opportunity, Customer]] = {}
+        if thread_ids:
+            lead_rows = (
+                await session.execute(
+                    select(Opportunity, Customer)
+                    .join(Customer, Customer.id == Opportunity.customer_id)
+                    .where(Opportunity.thread_id.in_(thread_ids))
+                    .order_by(Opportunity.id.desc())
+                )
+            ).all()
+            for opp, cust in lead_rows:
+                leads_by_thread.setdefault(opp.thread_id, (opp, cust))
+
+        sessions: list[dict[str, Any]] = []
+        for t, cnt, last_msg in thread_rows:
+            lead = leads_by_thread.get(t.id)
+            cust = lead[1] if lead else None
+            sessions.append(
+                {
+                    "id": t.id,
+                    "title": cust.name if cust else (t.title or "Website Visitor"),
+                    "customer_id": cust.id if cust else None,
+                    "email": cust.email if cust else "",
+                    "phone": cust.phone if cust else "",
+                    "instagram_username": cust.instagram_username if cust else "",
+                    "needs_human": t.needs_human,
+                    "human_mode": t.human_mode,
+                    "msg_count": int(cnt or 0),
+                    "last_message": (last_msg or "").strip(),
+                    "created_at": t.created_at,
+                    "updated_at": t.updated_at,
+                }
+            )
+        return ws_msg_rows, sessions
+
     async def get_overview_dashboard(self, *, days: int = 30) -> dict[str, Any]:
         """Build unified channel KPIs, daily/account charts, awaiting queue, and takeaways."""
         from datetime import time
@@ -511,6 +698,7 @@ class ChannelService(BaseService):
         )
         dm_prev = await self._autorules.count_logs_by_status_between(prev_start, start)
         pending_count = await self._pending.count_pending()
+        ws_msg_rows, ws_sessions = await self._load_website_overview_data(prev_start)
 
         return assemble_overview_payload(
             days=clean_days,
@@ -524,11 +712,17 @@ class ChannelService(BaseService):
             dm_cur=dm_cur,
             dm_prev=dm_prev,
             pending_approvals_count=pending_count,
+            website_message_rows=ws_msg_rows,
+            website_sessions=ws_sessions,
         )
 
     async def _refresh_if_stale(self, account: ChannelAccount, graph_version: str) -> None:
         """Refresh Meta token inspection metadata if unchecked or older than 12 hours."""
-        if self._inspector is None or not account.is_active or account.platform == "telegram":
+        if self._inspector is None or not account.is_active or account.platform in (
+            "telegram",
+            "email",
+            "google_chat",
+        ):
             return
         token, _ = self._decrypt_token_safe(account)
         if not token:

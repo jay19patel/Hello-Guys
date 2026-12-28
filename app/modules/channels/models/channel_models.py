@@ -34,6 +34,8 @@ _PLATFORM_LABELS: dict[str, str] = {
     "facebook": "Facebook Messenger",
     "messenger": "Facebook Messenger",
     "telegram": "Telegram Bot",
+    "email": "Email (Gmail / SMTP)",
+    "google_chat": "Google Chat",
 }
 _TOKEN_WARN_DAYS = 7
 

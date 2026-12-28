@@ -39,7 +39,7 @@
       {% if overview.awaiting_count > 0 %}
         Oldest unanswered message has been waiting <strong>{{ overview.awaiting_replies[0].wait_label }}</strong>.
       {% else %}
-        Real-time messages across WhatsApp, Instagram, Messenger, and Telegram appear below.
+        Real-time messages across Website, WhatsApp, Instagram, Email, Google Chat, Messenger, and Telegram appear below.
       {% endif %}
     </p>
   </div>
@@ -141,6 +141,95 @@
   {% endif %}
 </section>
 
+<!-- Website Chat Sessions (Dedicated Section) -->
+<section id="website-chat-sessions" class="card overflow-hidden">
+  <div class="px-6 py-4 flex items-center justify-between gap-3 border-b border-line flex-wrap">
+    <div>
+      <div class="cred-meta">website live chat</div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <h2 class="cred-card-title text-[color:var(--text-hero)]">Website Chat Sessions ({{ overview.website_stats.total_sessions }})</h2>
+        {% if overview.website_stats.waiting_human > 0 %}
+        <span class="cred-chip cred-chip--danger">{{ overview.website_stats.waiting_human }} needs human</span>
+        {% endif %}
+        <span class="cred-chip cred-chip--success">{{ overview.website_stats.leads_captured }} leads captured</span>
+      </div>
+      <p class="cred-caption mt-0.5">Visitors who connected via the website chat widget, with captured WhatsApp, Instagram, or Email details.</p>
+    </div>
+    <div class="flex items-center gap-2">
+      <a href="/chats/website-demo" hx-boost="true" class="btn btn-ghost btn-sm">Try Website Bot</a>
+      <a href="/chats/inbox?source=website" hx-boost="true" class="btn btn-ghost btn-sm">Website Inbox →</a>
+    </div>
+  </div>
+
+  {% if overview.website_sessions %}
+  <div class="overflow-x-auto">
+    <table class="w-full text-left">
+      <thead>
+        <tr class="table-head">
+          <th>Visitor / Lead</th>
+          <th>Captured Contact (WA / IG / Email)</th>
+          <th>Last Message</th>
+          <th>Status</th>
+          <th class="text-right">Msgs</th>
+          <th class="text-right">Action</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-line text-[13.5px]">
+        {% for ws in overview.website_sessions[:20] %}
+        <tr class="hover:bg-subtle/50 transition-colors">
+          <td class="px-4 py-3.5">
+            <a href="/chats/inbox?kind=chat&selected_id={{ ws.id }}" hx-boost="true" class="font-semibold text-ink hover:underline block truncate max-w-[190px]">
+              {{ ws.title }}
+            </a>
+            {% if ws.customer_id %}
+            <a href="/sales/customers/{{ ws.customer_id }}" hx-boost="true" class="cred-caption hover:underline">CRM Customer #{{ ws.customer_id }}</a>
+            {% else %}
+            <span class="cred-caption font-mono">{{ ws.id[:8] }}</span>
+            {% endif %}
+          </td>
+          <td class="px-4 py-3.5">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              {% if ws.phone %}
+              <span class="cred-chip cred-chip--success"><i class="fa-brands fa-whatsapp text-[10px]"></i> {{ ws.phone }}</span>
+              {% endif %}
+              {% if ws.instagram_username %}
+              <span class="cred-chip cred-chip--accent"><i class="fa-brands fa-instagram text-[10px]"></i> @{{ ws.instagram_username }}</span>
+              {% endif %}
+              {% if ws.email %}
+              <span class="cred-chip cred-chip--neutral"><i class="fa-solid fa-envelope text-[10px]"></i> {{ ws.email }}</span>
+              {% endif %}
+              {% if not ws.phone and not ws.instagram_username and not ws.email %}
+              <span class="cred-caption">Not shared yet</span>
+              {% endif %}
+            </div>
+          </td>
+          <td class="px-4 py-3.5 max-w-[280px]">
+            <div class="truncate text-ink" title="{{ ws.last_message }}">{{ ws.last_message or 'Started website chat' }}</div>
+            <div class="cred-caption">{{ ws.updated_at|dt }}</div>
+          </td>
+          <td class="px-4 py-3.5 whitespace-nowrap">
+            {% if ws.needs_human %}
+            <span class="cred-chip cred-chip--danger">Needs Human</span>
+            {% elif ws.human_mode %}
+            <span class="cred-chip cred-chip--warn">Human Mode</span>
+            {% else %}
+            <span class="cred-chip cred-chip--success">AI Active</span>
+            {% endif %}
+          </td>
+          <td class="px-4 py-3.5 text-right tabular-nums font-medium">{{ ws.msg_count }}</td>
+          <td class="px-4 py-3.5 text-right whitespace-nowrap">
+            <a href="/chats/inbox?kind=chat&selected_id={{ ws.id }}" hx-boost="true" class="btn btn-ghost btn-sm">Open →</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="p-8 text-center text-[13px] text-muted">No website visitor chat sessions yet.</div>
+  {% endif %}
+</section>
+
 <!-- Charts Row: Stacked Daily Volume + Messages by Channel Account Bar Chart -->
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
   <section class="lg:col-span-7 card p-6 space-y-4 min-w-0">
@@ -150,8 +239,11 @@
         <h2 class="cred-card-title text-[color:var(--text-hero)]">Messages per Day by Channel</h2>
       </div>
       <div class="flex items-center gap-3 text-[12px] text-muted flex-wrap">
+        <span>Website <strong class="text-ink tabular-nums">{{ overview.totals_by_channel.website }}</strong></span>
         <span>WhatsApp <strong class="text-ink tabular-nums">{{ overview.totals_by_channel.whatsapp }}</strong></span>
         <span>Instagram <strong class="text-ink tabular-nums">{{ overview.totals_by_channel.instagram }}</strong></span>
+        <span>Email <strong class="text-ink tabular-nums">{{ overview.totals_by_channel.email }}</strong></span>
+        <span>Google Chat <strong class="text-ink tabular-nums">{{ overview.totals_by_channel.google_chat }}</strong></span>
         {% if overview.totals_by_channel.facebook %}<span>Facebook <strong class="text-ink tabular-nums">{{ overview.totals_by_channel.facebook }}</strong></span>{% endif %}
         {% if overview.totals_by_channel.telegram %}<span>Telegram <strong class="text-ink tabular-nums">{{ overview.totals_by_channel.telegram }}</strong></span>{% endif %}
       </div>
@@ -259,6 +351,8 @@
           <button type="button" data-ch-filter="all" onclick="filterChannelContacts('all')" class="px-2.5 h-7 rounded-lg bg-subtle text-ink font-semibold">All</button>
           <button type="button" data-ch-filter="whatsapp" onclick="filterChannelContacts('whatsapp')" class="px-2.5 h-7 rounded-lg text-muted">WA</button>
           <button type="button" data-ch-filter="instagram" onclick="filterChannelContacts('instagram')" class="px-2.5 h-7 rounded-lg text-muted">IG</button>
+          <button type="button" data-ch-filter="email" onclick="filterChannelContacts('email')" class="px-2.5 h-7 rounded-lg text-muted">Email</button>
+          <button type="button" data-ch-filter="google_chat" onclick="filterChannelContacts('google_chat')" class="px-2.5 h-7 rounded-lg text-muted">GChat</button>
           <button type="button" data-ch-filter="telegram" onclick="filterChannelContacts('telegram')" class="px-2.5 h-7 rounded-lg text-muted">TG</button>
         </div>
       </div>
@@ -337,19 +431,30 @@
         <h2 class="cred-card-title text-[color:var(--text-dark)]">Connect Channel Account</h2>
       </div>
       {% if session.is_admin %}
+      <form hx-post="/web/channels/google-sync" hx-target="#app-main" class="rounded-xl p-3 flex items-center justify-between gap-3" style="background: var(--surface-ghost-light); border: 1px solid var(--border-light);">
+        <div class="min-w-0">
+          <div class="text-[13px] font-semibold text-[color:var(--text-dark)]">Use your Google Login</div>
+          <div class="cred-caption">Auto-sync Gmail &amp; Google Chat (chat.google.com) without creating separate accounts.</div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm shrink-0">
+          <i class="fa-brands fa-google text-[11px]"></i> Sync Google
+        </button>
+      </form>
       <form hx-post="/web/channels/accounts" hx-target="#app-main" class="space-y-3">
         <div>
           <label class="cred-meta block mb-1">Platform</label>
           <select aria-label="Platform" name="platform" x-model="plat" class="hg-select">
             <option value="whatsapp">WhatsApp Cloud API</option>
             <option value="instagram">Instagram Messaging &amp; Reels</option>
+            <option value="email">Email (Gmail / SMTP)</option>
+            <option value="google_chat">Google Chat (chat.google.com)</option>
             <option value="facebook">Facebook Messenger</option>
             <option value="telegram">Telegram Bot</option>
           </select>
         </div>
-        <input type="text" name="name" required placeholder="Display Name * (e.g. Studio Instagram)" class="hg-input" />
-        <input type="text" name="external_account_id" required :placeholder="plat === 'whatsapp' ? 'Phone Number ID *' : (plat === 'instagram' ? 'Instagram Business Account ID *' : (plat === 'facebook' ? 'Facebook Page ID *' : 'Telegram Bot Username / Slug *'))" class="hg-input" />
-        <input type="password" name="access_token" :placeholder="plat === 'telegram' ? 'Bot Token from @BotFather' : 'Permanent / Page Access Token'" class="hg-input" />
+        <input type="text" name="name" required placeholder="Display Name * (e.g. Studio Instagram or Support Email)" class="hg-input" />
+        <input type="text" name="external_account_id" required :placeholder="plat === 'whatsapp' ? 'Phone Number ID *' : (plat === 'instagram' ? 'Instagram Business Account ID *' : (plat === 'email' ? 'Support Email Address * (e.g. hello@company.com)' : (plat === 'google_chat' ? 'Google Email or Space ID * (e.g. you@gmail.com)' : (plat === 'facebook' ? 'Facebook Page ID *' : 'Telegram Bot Username / Slug *'))))" class="hg-input" />
+        <input type="password" name="access_token" :placeholder="plat === 'telegram' ? 'Bot Token from @BotFather' : (plat === 'email' ? 'Optional Token (Google Login Gmail used automatically)' : (plat === 'google_chat' ? 'Optional Space Webhook URL (Google Login Chat used automatically)' : 'Permanent / Page Access Token'))" class="hg-input" />
         <input type="text" name="verify_token" placeholder="Custom Verify / Webhook Token (optional)" class="hg-input" />
         <button type="submit" class="btn btn-primary w-full justify-center">Connect Channel</button>
       </form>
@@ -428,6 +533,8 @@
           <span class="cred-row-icon">
             {% if acc.platform == 'whatsapp' %}<i class="fa-brands fa-whatsapp text-[17px]"></i>
             {% elif acc.platform == 'instagram' %}<i class="fa-brands fa-instagram text-[17px]"></i>
+            {% elif acc.platform == 'email' %}<i class="fa-solid fa-envelope text-[16px]"></i>
+            {% elif acc.platform == 'google_chat' %}<i class="fa-solid fa-comments text-[16px]"></i>
             {% elif acc.platform in ('facebook', 'messenger') %}<i class="fa-brands fa-facebook-messenger text-[16px]"></i>
             {% elif acc.platform == 'telegram' %}<i class="fa-brands fa-telegram text-[17px]"></i>
             {% else %}<i class="fa-solid fa-plug text-[15px]"></i>{% endif %}
@@ -505,6 +612,8 @@
       <option value="" {% if not wf.provider %}selected{% endif %}>All Providers</option>
       <option value="meta" {% if wf.provider == 'meta' %}selected{% endif %}>Meta (WA / IG / FB)</option>
       <option value="telegram" {% if wf.provider == 'telegram' %}selected{% endif %}>Telegram</option>
+      <option value="email" {% if wf.provider == 'email' %}selected{% endif %}>Email</option>
+      <option value="google_chat" {% if wf.provider == 'google_chat' %}selected{% endif %}>Google Chat</option>
     </select>
     <select aria-label="Filter by status" name="wh_status" class="hg-select w-auto min-w-[130px]" onchange="this.form.requestSubmit()">
       <option value="" {% if not wf.status %}selected{% endif %}>All Statuses</option>
